@@ -6,6 +6,7 @@
 
 - 设计方案：[docs/DESIGN.md](docs/DESIGN.md)
 - 路线图：[ROADMAP.md](ROADMAP.md)
+- M1 UI 原型：[design/prototype/index.html](design/prototype/index.html)（说明见 [design/prototype/NOTES.md](design/prototype/NOTES.md)，设计系统见 `design-system/living-stage/`）
 - 项目规矩（含借鉴边界与版权红线）：[AGENTS.md](AGENTS.md)
 - 来源重合审计记录：[docs/audit/2026-12-29-st-overlap.md](docs/audit/2026-12-29-st-overlap.md)
 
