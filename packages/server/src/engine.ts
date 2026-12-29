@@ -7,7 +7,7 @@ import { ALLOWED_OPS, renderBlocks, type LLMAdapter, type ScribeRequest } from "
 import type { Repo } from "./repo.ts";
 
 export interface RunTurnInput {
-  workId: string; branchId?: string; sceneId: string; speaker: string; input: string;
+  scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
   budget?: Partial<Budget>;
   /** 用户/测试可显式给出操作，跳过场记调用（例如用户手改状态走 applyUserOps） */
 }
@@ -28,42 +28,42 @@ export class TurnRunner {
   constructor(repo: Repo, llm: LLMAdapter) { this.repo = repo; this.llm = llm; }
 
   async runTurn(input: RunTurnInput): Promise<RunTurnResult> {
-    const work = this.repo.getWork(input.workId);
-    if (!work) throw new Error("作品不存在：" + input.workId);
-    const workId = work.id;
-    const branch = input.branchId ? this.repo.getBranch(input.branchId) : this.repo.getMainBranch(workId);
+    const script = this.repo.getScript(input.scriptId);
+    if (!script) throw new Error("剧本不存在：" + input.scriptId);
+    const scriptId = script.id;
+    const branch = input.branchId ? this.repo.getBranch(input.branchId) : this.repo.getMainBranch(scriptId);
     if (!branch) throw new Error("分支不存在：" + (input.branchId || ""));
     const branchId = branch.id;
-    const scene = this.repo.getScene(workId, input.sceneId);
+    const scene = this.repo.getScene(scriptId, input.sceneId);
     if (!scene) throw new Error("场次不存在：" + input.sceneId);
     const state = this.repo.stateAt(branchId, Infinity);
-    const chars = this.repo.listCharacters(workId);
+    const chars = this.repo.listCharacters(scriptId);
     const characterNames: Record<string, string> = {};
     const characterProfiles: Record<string, unknown> = {};
     for (const c of chars) { characterNames[c.id] = c.name; characterProfiles[c.id] = c.profile; }
-    const chapter = this.repo.listChapters(workId).find(ch => ch.id === scene.chapterId);
+    const chapter = this.repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
     const turns = this.repo.listTurns(branchId);
     const recent = turns.filter(t => t.sceneId === scene.id).slice(-12).map(t => ({ index: t.index, text: renderBlocks(t.blocks, characterNames) }));
-    const lore = this.repo.listLore(workId);
-    const threads = this.repo.listThreads(workId);
+    const lore = this.repo.listLore(scriptId);
+    const threads = this.repo.listThreads(scriptId);
     const retrievedLore = retrieveLore(lore, scene, characterNames);
     const built = buildContext({
-      work, chapter, scene, state, characters: state.characters, threads, recent,
-      summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(workId, scene) },
+      script, chapter, scene, state, characters: state.characters, threads, recent,
+      summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene) },
       lore, retrievedLore, budget: input.budget,
     });
 
     const turnIndex = turns.length;
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
-      id: turnId, workId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
+      id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
       blocks: [], manifest: built.manifest, createdAt: new Date().toISOString(),
     };
 
     let stageRes;
     try {
       stageRes = await this.llm.performStage({
-        work, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
+        script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
         cast: scene.cast, characterNames,
       });
     } catch (e) {
@@ -77,7 +77,7 @@ export class TurnRunner {
 
     let scribe;
     try {
-      const req: ScribeRequest = { work, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS };
+      const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS };
       scribe = await this.llm.performScribe(req);
     } catch (e) {
       this.repo.insertTurn(made, { status: "scribe-failed", error: String((e as Error).message) });
@@ -103,10 +103,10 @@ export class TurnRunner {
   }
 
   /** 用户手改状态：不调模型，直接按 user 来源校验并落库，可撤销。 */
-  applyUserOps(workId: string, sceneId: string, ops: DeltaOperation[], branchId?: string): { event: EventRecord; diff: StateDiff[] } {
-    const branch = branchId ? this.repo.getBranch(branchId) : this.repo.getMainBranch(workId);
+  applyUserOps(scriptId: string, sceneId: string, ops: DeltaOperation[], branchId?: string): { event: EventRecord; diff: StateDiff[] } {
+    const branch = branchId ? this.repo.getBranch(branchId) : this.repo.getMainBranch(scriptId);
     if (!branch) throw new Error("分支不存在");
-    const scene = this.repo.getScene(workId, sceneId);
+    const scene = this.repo.getScene(scriptId, sceneId);
     if (!scene) throw new Error("场次不存在：" + sceneId);
     const state = this.repo.stateAt(branch.id, Infinity);
     const val = validateOperations(state, ops, { cast: scene.cast, turnText: "", source: "user" });
@@ -116,8 +116,8 @@ export class TurnRunner {
     return { event, diff: diffOperations(state, after, event.operations, event.seq) };
   }
 
-  private prevSceneSummary(workId: string, scene: SceneMeta): string | undefined {
-    const scenes = this.repo.listScenes(workId);
+  private prevSceneSummary(scriptId: string, scene: SceneMeta): string | undefined {
+    const scenes = this.repo.listScenes(scriptId);
     const prev = scenes.filter(s => s.state === "done" && s.order < scene.order).sort((a, b) => b.order - a.order)[0];
     return prev ? prev.summary || prev.title : undefined;
   }

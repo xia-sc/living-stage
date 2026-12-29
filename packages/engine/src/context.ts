@@ -1,5 +1,5 @@
 // 上下文编译器：按优先级组装本轮提示词，超预算从低优先级开始砍；必带 1–4 永不裁。纯函数。
-import type { CharacterState, ChapterMeta, LoreEntry, SceneMeta, ThreadMeta, WorkMeta } from "./types.ts";
+import type { CharacterState, ChapterMeta, LoreEntry, SceneMeta, ThreadMeta, ScriptMeta } from "./types.ts";
 import type { WorldState } from "./state.ts";
 
 export interface Budget {
@@ -31,7 +31,7 @@ export function estimateTokens(text: string): number {
 export interface RecentTurn { index: number; text: string }
 export interface SummaryInput { chapter?: string; previousScene?: string }
 export interface BuildInput {
-  work: WorkMeta; chapter?: ChapterMeta; scene: SceneMeta;
+  script: ScriptMeta; chapter?: ChapterMeta; scene: SceneMeta;
   state: WorldState; characters: Record<string, CharacterState>;
   threads: ThreadMeta[];
   recent: RecentTurn[];
@@ -70,10 +70,10 @@ export function buildContext(input: BuildInput): BuiltContext {
   };
 
   const rulesText = [
-    "【作品】" + input.work.title + " — " + input.work.premise,
-    "【文风】" + input.work.style,
-    "【旁白口吻】" + input.work.narratorTone,
-    input.work.rules.length ? "【硬规则】\n- " + input.work.rules.join("\n- ") : "",
+    "【剧本】" + input.script.title + " — " + input.script.premise,
+    "【文风】" + input.script.style,
+    "【旁白口吻】" + input.script.narratorTone,
+    input.script.rules.length ? "【硬规则】\n- " + input.script.rules.join("\n- ") : "",
     "【输出格式】用舞台块输出：旁白、角色对白（必须带角色 id）、舞台说明。不要输出状态 JSON。",
   ].filter(Boolean).join("\n");
 

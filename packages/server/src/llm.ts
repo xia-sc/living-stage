@@ -1,15 +1,15 @@
 // LLM 适配器接口：主演出（stage）与场记（scribe）两次独立调用；真适配器走 OpenAI 兼容接口，假适配器用于测试。
-import type { CharacterState, Delta, SceneMeta, StageBlock, WorkMeta } from "../../engine/src/types.ts";
+import type { CharacterState, Delta, SceneMeta, StageBlock, ScriptMeta } from "../../engine/src/types.ts";
 import type { WorldState } from "../../engine/src/state.ts";
 
 export interface StageRequest {
-  work: WorkMeta; scene: SceneMeta; systemText: string; userInput: string; speaker: string;
+  script: ScriptMeta; scene: SceneMeta; systemText: string; userInput: string; speaker: string;
   cast: string[]; characterNames: Record<string, string>;
 }
 export interface StageResponse { blocks: StageBlock[]; raw?: string }
 
 export interface ScribeRequest {
-  work: WorkMeta; scene: SceneMeta; state: WorldState;
+  script: ScriptMeta; scene: SceneMeta; state: WorldState;
   characterNames: Record<string, string>;
   turnText: string; allowedOps: string[];
 }

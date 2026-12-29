@@ -1,15 +1,16 @@
 // server 集成测试：内存 SQLite + 假 LLM，验证 M0 验收。
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { openDatabase, Repo, TurnRunner, scriptedAdapter, inTransaction } from "../packages/server/src/index.ts";
-import type { StageBlock, DeltaOperation, WorkMeta } from "../packages/engine/src/index.ts";
+import { openDatabase, Repo, TurnRunner, scriptedAdapter, inTransaction, migrate } from "../packages/server/src/index.ts";
+import type { StageBlock, DeltaOperation, ScriptMeta } from "../packages/engine/src/index.ts";
 
-function makeWork() {
+function makeScript() {
   const db = openDatabase(":memory:");
   const repo = new Repo(db);
-  const workId = "w1";
-  const meta: WorkMeta = { id: workId, title: "码头之夜", premise: "一座多雾的海港城", style: "克制、有画面感", narratorTone: "第三人称冷峻", rules: ["不替玩家角色做决定"] };
-  const { branchId } = repo.createWork({
+  const scriptId = "w1";
+  const meta: ScriptMeta = { id: scriptId, title: "码头之夜", premise: "一座多雾的海港城", style: "克制、有画面感", narratorTone: "第三人称冷峻", rules: ["不替玩家角色做决定"] };
+  const { branchId } = repo.createScript({
     meta,
     characters: [
       { id: "rai", name: "雷伊", profile: { role: "调查员" }, state: { locationId: "dock", goals: ["查清灯塔账本"], mood: "警觉" } },
@@ -19,19 +20,19 @@ function makeWork() {
       { id: "dock", name: "旧码头", description: "潮湿木板", exits: ["tower"], conditions: [] },
       { id: "tower", name: "灯塔", description: "海雾中的石塔", exits: ["dock"], conditions: [] },
     ],
-    chapters: [{ id: "c1", workId, title: "第一章 · 雾港", goal: "找到账本", synopsis: "", state: "open", summary: "" }],
-    scenes: [{ id: "s1", workId, chapterId: "c1", title: "旧码头", locationId: "dock", time: "深夜", mood: "潮冷", goal: "接近灯塔", entryCondition: "", exitCondition: "", cast: ["rai", "mira"], state: "open", summary: "", order: 0 }],
+    chapters: [{ id: "c1", scriptId, title: "第一章 · 雾港", goal: "找到账本", synopsis: "", state: "open", summary: "" }],
+    scenes: [{ id: "s1", scriptId, chapterId: "c1", title: "旧码头", locationId: "dock", time: "深夜", mood: "潮冷", goal: "接近灯塔", entryCondition: "", exitCondition: "", cast: ["rai", "mira"], state: "open", summary: "", order: 0 }],
     lore: [
-      { id: "l1", workId, title: "海雾", content: "夜里海雾会吞没灯塔的光", keys: ["灯塔", "雾"], constant: false },
-      { id: "l2", workId, title: "世界规则", content: "此城没有魔法", keys: [], constant: true },
+      { id: "l1", scriptId, title: "海雾", content: "夜里海雾会吞没灯塔的光", keys: ["灯塔", "雾"], constant: false },
+      { id: "l2", scriptId, title: "世界规则", content: "此城没有魔法", keys: [], constant: true },
     ],
-    threads: [{ id: "t1", workId, title: "失踪的账本", status: "open", relatedCharacters: ["rai"], note: "灯塔管理员在等" }],
+    threads: [{ id: "t1", scriptId, title: "失踪的账本", status: "open", relatedCharacters: ["rai"], note: "灯塔管理员在等" }],
   });
-  return { db, repo, workId, branchId };
+  return { db, repo, scriptId, branchId };
 }
 
 test("① 20 轮假模型流水线：状态累积、预算不超、投影一致", async () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   let turn = 0;
   const llm = scriptedAdapter((req) => {
     if (req.kind === "stage") {
@@ -59,7 +60,7 @@ test("① 20 轮假模型流水线：状态累积、预算不超、投影一致"
   const runner = new TurnRunner(repo, llm);
   let lastCtx: { totalTokens: number; dropped: unknown[] } | null = null;
   for (let i = 0; i < 20; i++) {
-    const res = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: i % 2 === 0 ? "director" : "rai", input: "继续：第" + (i + 1) + "轮" });
+    const res = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: i % 2 === 0 ? "director" : "rai", input: "继续：第" + (i + 1) + "轮" });
     assert.equal(res.status, "ok", "第" + (i + 1) + "轮状态应成功: " + JSON.stringify(res.errors));
     assert.equal(res.turn.blocks.length, 2);
     assert.ok(res.context.totalTokens <= res.context.budget.total, "注入超预算：" + res.context.totalTokens);
@@ -84,7 +85,7 @@ test("① 20 轮假模型流水线：状态累积、预算不超、投影一致"
 });
 
 test("② 死者不能再被场记操作 / 死者说话被拒：整批拒绝且不写事件", async () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   let turn = 0;
   let mode: "kill" | "dead-speak" | "dead-op" = "kill";
   const llm = scriptedAdapter((req) => {
@@ -97,17 +98,17 @@ test("② 死者不能再被场记操作 / 死者说话被拒：整批拒绝且�
     return { operations: [{ id: "x", op: { op: "setMood", characterId: "mira", mood: "安详" }, evidence: "米拉倒在木板" }] };
   });
   const runner = new TurnRunner(repo, llm);
-  const r1 = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "米拉倒下" });
+  const r1 = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "米拉倒下" });
   assert.equal(r1.status, "ok");
   assert.equal(repo.stateAt(branchId, Infinity).characters.mira!.aliveStatus, "dead");
   const eventsBefore = repo.listEvents(branchId).length;
   mode = "dead-speak";
-  const r2 = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "让米拉说话" });
+  const r2 = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "让米拉说话" });
   assert.equal(r2.status, "state-rejected");
   assert.ok((r2.errors || []).some(e => e.code === "dead-speaker"));
   assert.equal(repo.listEvents(branchId).length, eventsBefore, "被拒回合不得写事件");
   mode = "dead-op";
-  const r3 = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "让米拉行动" });
+  const r3 = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "让米拉行动" });
   assert.equal(r3.status, "state-rejected");
   assert.ok((r3.errors || []).some(e => e.code === "dead-character"));
   assert.equal(repo.listEvents(branchId).length, eventsBefore);
@@ -116,21 +117,21 @@ test("② 死者不能再被场记操作 / 死者说话被拒：整批拒绝且�
 });
 
 test("③ 场记非法输出（证据不在正文/未知地点）失败回显、不写事件、不静默", async () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   let scribeOps: unknown[] = [{ id: "bad", op: { op: "move", characterId: "rai", toLocationId: "moon" }, evidence: "不存在" }];
   const llm = scriptedAdapter((req) => {
     if (req.kind === "stage") return { blocks: [{ kind: "narration", text: "雷伊望向远处" }] as StageBlock[] };
     return { operations: scribeOps };
   });
   const runner = new TurnRunner(repo, llm);
-  const res = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "观察" });
+  const res = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "观察" });
   assert.equal(res.status, "state-rejected");
   assert.ok((res.errors || []).some(e => e.code === "evidence-not-found"));
   assert.ok((res.errors || []).some(e => e.code === "unknown-location"));
   assert.equal(repo.listEvents(branchId).length, 0);
   // 场记抛错 -> scribe-failed，正文回合仍保留但不写状态
   const llm2 = scriptedAdapter((req) => req.kind === "stage" ? { blocks: [{ kind: "narration", text: "风停了" }] as StageBlock[] } : { failScribe: "模型输出不是 JSON" });
-  const r2 = await new TurnRunner(repo, llm2).runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "等风停" });
+  const r2 = await new TurnRunner(repo, llm2).runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "等风停" });
   assert.equal(r2.status, "scribe-failed");
   assert.equal(r2.turn.blocks.length, 1, "正文应保留");
   assert.equal(repo.listEvents(branchId).length, 0);
@@ -138,13 +139,13 @@ test("③ 场记非法输出（证据不在正文/未知地点）失败回显、
 });
 
 test("④ 用户手改状态以 user 事件落库、可回退；回退只追加不删历史", async () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   const llm = scriptedAdapter((req) => req.kind === "stage" ? { blocks: [{ kind: "narration", text: "雷伊走近灯塔" }] as StageBlock[] } : { operations: [{ id: "m", op: { op: "move", characterId: "rai", toLocationId: "tower" }, evidence: "雷伊走近灯塔" }] });
   const runner = new TurnRunner(repo, llm);
-  const r = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "走" });
+  const r = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "走" });
   assert.equal(r.status, "ok");
   const seqAfterTurn = repo.listEvents(branchId).length;
-  runner.applyUserOps(workId, "s1", [{ id: "u1", op: { op: "setMood", characterId: "rai", mood: "焦虑" } }], branchId);
+  runner.applyUserOps(scriptId, "s1", [{ id: "u1", op: { op: "setMood", characterId: "rai", mood: "焦虑" } }], branchId);
   assert.equal(repo.listEvents(branchId).length, seqAfterTurn + 1);
   assert.equal(repo.stateAt(branchId, Infinity).characters.rai!.mood, "焦虑");
   const rb = repo.rollback(branchId, 0);
@@ -158,14 +159,14 @@ test("④ 用户手改状态以 user 事件落库、可回退；回退只追加�
 });
 
 test("⑤ 分支隔离：分叉后互不影响，共享基线可重放", async () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   const llm = scriptedAdapter((req) => req.kind === "stage" ? { blocks: [{ kind: "narration", text: "一轮" }] as StageBlock[] } : { operations: [{ id: "a", op: { op: "move", characterId: "rai", toLocationId: "tower" }, evidence: "一轮" }] });
   const runner = new TurnRunner(repo, llm);
-  await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "走" });
-  const b2 = repo.createBranch(workId, branchId, 0, "另一条路");
+  await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "走" });
+  const b2 = repo.createBranch(scriptId, branchId, 0, "另一条路");
   assert.equal(repo.stateAt(b2.id, Infinity).characters.rai!.locationId, "dock");
   const llm2 = scriptedAdapter((req) => req.kind === "stage" ? { blocks: [{ kind: "narration", text: "二轮" }] as StageBlock[] } : { operations: [{ id: "b", op: { op: "setMood", characterId: "rai", mood: "兴奋" }, evidence: "二轮" }] });
-  await new TurnRunner(repo, llm2).runTurn({ workId, branchId: b2.id, sceneId: "s1", speaker: "director", input: "另一条路" });
+  await new TurnRunner(repo, llm2).runTurn({ scriptId, branchId: b2.id, sceneId: "s1", speaker: "director", input: "另一条路" });
   assert.equal(repo.stateAt(branchId, Infinity).characters.rai!.mood, "警觉", "源分支不受新分支影响");
   assert.equal(repo.stateAt(b2.id, Infinity).characters.rai!.mood, "兴奋");
   assert.equal(repo.stateAt(branchId, Infinity).characters.rai!.locationId, "tower");
@@ -175,11 +176,11 @@ test("⑤ 分支隔离：分叉后互不影响，共享基线可重放", async (
 });
 
 test("⑥ 上下文检查器 manifest：能看到注入段落与裁剪记录", async () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   const llm = scriptedAdapter((req) => req.kind === "stage" ? { blocks: [{ kind: "narration", text: "这是一段用于制造上下文压力的长旁白文本。" .repeat(4) }, { kind: "dialogue", characterId: "rai", text: "我们得继续往前走，海雾越来越重了。" .repeat(3) }] as StageBlock[] } : { operations: [] });
   const runner = new TurnRunner(repo, llm);
-  for (let i = 0; i < 6; i++) await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "第" + i + "轮" });
-  const res = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "第7轮", budget: { total: 900, recent: 200, lore: 120, summary: 60 } });
+  for (let i = 0; i < 6; i++) await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "第" + i + "轮" });
+  const res = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "第7轮", budget: { total: 900, recent: 200, lore: 120, summary: 60 } });
   const m = res.context as { budget: { total: number }; sections: { key: string; tokens: number }[]; dropped: unknown[] };
   assert.equal(m.budget.total, 900);
   for (const k of ["rules", "scene", "states", "threads"]) assert.ok(m.sections.some(s => s.key === k));
@@ -188,7 +189,7 @@ test("⑥ 上下文检查器 manifest：能看到注入段落与裁剪记录", a
   db.close();
 });
 test("⑦ 事务回滚：写事件失败不留半截状态", () => {
-  const { db, repo, workId, branchId } = makeWork();
+  const { db, repo, scriptId, branchId } = makeScript();
   const before = repo.listEvents(branchId).length;
   assert.throws(() => {
     inTransaction(db, () => {
@@ -198,5 +199,25 @@ test("⑦ 事务回滚：写事件失败不留半截状态", () => {
   }, /模拟后续步骤失败/);
   assert.equal(repo.listEvents(branchId).length, before, "回滚后事件数不变");
   assert.equal(repo.stateAt(branchId, Infinity).characters.rai!.mood, "警觉");
+  db.close();
+});
+test("⑧ v1→v2 迁移：works/work_id 就地改名 scripts/script_id，数据保留", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  db.prepare("INSERT INTO meta(key, value) VALUES('schema_version', '1')").run();
+  db.exec("CREATE TABLE works (id TEXT PRIMARY KEY, meta_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, created_at TEXT NOT NULL)");
+  db.exec("CREATE TABLE branches (id TEXT PRIMARY KEY, work_id TEXT NOT NULL, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)");
+  db.prepare("INSERT INTO works(id, meta_json, initial_state_json, created_at) VALUES('old','{}','{}','now')").run();
+  db.prepare("INSERT INTO branches(id, work_id, name, from_seq, base_state_json, created_at) VALUES('b1','old','main',0,'{}','now')").run();
+  migrate(db);
+  const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(r => r.name);
+  assert.ok(tables.includes("scripts"));
+  assert.ok(!tables.includes("works"), "旧 works 表应已改名");
+  const cols = (db.prepare("PRAGMA table_info(branches)").all() as { name: string }[]).map(c => c.name);
+  assert.ok(cols.includes("script_id"));
+  assert.ok(!cols.includes("work_id"));
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM scripts").get() as { n: number }).n, 1, "旧数据保留");
+  assert.equal((db.prepare("SELECT script_id FROM branches WHERE id = 'b1'").get() as { script_id: string }).script_id, "old");
+  assert.equal((db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "2");
   db.close();
 });

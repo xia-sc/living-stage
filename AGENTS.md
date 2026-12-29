@@ -2,6 +2,8 @@
 
 本项目是一个独立本地的 AI 互动叙事软件（工作名「幕间」）。先读 `docs/DESIGN.md`（设计方案）、`ROADMAP.md`（路线图）与 `README.md`（当前状态）。本文件只保留「不知道就会改坏」的规矩。
 
+**命名**：顶层单位叫**剧本（Script）**——章、场、角色、地点、设定、线索、事实、回合与事件都是同一本剧本的组成部分。界面/文档用「剧本」，代码/数据库用 `Script` / `scripts` / `scriptId` / `script_id`；旧称 作品 / Work / `works` / `work_id` 已废弃，不要再引入。引用 ST 的「角色卡」时只表示 CCv3 导入来源，不代表本项目的单位。
+
 ## 1. 版权红线（最高优先级）
 
 SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的插件、外壳或衍生作品，也不建立任何包含 ST 代码的衍生关系。
@@ -23,7 +25,9 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 
 - Node ≥ 22.18（本机实测 26.15）。源码直接运行 `.ts`/`.mts`，**只用可擦除 TS 语法**：不用 `enum`、`namespace`、构造函数参数属性（`constructor(private x)`）等需要转译的语法。
 - 测试用内置 `node:test` + `node:assert/strict`，文件命名 `*.test.mts`，`npm test` 跑 `tests/*.test.mts`；不得在测试内 spawn 子进程或调真实 LLM。
-- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`。
+- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`（当前 2：v1→v2 把 `works` / `work_id` 就地重命名为 `scripts` / `script_id`，新库直接建新名）。改表名/列名必须同时写迁移与迁移测试。
+- UI 以定稿原型为准：`design/prototype/index.html` + `design-system/living-stage/MASTER.md`；5 条决策（双主题默认夜幕、右栏默认收起顶栏打开、右栏三 Tab、状态变化入口只在回合上、模型设置顶栏弹层）见 `design/prototype/NOTES.md` 与 `ROADMAP.md` 决策记录。改 UI 先读这两份。
+- 模型网关默认读取本机 `.env.local`（`MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 等，已 gitignore），界面不回显密钥。
 - 分层：`packages/engine` **纯 TS、零 IO、零环境依赖**（状态投影、校验、上下文编译、检索）；`packages/server` 负责落库、事务、LLM 适配；`packages/web`（M1）只消费引擎与 server。同一语义只写一份实现。
 - 状态变更必须走 `Repo.appendEvent` / `TurnRunner` 同一事务入口，事件**只追加**；回退/撤销写成新的 system 事件，不删历史；分支互不影响。
 - 动态状态的唯一真源是事件流投影（`replay`）。改状态字段时必须同时改 `types.ts`、`state.ts`（`applyOne`/`diffOperations`）、`validate.ts`、`repo.ts`（`rollback` 差异）并补测试。
@@ -48,6 +52,6 @@ npm run audit:source -- E:\git\SillyTavern   # ST 来源重合审计（只读外
 
 ## 4. 文档与记录
 
-- 设计方案：`docs/DESIGN.md`；路线图：`ROADMAP.md`；审计记录：`docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
+- 设计方案：`docs/DESIGN.md`；路线图：`ROADMAP.md`；UI 原型与决策：`design/prototype/NOTES.md`；设计系统：`design-system/living-stage/MASTER.md`；审计记录：`docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
 - 文档只写会漂移的量级，不写精确计数（计数以 `npm test` 实测为准）。
 - 新增「明确不做」的结论写回 `docs/DESIGN.md` 对应小节，不在多份文档重复维护。

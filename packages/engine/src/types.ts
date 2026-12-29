@@ -15,17 +15,17 @@ export interface CharacterState {
   knows: string[];
   lastChangedSeq: number;
 }
-export interface WorkMeta { id: string; title: string; premise: string; style: string; narratorTone: string; rules: string[] }
-export interface ChapterMeta { id: string; workId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
+export interface ScriptMeta { id: string; title: string; premise: string; style: string; narratorTone: string; rules: string[] }
+export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
 export interface SceneMeta {
-  id: string; workId: string; chapterId: string; title: string; locationId: string;
+  id: string; scriptId: string; chapterId: string; title: string; locationId: string;
   time: string; mood: string; goal: string; entryCondition: string; exitCondition: string;
   cast: string[]; state: "open" | "done"; summary: string; order: number;
 }
 export interface LocationMeta { id: string; name: string; description: string; exits: string[]; conditions: string[] }
-export interface LoreEntry { id: string; workId: string; title: string; content: string; keys: string[]; constant: boolean }
-export interface ThreadMeta { id: string; workId: string; title: string; status: "open" | "advanced" | "resolved" | "abandoned"; relatedCharacters: string[]; note: string }
-export interface FactMeta { id: string; workId: string; content: string; certainty: number; sourceTurnId: string | null }
+export interface LoreEntry { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }
+export interface ThreadMeta { id: string; scriptId: string; title: string; status: "open" | "advanced" | "resolved" | "abandoned"; relatedCharacters: string[]; note: string }
+export interface FactMeta { id: string; scriptId: string; content: string; certainty: number; sourceTurnId: string | null }
 export type EventSource = "model" | "user" | "system";
 export type Delta =
   | { op: "move"; characterId: string; toLocationId: string }
@@ -44,7 +44,7 @@ export type Delta =
   | { op: "advanceThread"; threadId: string; status: ThreadMeta["status"]; note?: string };
 export interface DeltaOperation { id: string; op: Delta; /** 模型操作须给出正文依据 */ evidence?: string }
 export interface EventRecord {
-  seq: number; workId: string; branchId: string; turnId: string | null;
+  seq: number; scriptId: string; branchId: string; turnId: string | null;
   source: EventSource; operations: DeltaOperation[]; evidence?: string; createdAt: string;
 }
 export type StageBlock =
@@ -52,8 +52,8 @@ export type StageBlock =
   | { kind: "dialogue"; characterId: string; text: string }
   | { kind: "action"; text: string };
 export interface TurnRecord {
-  id: string; workId: string; branchId: string; sceneId: string; index: number;
+  id: string; scriptId: string; branchId: string; sceneId: string; index: number;
   /** "director" | "narrator" | 角色 id */
   speaker: string; input: string; blocks: StageBlock[]; manifest: unknown; createdAt: string;
 }
-export interface BranchMeta { id: string; workId: string; name: string; fromSeq: number; createdAt: string }
+export interface BranchMeta { id: string; scriptId: string; name: string; fromSeq: number; createdAt: string }

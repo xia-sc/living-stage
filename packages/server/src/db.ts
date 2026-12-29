@@ -3,23 +3,23 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS works (id TEXT PRIMARY KEY, meta_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, work_id TEXT NOT NULL, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS characters (id TEXT NOT NULL, work_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS locations (id TEXT NOT NULL, work_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', exits_json TEXT NOT NULL DEFAULT '[]', conditions_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS chapters (id TEXT NOT NULL, work_id TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '', synopsis TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS scenes (id TEXT NOT NULL, work_id TEXT NOT NULL, chapter_id TEXT NOT NULL, title TEXT NOT NULL, location_id TEXT NOT NULL DEFAULT '', time TEXT NOT NULL DEFAULT '', mood TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', entry_condition TEXT NOT NULL DEFAULT '', exit_condition TEXT NOT NULL DEFAULT '', cast_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS lore_entries (id TEXT NOT NULL, work_id TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, keys_json TEXT NOT NULL DEFAULT '[]', constant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS threads (id TEXT NOT NULL, work_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', related_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS facts (id TEXT NOT NULL, work_id TEXT NOT NULL, content TEXT NOT NULL, certainty REAL NOT NULL DEFAULT 1, source_turn_id TEXT, PRIMARY KEY(work_id, id))`,
-  `CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, work_id TEXT NOT NULL, branch_id TEXT NOT NULL, turn_id TEXT, source TEXT NOT NULL, operations_json TEXT NOT NULL, evidence TEXT, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS scripts (id TEXT PRIMARY KEY, meta_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS characters (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS locations (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', exits_json TEXT NOT NULL DEFAULT '[]', conditions_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS chapters (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '', synopsis TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS scenes (id TEXT NOT NULL, script_id TEXT NOT NULL, chapter_id TEXT NOT NULL, title TEXT NOT NULL, location_id TEXT NOT NULL DEFAULT '', time TEXT NOT NULL DEFAULT '', mood TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', entry_condition TEXT NOT NULL DEFAULT '', exit_condition TEXT NOT NULL DEFAULT '', cast_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS lore_entries (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, keys_json TEXT NOT NULL DEFAULT '[]', constant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS threads (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', related_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS facts (id TEXT NOT NULL, script_id TEXT NOT NULL, content TEXT NOT NULL, certainty REAL NOT NULL DEFAULT 1, source_turn_id TEXT, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, turn_id TEXT, source TEXT NOT NULL, operations_json TEXT NOT NULL, evidence TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_events_branch ON events(branch_id, seq)`,
   `CREATE TABLE IF NOT EXISTS state_snapshots (branch_id TEXT NOT NULL, seq INTEGER NOT NULL, state_json TEXT NOT NULL, PRIMARY KEY(branch_id, seq))`,
-  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, work_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_turns_branch ON turns(branch_id, idx)`,
 ];
 
@@ -33,12 +33,26 @@ export function openDatabase(path: string): Db {
   return db;
 }
 
+const LEGACY_RANKED_TABLES = ["branches", "characters", "locations", "chapters", "scenes", "lore_entries", "threads", "facts", "events", "turns"];
+
 export function migrate(db: Db): void {
   db.exec("BEGIN");
   try {
-    for (const sql of TABLES) db.exec(sql);
-    const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value?: string } | undefined;
+    // 先读版本（全新库此时还没有 meta 表）。
+    const hasMeta = !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
+    const row = hasMeta ? (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value?: string } | undefined) : undefined;
     const cur = Number(row && row.value) || 0;
+    // v1 → v2：顶层单位「作品」改名「剧本」；旧库就地重命名，不丢数据。
+    if (cur === 1) {
+      const hasOld = !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'works'").get();
+      if (hasOld) {
+        db.exec("ALTER TABLE works RENAME TO scripts");
+        for (const table of LEGACY_RANKED_TABLES) {
+          try { db.exec("ALTER TABLE " + table + " RENAME COLUMN work_id TO script_id"); } catch { /* 列已经是新名 */ }
+        }
+      }
+    }
+    for (const sql of TABLES) db.exec(sql);
     if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }

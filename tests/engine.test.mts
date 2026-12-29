@@ -2,10 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyState, initCharacter, applyOperations, replay, diffOperations, validateOperations, validateStageBlocks, estimateTokens, buildContext, retrieveLore, DEFAULT_BUDGET } from "../packages/engine/src/index.ts";
-import type { DeltaOperation, EventRecord, WorkMeta, SceneMeta, ThreadMeta, LoreEntry, CharacterState, StageBlock } from "../packages/engine/src/index.ts";
+import type { DeltaOperation, EventRecord, ScriptMeta, SceneMeta, ThreadMeta, LoreEntry, CharacterState, StageBlock } from "../packages/engine/src/index.ts";
 
-const work: WorkMeta = { id: "w", title: "测试", premise: "一段测试冒险", style: "克制", narratorTone: "第三人称", rules: ["不可控角色强行动"] };
-const scene: SceneMeta = { id: "s1", workId: "w", chapterId: "c1", title: "码头", locationId: "dock", time: "夜", mood: "紧张", goal: "找到线索", entryCondition: "", exitCondition: "", cast: ["rai", "mira"], state: "open", summary: "", order: 0 };
+const script: ScriptMeta = { id: "w", title: "测试", premise: "一段测试冒险", style: "克制", narratorTone: "第三人称", rules: ["不可控角色强行动"] };
+const scene: SceneMeta = { id: "s1", scriptId: "w", chapterId: "c1", title: "码头", locationId: "dock", time: "夜", mood: "紧张", goal: "找到线索", entryCondition: "", exitCondition: "", cast: ["rai", "mira"], state: "open", summary: "", order: 0 };
 
 function baseState() {
   const s = emptyState();
@@ -67,8 +67,8 @@ test("④ 事件重放等于投影；撤销/回退写成新事件；分支隔离
   const ops1: DeltaOperation[] = [{ id: "o1", op: { op: "move", characterId: "rai", toLocationId: "tower" }, evidence: "冲向塔楼" }];
   const ops2: DeltaOperation[] = [{ id: "o2", op: { op: "setMood", characterId: "rai", mood: "紧张" }, evidence: "心口发紧" }, { id: "o3", op: { op: "setRelationship", characterId: "rai", targetId: "mira", stance: "friendly", trust: 10 }, evidence: "并肩" }];
   const events: EventRecord[] = [
-    { seq: 1, workId: "w", branchId: "b", turnId: "t1", source: "model", operations: ops1, createdAt: "" },
-    { seq: 2, workId: "w", branchId: "b", turnId: "t2", source: "model", operations: ops2, createdAt: "" },
+    { seq: 1, scriptId: "w", branchId: "b", turnId: "t1", source: "model", operations: ops1, createdAt: "" },
+    { seq: 2, scriptId: "w", branchId: "b", turnId: "t2", source: "model", operations: ops2, createdAt: "" },
   ];
   const after1 = applyOperations(s, ops1, 1);
   const after2 = applyOperations(after1, ops2, 2);
@@ -100,12 +100,12 @@ test("⑤ 对白校验：死者与不在场者不能说话", () => {
 test("⑥ 上下文预算：超限按顺序砍，必带 4 段保留，recent 至少留 3 条", () => {
   const s = baseState();
   const lore: LoreEntry[] = [];
-  for (let i = 0; i < 20; i++) lore.push({ id: "l" + i, workId: "w", title: "设定" + i, content: "这是一段很长的设定内容，用来占据预算空间。".repeat(5), keys: ["码头"], constant: false });
+  for (let i = 0; i < 20; i++) lore.push({ id: "l" + i, scriptId: "w", title: "设定" + i, content: "这是一段很长的设定内容，用来占据预算空间。".repeat(5), keys: ["码头"], constant: false });
   const recent = [];
   for (let i = 0; i < 30; i++) recent.push({ index: i, text: "第" + i + "轮的长对白内容，用来测试最近原文的裁剪逻辑。".repeat(3) });
-  const threads: ThreadMeta[] = [{ id: "t1", workId: "w", title: "账本真相", status: "open", note: "有人在找", relatedCharacters: [] }];
+  const threads: ThreadMeta[] = [{ id: "t1", scriptId: "w", title: "账本真相", status: "open", note: "有人在找", relatedCharacters: [] }];
   const built = buildContext({
-    work, scene, state: s, characters: s.characters, threads, recent,
+    script, scene, state: s, characters: s.characters, threads, recent,
     summaries: { chapter: "本章摘要：他们已经登岛。", previousScene: "上一场：抵达码头。" },
     lore, retrievedLore: retrieveLore(lore, scene, { rai: "雷伊", mira: "米拉" }),
     budget: { total: 1400, recent: 500, lore: 200, summary: 100 },
@@ -120,7 +120,7 @@ test("⑥ 上下文预算：超限按顺序砍，必带 4 段保留，recent 至
   assert.ok(built.dropped.length > 0, "应有被裁项记录");
   // 必带段即使异常超总预算也不被裁掉
   const squeezed = buildContext({
-    work, scene, state: s, characters: s.characters, threads, recent: [],
+    script, scene, state: s, characters: s.characters, threads, recent: [],
     summaries: {}, lore: [], budget: { total: 10 },
   });
   for (const k of ["rules", "scene", "states", "threads"]) assert.ok(squeezed.sections.some(sec => sec.key === k));
@@ -129,9 +129,9 @@ test("⑥ 上下文预算：超限按顺序砍，必带 4 段保留，recent 至
 
 test("⑦ 设定检索只选命中项，不常驻全量注入", () => {
   const lore: LoreEntry[] = [
-    { id: "a", workId: "w", title: "码头", content: "潮湿的木板", keys: ["码头"], constant: false },
-    { id: "b", workId: "w", title: "远古历史", content: "很久以前", keys: ["王国"], constant: false },
-    { id: "c", workId: "w", title: "世界规则", content: "魔法需要代价", keys: [], constant: true },
+    { id: "a", scriptId: "w", title: "码头", content: "潮湿的木板", keys: ["码头"], constant: false },
+    { id: "b", scriptId: "w", title: "远古历史", content: "很久以前", keys: ["王国"], constant: false },
+    { id: "c", scriptId: "w", title: "世界规则", content: "魔法需要代价", keys: [], constant: true },
   ];
   const picked = retrieveLore(lore, scene, { rai: "雷伊", mira: "米拉" });
   assert.deepEqual(picked.map(e => e.id).sort(), ["a", "c"]);

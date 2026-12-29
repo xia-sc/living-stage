@@ -2,7 +2,7 @@
 import { rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openDatabase, Repo, TurnRunner, scriptedAdapter } from "../packages/server/src/index.ts";
-import type { StageBlock, WorkMeta } from "../packages/engine/src/index.ts";
+import type { StageBlock, ScriptMeta } from "../packages/engine/src/index.ts";
 
 const dataDir = join(process.cwd(), "data");
 mkdirSync(dataDir, { recursive: true });
@@ -11,9 +11,9 @@ for (const f of [dbPath, dbPath + "-wal", dbPath + "-shm"]) { try { rmSync(f); }
 const db = openDatabase(dbPath);
 const repo = new Repo(db);
 
-const workId = "m0-work";
-const meta: WorkMeta = { id: workId, title: "雾港码头", premise: "一座多雾的海港城，灯塔下藏着失踪的账本", style: "克制、有画面感", narratorTone: "第三人称冷峻", rules: ["不替玩家角色做决定既成事实", "死亡角色不得再说话"] };
-const { branchId } = repo.createWork({
+const scriptId = "m0-script";
+const meta: ScriptMeta = { id: scriptId, title: "雾港码头", premise: "一座多雾的海港城，灯塔下藏着失踪的账本", style: "克制、有画面感", narratorTone: "第三人称冷峻", rules: ["不替玩家角色做决定既成事实", "死亡角色不得再说话"] };
+const { branchId } = repo.createScript({
   meta,
   characters: [
     { id: "rai", name: "雷伊", profile: { role: "调查员" }, state: { locationId: "dock", goals: ["查清灯塔账本"], mood: "警觉" } },
@@ -23,13 +23,13 @@ const { branchId } = repo.createWork({
     { id: "dock", name: "旧码头", description: "潮湿木板", exits: ["tower"], conditions: [] },
     { id: "tower", name: "灯塔", description: "海雾中的石塔", exits: ["dock"], conditions: [] },
   ],
-  chapters: [{ id: "c1", workId, title: "第一章 · 雾港", goal: "找到账本", synopsis: "", state: "open", summary: "" }],
-  scenes: [{ id: "s1", workId, chapterId: "c1", title: "旧码头", locationId: "dock", time: "深夜", mood: "潮冷", goal: "接近灯塔", entryCondition: "", exitCondition: "", cast: ["rai", "mira"], state: "open", summary: "", order: 0 }],
+  chapters: [{ id: "c1", scriptId, title: "第一章 · 雾港", goal: "找到账本", synopsis: "", state: "open", summary: "" }],
+  scenes: [{ id: "s1", scriptId, chapterId: "c1", title: "旧码头", locationId: "dock", time: "深夜", mood: "潮冷", goal: "接近灯塔", entryCondition: "", exitCondition: "", cast: ["rai", "mira"], state: "open", summary: "", order: 0 }],
   lore: [
-    { id: "l1", workId, title: "海雾", content: "夜里海雾会吞没灯塔的光", keys: ["灯塔", "雾"], constant: false },
-    { id: "l2", workId, title: "世界规则", content: "此城没有魔法", keys: [], constant: true },
+    { id: "l1", scriptId, title: "海雾", content: "夜里海雾会吞没灯塔的光", keys: ["灯塔", "雾"], constant: false },
+    { id: "l2", scriptId, title: "世界规则", content: "此城没有魔法", keys: [], constant: true },
   ],
-  threads: [{ id: "t1", workId, title: "失踪的账本", status: "open", relatedCharacters: ["rai"], note: "灯塔管理员在等" }],
+  threads: [{ id: "t1", scriptId, title: "失踪的账本", status: "open", relatedCharacters: ["rai"], note: "灯塔管理员在等" }],
 });
 
 let turn = 0;
@@ -65,7 +65,7 @@ const llm = scriptedAdapter((req) => {
 const runner = new TurnRunner(repo, llm);
 let maxTokens = 0; let okTurns = 0;
 for (let i = 0; i < 20; i++) {
-  const res = await runner.runTurn({ workId, branchId, sceneId: "s1", speaker: i % 2 === 0 ? "director" : "rai", input: "继续：第" + (i + 1) + "轮" });
+  const res = await runner.runTurn({ scriptId, branchId, sceneId: "s1", speaker: i % 2 === 0 ? "director" : "rai", input: "继续：第" + (i + 1) + "轮" });
   if (res.status === "ok") okTurns++;
   maxTokens = Math.max(maxTokens, res.context.totalTokens);
 }
@@ -73,7 +73,7 @@ for (let i = 0; i < 20; i++) {
 // 验收 2：让死者说话必须被拒（追加一次尝试，应不写事件）
 const preRejectEvents = repo.listEvents(branchId).length;
 const deadLLM = scriptedAdapter((req) => req.kind === "stage" ? { blocks: [{ kind: "dialogue", characterId: "mira", text: "我还活着" }, { kind: "narration", text: "雾更浓了" }] as StageBlock[] } : { operations: [] });
-const deadRes = await new TurnRunner(repo, deadLLM).runTurn({ workId, branchId, sceneId: "s1", speaker: "director", input: "让米拉开口" });
+const deadRes = await new TurnRunner(repo, deadLLM).runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "让米拉开口" });
 
 const state = repo.stateAt(branchId, Infinity);
 const replay = repo.verifyReplay(branchId);

@@ -170,7 +170,9 @@ a { color: var(--accent-2); }
 .budget-chip .bar { width: 44px; height: 4px; border-radius: 99px; background: var(--muted); overflow: hidden; }
 .budget-chip .bar i { display: block; height: 100%; width: 50%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
 .budget-chip b { font-weight: 600; color: var(--text); }
-.workarea { flex: 1; min-height: 0; display: grid; grid-template-columns: 274px minmax(0, 1fr) 340px; }
+.budget-short { display: none; }
+.workarea { flex: 1; min-height: 0; display: grid; grid-template-columns: 274px minmax(0, 1fr); }
+body.show-state .workarea { grid-template-columns: 274px minmax(0, 1fr) 344px; }
 
 /* ---------- left sidebar ---------- */
 .sidebar { min-height: 0; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); padding: 14px 10px 18px; display: flex; flex-direction: column; gap: 14px; }
@@ -284,7 +286,22 @@ a { color: var(--accent-2); }
 .composer-hint { max-width: 800px; margin: 7px auto 0; display: flex; justify-content: space-between; gap: 10px; color: var(--text-muted); font-size: 10.5px; padding: 0 4px; }
 
 /* ---------- right rail ---------- */
-.rail { min-height: 0; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--border); padding: 14px 12px 26px; }
+.rail { display: none; min-height: 0; overflow: hidden; background: var(--surface); border-left: 1px solid var(--border); padding: 14px 12px 14px; }
+body.show-state .rail { display: flex; flex-direction: column; }
+.rail-tabs { flex: none; display: flex; gap: 4px; padding: 4px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-2); }
+.rail-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 8px; border-radius: 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; transition: background .18s var(--ease), color .18s var(--ease); }
+.rail-tab:hover { color: var(--text); background: var(--card); }
+.rail-tab[aria-selected="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border); }
+.rail-tab .n { font-size: 10px; color: var(--text-muted); font-weight: 400; }
+.rail-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; }
+.rail-panel[hidden] { display: none; }
+.lore-note { margin: 0 4px 10px; padding: 9px 11px; border: 1px dashed var(--border); border-radius: 9px; font-size: 11px; line-height: 1.7; color: var(--text-muted); }
+.lore-item { padding: 11px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); margin-bottom: 8px; }
+.lore-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.lore-title { font-family: var(--font-serif); font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--text); }
+.lore-head .pill { margin-left: auto; font-size: 10px; padding: 1px 7px; }
+.lore-text { margin: 0; font-size: 12px; line-height: 1.7; color: var(--text-2); }
+.lore-meta { margin-top: 7px; font-size: 10px; color: var(--text-muted); line-height: 1.6; }
 .rail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 10px; }
 .rail-title { font-size: 12.5px; font-weight: 700; letter-spacing: .1em; color: var(--text); display: flex; align-items: center; gap: 7px; }
 .rail-live { font-size: 10px; letter-spacing: .08em; color: var(--success); display: inline-flex; align-items: center; gap: 5px; }
@@ -319,7 +336,7 @@ a { color: var(--accent-2); }
 .fact-item:last-child { border-bottom: 0; }
 .fact-item .fact-text { color: var(--text-2); }
 .fact-item .fact-know { flex: none; color: var(--text-muted); font-size: 10.5px; padding-top: 1px; white-space: nowrap; }
-.rail-foot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px; }
+.rail-foot { flex: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px; }
 .rail-foot .btn { justify-content: flex-start; }
 
 /* ---------- overlay, drawers, dialogs, toast ---------- */
@@ -402,7 +419,10 @@ select.input { appearance: auto; }
 .toast { position: fixed; left: 50%; bottom: 26px; z-index: 80; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; max-width: min(560px, 92vw); padding: 10px 16px; border-radius: 999px; background: var(--card); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.5; text-align: center; transition: opacity .22s var(--ease), transform .22s var(--ease); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .mobile-only { display: none; }
-.side-close { display: none; }
+.side-close { display: inline-flex; }
+.state-toggle { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text-2); font-size: 12px; white-space: nowrap; transition: background .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease); }
+.state-toggle:hover { background: var(--card-2); border-color: var(--border-strong); color: var(--text); }
+.state-toggle[aria-expanded="true"] { border-color: rgba(202, 138, 4, .5); color: var(--accent-2); background: rgba(202, 138, 4, .08); }
 
 /* ---------- extras ---------- */
 .topbar-actions .sun { display: none; }
@@ -413,14 +433,14 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 
 /* ---------- responsive ---------- */
 @media (max-width: 1240px) {
-  .workarea { grid-template-columns: 258px minmax(0, 1fr); }
-  .rail { position: fixed; top: 58px; right: 0; bottom: 0; width: min(350px, 92vw); z-index: 45; border-left: 1px solid var(--border-strong); box-shadow: -18px 0 46px rgba(0, 0, 0, .35); transform: translateX(103%); transition: transform .26s var(--ease); }
+  .workarea, body.show-state .workarea { grid-template-columns: 258px minmax(0, 1fr); }
+  .rail { display: flex; flex-direction: column; position: fixed; top: 58px; right: 0; bottom: 0; width: min(350px, 92vw); z-index: 45; border-left: 1px solid var(--border-strong); box-shadow: -18px 0 46px rgba(0, 0, 0, .35); transform: translateX(103%); transition: transform .26s var(--ease); }
   body.show-state .rail { transform: none; }
-  #stateBtn.mobile-only { display: inline-flex; }
-  .side-close { display: inline-flex; }
 }
 @media (max-width: 940px) {
-  .workarea { grid-template-columns: minmax(0, 1fr); }
+  .workarea, body.show-state .workarea { grid-template-columns: minmax(0, 1fr); }
+  .state-toggle { width: 38px; padding: 0; justify-content: center; }
+  .state-toggle .state-label { display: none; }
   .sidebar { position: fixed; top: 58px; left: 0; bottom: 0; width: min(294px, 90vw); z-index: 45; border-right: 1px solid var(--border-strong); box-shadow: 18px 0 46px rgba(0, 0, 0, .35); transform: translateX(-103%); transition: transform .26s var(--ease); }
   body.show-nav .sidebar { transform: none; }
   #menuBtn.mobile-only { display: inline-flex; }
@@ -434,6 +454,8 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
   .crumb { display: none; }
   .budget-chip { padding: 0 8px; height: 32px; }
   .budget-chip .bar { display: none; }
+  .budget-full { display: none; }
+  .budget-short { display: inline; }
   .rail, .sidebar { top: 54px; }
   .stage-scroll { padding: 20px 16px 30px; }
   .stage-head { padding-bottom: 16px; margin-bottom: 20px; }
@@ -490,7 +512,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
   <!-- ================= TOP BAR ================= -->
   <header class="topbar">
     <button class="iconbtn mobile-only" id="menuBtn" type="button" aria-label="打开章场导航" aria-controls="sidebar" aria-expanded="false"><svg class="icon"><use href="#i-menu"/></svg></button>
-    <a class="brand" href="#" data-toast="原型：返回作品库（M1 实现）">
+    <a class="brand" href="#" data-toast="原型：回到剧本库（M1 实现）">
       <span class="brand-mark" aria-hidden="true">幕</span>
       <span class="brand-text"><span class="brand-name">幕间</span><span class="brand-sub">Living Stage</span></span>
     </a>
@@ -504,31 +526,32 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
     <div class="topbar-actions">
       <button class="budget-chip" type="button" data-open="inspector" aria-label="打开上下文检查器，已用 1754，上限 3500 token">
         <svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>
-        <span>上下文 <b>1754</b> / 3500</span>
+        <span class="budget-full">上下文 <b>1754</b> / 3500</span>
+        <span class="budget-short"><b>1754</b> / 3500</span>
         <span class="bar" aria-hidden="true"><i style="width:50.1%"></i></span>
       </button>
+      <button class="state-toggle" id="stateBtn" type="button" aria-label="打开活状态面板" aria-controls="rail" aria-expanded="false"><svg class="icon sm" aria-hidden="true"><use href="#i-users"/></svg><span class="state-label">活状态</span></button>
       <button class="iconbtn" type="button" data-toast="事件日志：M1 实现（按 seq 查看事件与回放）" aria-label="事件日志"><svg class="icon"><use href="#i-history"/></svg></button>
       <button class="iconbtn" type="button" id="themeBtn" aria-label="切换到纸页主题" aria-pressed="false"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
       <button class="iconbtn" type="button" aria-label="模型与网关设置" data-open="settings"><svg class="icon"><use href="#i-sliders"/></svg></button>
-      <button class="iconbtn mobile-only" id="stateBtn" type="button" aria-label="打开活状态栏" aria-controls="rail" aria-expanded="false"><svg class="icon"><use href="#i-users"/></svg></button>
     </div>
   </header>
 
   <div class="workarea">
     <!-- ================= LEFT SIDEBAR ================= -->
-    <aside class="sidebar" id="sidebar" aria-label="章与场">
+    <aside class="sidebar" id="sidebar" aria-label="剧本的章与场">
       <div class="side-block">
         <div class="work-card">
           <span class="work-glyph" aria-hidden="true"><svg class="icon"><use href="#i-book"/></svg></span>
           <div style="min-width:0;flex:1">
             <div class="work-title">雾港谜案</div>
-            <div class="work-sub">单人冒险 · 第一章</div>
+            <div class="work-sub">剧本 · 单人冒险</div>
           </div>
-          <button class="iconbtn" type="button" style="width:30px;height:30px" aria-label="切换作品" data-toast="作品切换：M1 实现"><svg class="icon sm"><use href="#i-chev"/></svg></button>
+          <button class="iconbtn" type="button" style="width:30px;height:30px" aria-label="切换剧本" data-toast="剧本库：切换或新建剧本（M1 实现）"><svg class="icon sm"><use href="#i-chev"/></svg></button>
         </div>
       </div>
       <div class="side-block">
-        <div class="side-label"><span>章 · 场</span><span>3 场</span></div>
+        <div class="side-label"><span>剧本 · 章与场</span><span>3 场</span></div>
         <div class="chapter" id="chapter1">
           <button class="chapter-head" type="button" aria-expanded="true" aria-controls="scenes1">
             <span class="chap-num">01</span><span>第一章 · 雾港</span><svg class="icon sm chev" aria-hidden="true"><use href="#i-chev"/></svg>
@@ -552,9 +575,9 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
       <div class="side-block">
         <div class="side-label"><span>资料</span></div>
         <div class="side-nav">
-          <button type="button" data-toast="角色库：M1 实现（静态档案与状态卡分开管理）"><svg class="icon sm" aria-hidden="true"><use href="#i-users"/></svg>角色库<span class="count">3</span></button>
-          <button type="button" data-toast="设定库：静态资料默认不常驻，按场次检索注入（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-book"/></svg>设定库<span class="count">2</span></button>
-          <button type="button" data-toast="线索与事实：M1 实现"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>线索与事实<span class="count">5</span></button>
+          <button type="button" data-open-rail="roles" title="在右侧面板打开角色库"><svg class="icon sm" aria-hidden="true"><use href="#i-users"/></svg>角色库<span class="count">3</span></button>
+          <button type="button" data-open-rail="lore" title="在右侧面板打开设定库"><svg class="icon sm" aria-hidden="true"><use href="#i-book"/></svg>设定库<span class="count">3</span></button>
+          <button type="button" data-open-rail="threads" title="在右侧面板打开线索与事实"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>线索与事实<span class="count">5</span></button>
           <button type="button" data-open="import"><svg class="icon sm" aria-hidden="true"><use href="#i-upload"/></svg>导入角色卡…</button>
         </div>
       </div>
@@ -597,7 +620,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
           <div class="feed" id="feed">
             <!-- Turn 01 -->
             <article class="turn" data-turn="1">
-              <div class="turn-meta"><span class="turn-num">Turn 01</span><span>开场 · 旁白</span><span class="turn-sep">/</span><span>09:40</span><button class="turn-diff plain" type="button" data-open="diff" aria-label="查看回合 1 的状态变化（2 项）"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>状态变化 · 2</button></div>
+              <div class="turn-meta"><span class="turn-num">Turn 01</span><span>开场 · 旁白</span><span class="turn-sep">/</span><span>09:40</span><button class="turn-diff" type="button" data-open="diff" aria-label="查看回合 1 的状态变化（2 项）"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>状态变化 · 2</button></div>
               <div class="blocks">
                 <p class="narration">海雾从码头尽头漫过来，把最后一盏船灯吞进灰白的棉絮里。木板在脚下发出细碎的吱呀声，像有人躲在下面翻身。</p>
                 <p class="narration">雷伊站在系船柱旁，风衣下摆被潮气黏住。米拉提着灯，光只照得出三步远的木板；塞拉斯背靠灯塔的铁门，指节攥得发白。</p>
@@ -610,7 +633,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 
             <!-- Turn 02 -->
             <article class="turn" data-turn="2">
-              <div class="turn-meta"><span class="turn-num">Turn 02</span><span>导演指令</span><span class="turn-sep">/</span><span>09:43</span><button class="turn-diff plain" type="button" data-open="diff" aria-label="查看回合 2 的状态变化（1 项）"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>状态变化 · 1</button></div>
+              <div class="turn-meta"><span class="turn-num">Turn 02</span><span>导演指令</span><span class="turn-sep">/</span><span>09:43</span><button class="turn-diff" type="button" data-open="diff" aria-label="查看回合 2 的状态变化（1 项）"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>状态变化 · 1</button></div>
               <div class="input-line"><span class="who">导演</span><span>让米拉注意到塔楼那束反常的光，但不要让她立刻说出猜测。</span></div>
               <div class="blocks">
                 <p class="narration">那束光没有按灯塔的节律旋转——它停了三秒，才缓缓扫向海面。米拉抬高提灯，让光晕斜斜地撞在雷伊的侧脸上。</p>
@@ -664,70 +687,93 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
       </div>
     </section>
 
-    <!-- ================= RIGHT RAIL: LIVE STATE ================= -->
-    <aside class="rail" id="rail" aria-label="活状态">
-      <div class="rail-head">
-        <div class="rail-title">活状态<span class="rail-live"><span class="dot ok"></span>实时</span></div>
-        <button class="iconbtn side-close" type="button" data-close-rail aria-label="关闭活状态栏" style="width:32px;height:32px"><svg class="icon sm"><use href="#i-x"/></svg></button>
-      </div>
-      <div class="rail-section">
-        <div class="rail-label"><span>在场角色</span><span>3 人</span></div>
-        <!-- 雷伊 -->
-        <div class="char-card">
-          <div class="char-top"><span class="char-avatar gold" aria-hidden="true">雷</span><div class="char-name-wrap"><div class="char-name">雷伊</div><div class="char-role">调查员</div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
-          <div class="char-fields">
-            <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
-            <div class="char-field"><span class="k">情绪</span><span class="v">紧张</span></div>
-            <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">查清灯塔账本</span><span class="chip-inline">确认钟楼钥匙的来历</span></span></div>
-            <div class="char-field"><span class="k">携带</span><span class="v"><span class="chip-inline">黄铜钥匙（钟楼）</span></span></div>
-            <div class="char-field"><span class="k">关系</span><span class="v">米拉 · 友好 · 信任 +10</span></div>
-            <div class="char-field"><span class="k">已知</span><span class="v">账本藏在灯塔地窖</span></div>
-          </div>
-          <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
+    <!-- ================= RIGHT RAIL: PROCESS DATA ================= -->
+<aside class="rail" id="rail" aria-label="剧本资料面板">
+  <div class="rail-head">
+    <div class="rail-title">活状态<span class="rail-live"><span class="dot ok"></span>实时</span></div>
+    <button class="iconbtn side-close" type="button" data-close-rail aria-label="收起活状态面板" style="width:32px;height:32px"><svg class="icon sm"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="rail-tabs" role="tablist" aria-label="剧本资料分段">
+    <button class="rail-tab" type="button" role="tab" id="tab-roles" aria-controls="panel-roles" aria-selected="true" tabindex="0" data-rail-tab="roles">角色 <span class="n">3</span></button>
+    <button class="rail-tab" type="button" role="tab" id="tab-lore" aria-controls="panel-lore" aria-selected="false" tabindex="-1" data-rail-tab="lore">设定 <span class="n">3</span></button>
+    <button class="rail-tab" type="button" role="tab" id="tab-threads" aria-controls="panel-threads" aria-selected="false" tabindex="-1" data-rail-tab="threads">线索与事实 <span class="n">5</span></button>
+  </div>
+  <div class="rail-body">
+    <section class="rail-panel" role="tabpanel" id="panel-roles" aria-labelledby="tab-roles" data-rail-panel="roles">
+      <div class="rail-label"><span>在场角色</span><span>3 人</span></div>
+      <!-- 雷伊 -->
+      <div class="char-card">
+        <div class="char-top"><span class="char-avatar gold" aria-hidden="true">雷</span><div class="char-name-wrap"><div class="char-name">雷伊</div><div class="char-role">调查员</div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
+        <div class="char-fields">
+          <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
+          <div class="char-field"><span class="k">情绪</span><span class="v">紧张</span></div>
+          <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">查清灯塔账本</span><span class="chip-inline">确认钟楼钥匙的来历</span></span></div>
+          <div class="char-field"><span class="k">携带</span><span class="v"><span class="chip-inline">黄铜钥匙（钟楼）</span></span></div>
+          <div class="char-field"><span class="k">关系</span><span class="v">米拉 · 友好 · 信任 +10</span></div>
+          <div class="char-field"><span class="k">已知</span><span class="v">账本藏在灯塔地窖</span></div>
         </div>
-        <!-- 米拉 -->
-        <div class="char-card">
-          <div class="char-top"><span class="char-avatar" aria-hidden="true">米</span><div class="char-name-wrap"><div class="char-name">米拉</div><div class="char-role">港口守卫</div></div><span class="char-status warn"><span class="dot warn"></span>受伤</span></div>
-          <div class="char-fields">
-            <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
-            <div class="char-field"><span class="k">情绪</span><span class="v">戒备</span></div>
-            <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">守住码头通行</span></span></div>
-            <div class="char-field"><span class="k">状况</span><span class="v"><span class="chip-inline">肋部有伤</span></span></div>
-            <div class="char-field"><span class="k">携带</span><span class="v"><span class="chip-inline">提灯</span></span></div>
-            <div class="char-field"><span class="k">关系</span><span class="v">雷伊 · 友好 · 信任 +10</span></div>
-            <div class="char-field"><span class="k">已知</span><span class="v">钥匙是钟楼的</span></div>
-          </div>
-          <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
+        <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
+      </div>
+      <!-- 米拉 -->
+      <div class="char-card">
+        <div class="char-top"><span class="char-avatar" aria-hidden="true">米</span><div class="char-name-wrap"><div class="char-name">米拉</div><div class="char-role">港口守卫</div></div><span class="char-status warn"><span class="dot warn"></span>受伤</span></div>
+        <div class="char-fields">
+          <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
+          <div class="char-field"><span class="k">情绪</span><span class="v">戒备</span></div>
+          <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">守住码头通行</span></span></div>
+          <div class="char-field"><span class="k">状况</span><span class="v"><span class="chip-inline">肋部有伤</span></span></div>
+          <div class="char-field"><span class="k">携带</span><span class="v"><span class="chip-inline">提灯</span></span></div>
+          <div class="char-field"><span class="k">关系</span><span class="v">雷伊 · 友好 · 信任 +10</span></div>
+          <div class="char-field"><span class="k">已知</span><span class="v">钥匙是钟楼的</span></div>
         </div>
-        <!-- 塞拉斯 -->
-        <div class="char-card">
-          <div class="char-top"><span class="char-avatar" aria-hidden="true">塞</span><div class="char-name-wrap"><div class="char-name">塞拉斯</div><div class="char-role">灯塔管理员</div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
-          <div class="char-fields">
-            <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
-            <div class="char-field"><span class="k">情绪</span><span class="v">惊惧</span></div>
-            <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">守住地窖</span></span></div>
-            <div class="char-field"><span class="k">已知</span><span class="v">门锁的划痕是新的</span></div>
-          </div>
-          <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
+        <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
+      </div>
+      <!-- 塞拉斯 -->
+      <div class="char-card">
+        <div class="char-top"><span class="char-avatar" aria-hidden="true">塞</span><div class="char-name-wrap"><div class="char-name">塞拉斯</div><div class="char-role">灯塔管理员</div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
+        <div class="char-fields">
+          <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
+          <div class="char-field"><span class="k">情绪</span><span class="v">惊惧</span></div>
+          <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">守住地窖</span></span></div>
+          <div class="char-field"><span class="k">已知</span><span class="v">门锁的划痕是新的</span></div>
         </div>
+        <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
       </div>
-      <div class="rail-section">
-        <div class="rail-label"><span>未结线索</span><span>2</span></div>
-        <div class="thread-item"><span class="dot gold" style="margin-top:6px"></span><div><div class="thread-title">失踪的账本</div><div class="thread-note">账本藏在灯塔地窖；钥匙却在钟楼。</div></div><span class="pill gold">进行中</span></div>
-        <div class="thread-item"><span class="dot info" style="margin-top:6px"></span><div><div class="thread-title">谁换了地窖的锁</div><div class="thread-note">塞拉斯说第二天早上才发现新划痕。</div></div><span class="pill info">已推进</span></div>
-      </div>
-      <div class="rail-section">
-        <div class="rail-label"><span>关键事实</span><span>3</span></div>
-        <div class="fact-item"><span class="fact-text">账本藏在灯塔地窖</span><span class="fact-know">知：雷伊</span></div>
-        <div class="fact-item"><span class="fact-text">钥匙是钟楼的</span><span class="fact-know">知：米拉</span></div>
-        <div class="fact-item"><span class="fact-text">门锁被换过</span><span class="fact-know">知：塞拉斯</span></div>
-      </div>
-      <div class="rail-foot">
-        <button class="btn sm ghost block" type="button" data-open="diff" style="justify-content:flex-start"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>查看本轮状态变化</button>
-        <button class="btn sm ghost block" type="button" data-open="inspector" style="justify-content:flex-start"><svg class="icon sm" aria-hidden="true"><use href="#i-eye"/></svg>上下文检查器</button>
-        <p class="sidebar-note" style="padding:6px 4px 0;margin:0">状态由场记提取并经代码校验；你直接修改会记为用户事件，同样可撤销。</p>
-      </div>
-    </aside>
+    </section>
+    <section class="rail-panel" role="tabpanel" id="panel-lore" aria-labelledby="tab-lore" data-rail-panel="lore" hidden>
+      <div class="rail-label"><span>剧本设定</span><span>3 条</span></div>
+      <div class="lore-note">设定是剧本的静态资料，默认不常驻；只有按场次检索命中的条目才注入，并受 lore 500 token 上限约束。</div>
+      <article class="lore-item">
+        <div class="lore-head"><span class="lore-title">海雾</span><span class="pill gold">本轮已注入 · 96</span></div>
+        <p class="lore-text">夜里海雾会吞没灯塔的光，三步之外只闻其声。</p>
+        <div class="lore-meta">关键词：灯塔 · 雾｜按场次检索命中</div>
+      </article>
+      <article class="lore-item">
+        <div class="lore-head"><span class="lore-title">港务规矩</span><span class="pill plain">未注入</span></div>
+        <p class="lore-text">入夜后码头只留一道门，钥匙由值守人保管。</p>
+        <div class="lore-meta">关键词：码头 · 值守｜未命中时留待后续场次</div>
+      </article>
+      <article class="lore-item">
+        <div class="lore-head"><span class="lore-title">世界规则</span><span class="pill info">常驻</span></div>
+        <p class="lore-text">此城没有魔法；所有异常都有可追查的人为原因。</p>
+        <div class="lore-meta">constant｜每轮必带 · 42 token</div>
+      </article>
+    </section>
+    <section class="rail-panel" role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" data-rail-panel="threads" hidden>
+      <div class="rail-label"><span>未结线索</span><span>2</span></div>
+      <div class="thread-item"><span class="dot gold" style="margin-top:6px"></span><div><div class="thread-title">失踪的账本</div><div class="thread-note">账本藏在灯塔地窖；钥匙却在钟楼。</div></div><span class="pill gold">进行中</span></div>
+      <div class="thread-item"><span class="dot info" style="margin-top:6px"></span><div><div class="thread-title">谁换了地窖的锁</div><div class="thread-note">塞拉斯说第二天早上才发现新划痕。</div></div><span class="pill info">已推进</span></div>
+      <div class="rail-label" style="margin-top:14px"><span>关键事实</span><span>3</span></div>
+      <div class="fact-item"><span class="fact-text">账本藏在灯塔地窖</span><span class="fact-know">知：雷伊</span></div>
+      <div class="fact-item"><span class="fact-text">钥匙是钟楼的</span><span class="fact-know">知：米拉</span></div>
+      <div class="fact-item"><span class="fact-text">门锁被换过</span><span class="fact-know">知：塞拉斯</span></div>
+    </section>
+  </div>
+  <div class="rail-foot">
+    <button class="btn sm ghost block" type="button" data-open="inspector" style="justify-content:flex-start"><svg class="icon sm" aria-hidden="true"><use href="#i-eye"/></svg>上下文检查器</button>
+    <p class="sidebar-note" style="padding:6px 4px 0;margin:0">状态由场记提取并经代码校验；你直接修改会记为用户事件，同样可撤销。</p>
+  </div>
+</aside>
   </div>
 </div>
 
@@ -803,7 +849,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
     <div class="drawer-sec">
       <details class="prompt-preview">
         <summary>查看本轮实际注入文本（系统部分，示例）</summary>
-        <pre class="prompt-box">【作品】雾港谜案 — 一座多雾的海港城，灯塔下藏着失踪的账本
+        <pre class="prompt-box">【剧本】雾港谜案 — 一座多雾的海港城，灯塔下藏着失踪的账本
 【文风】克制、有画面感，第三人称冷峻；不替玩家角色做决定
 【旁白口吻】旁白只描述可被看见听见的事，不直接宣读人物心理
 【硬规则】不替玩家角色决定行动；死亡角色不再对白
@@ -959,7 +1005,13 @@ sela：alive @dock 情绪:惊惧 | 目标:守住地窖 | 已知事实:门锁的�
     });
   });
   document.addEventListener("keydown", function (ev) {
-    if (!activeDrawer) return;
+    if (!activeDrawer) {
+      if (ev.key === "Escape") {
+        if (document.body.classList.contains("show-state")) { closeRail(); ev.preventDefault(); }
+        else if (document.body.classList.contains("show-nav")) { closeMobile(); ev.preventDefault(); }
+      }
+      return;
+    }
     if (ev.key === "Escape") { ev.preventDefault(); closeDrawer(); return; }
     if (ev.key !== "Tab") return;
     var f = activeDrawer.querySelectorAll("button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex]=\"-1\")");
@@ -969,35 +1021,86 @@ sela：alive @dock 情绪:惊惧 | 目标:守住地窖 | 已知事实:门锁的�
     else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
   });
 
-  // ---------- mobile nav / state rail ----------
+  // ---------- nav (mobile) / state rail (desktop collapsible, mobile off-canvas) ----------
   var menuBtn = document.getElementById("menuBtn");
   var stateBtn = document.getElementById("stateBtn");
+  var railTabs = Array.prototype.slice.call(document.querySelectorAll(".rail-tab"));
   function setExpanded(btn, on) { if (btn) btn.setAttribute("aria-expanded", on ? "true" : "false"); }
+  function isNarrow() { return window.matchMedia("(max-width: 1240px)").matches; }
+  function syncRailUi() {
+    if (!stateBtn) return;
+    var open = document.body.classList.contains("show-state");
+    stateBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    stateBtn.setAttribute("aria-label", open ? "收起活状态面板" : "打开活状态面板");
+  }
+  function activateRailTab(name) {
+    railTabs.forEach(function (tab) {
+      var sel = tab.getAttribute("data-rail-tab") === name;
+      tab.setAttribute("aria-selected", sel ? "true" : "false");
+      tab.setAttribute("tabindex", sel ? "0" : "-1");
+    });
+    document.querySelectorAll("[data-rail-panel]").forEach(function (panel) {
+      if (panel.getAttribute("data-rail-panel") === name) panel.removeAttribute("hidden");
+      else panel.setAttribute("hidden", "");
+    });
+  }
+  function openRail(tab) {
+    if (window.innerWidth <= 940) { document.body.classList.remove("show-nav"); setExpanded(menuBtn, false); }
+    document.body.classList.add("show-state");
+    syncRailUi();
+    if (tab) activateRailTab(tab);
+    if (isNarrow()) scrim.classList.add("show");
+  }
+  function closeRail() {
+    document.body.classList.remove("show-state");
+    syncRailUi();
+    if (!activeDrawer) scrim.classList.remove("show");
+  }
   function closeMobile() {
     var open = document.body.classList.contains("show-nav") || document.body.classList.contains("show-state");
     document.body.classList.remove("show-nav", "show-state");
-    setExpanded(menuBtn, false); setExpanded(stateBtn, false);
+    setExpanded(menuBtn, false); syncRailUi();
     if (!activeDrawer) scrim.classList.remove("show");
     return open;
   }
+  railTabs.forEach(function (tab) {
+    tab.addEventListener("click", function () { activateRailTab(tab.getAttribute("data-rail-tab")); });
+    tab.addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft" && ev.key !== "Home" && ev.key !== "End") return;
+      ev.preventDefault();
+      var idx = railTabs.indexOf(tab);
+      var next = ev.key === "ArrowRight" ? (idx + 1) % railTabs.length : ev.key === "ArrowLeft" ? (idx - 1 + railTabs.length) % railTabs.length : ev.key === "Home" ? 0 : railTabs.length - 1;
+      railTabs[next].focus();
+      railTabs[next].click();
+    });
+  });
   if (menuBtn) menuBtn.addEventListener("click", function () {
+    if (window.innerWidth <= 1240 && document.body.classList.contains("show-state")) closeRail();
     var on = !document.body.classList.contains("show-nav");
-    document.body.classList.remove("show-state"); setExpanded(stateBtn, false);
     document.body.classList.toggle("show-nav", on); setExpanded(menuBtn, on);
-    if (on) { scrim.classList.add("show"); var first = document.querySelector("#sidebar button"); if (first) first.focus(); } else scrim.classList.remove("show");
+    if (on) { scrim.classList.add("show"); var first = document.querySelector("#sidebar button"); if (first) first.focus(); } else if (!activeDrawer) scrim.classList.remove("show");
   });
   if (stateBtn) stateBtn.addEventListener("click", function () {
-    var on = !document.body.classList.contains("show-state");
-    document.body.classList.remove("show-nav"); setExpanded(menuBtn, false);
-    document.body.classList.toggle("show-state", on); setExpanded(stateBtn, on);
-    if (on) { scrim.classList.add("show"); var first = document.querySelector("#rail button"); if (first) first.focus(); } else scrim.classList.remove("show");
+    if (document.body.classList.contains("show-state")) { closeRail(); return; }
+    openRail(null);
+    var activeTab = document.querySelector(".rail-tab[aria-selected=\"true\"]"); if (activeTab) activeTab.focus();
   });
   scrim.addEventListener("click", function () { if (activeDrawer) { closeDrawer(); return; } closeMobile(); });
   document.addEventListener("click", function (ev) {
-    if (ev.target.closest("[data-close-rail]")) closeMobile();
+    var closeRailBtn = ev.target.closest("[data-close-rail]");
+    if (closeRailBtn) { closeRail(); return; }
+    var openRailBtn = ev.target.closest("[data-open-rail]");
+    if (openRailBtn) {
+      var wanted = openRailBtn.getAttribute("data-open-rail");
+      openRail(wanted);
+      var tab = document.querySelector(".rail-tab[data-rail-tab=\"" + wanted + "\"]");
+      if (tab && window.innerWidth > 940) tab.focus();
+      return;
+    }
     var s = ev.target.closest("[data-scene]");
     if (s && document.body.classList.contains("show-nav")) closeMobile();
   });
+  syncRailUi();
 
   // ---------- theme toggle ----------
   var themeBtn = document.getElementById("themeBtn");
@@ -1047,7 +1150,7 @@ sela：alive @dock 情绪:惊惧 | 目标:守住地窖 | 已知事实:门锁的�
     var meta = document.createElement("div"); meta.className = "turn-meta";
     var num = idx < 10 ? "0" + idx : String(idx);
     var label = spk === "director" ? "导演指令" : spk === "narrator" ? "旁白" : "扮演" + speakerNames[spk];
-    meta.innerHTML = "<span class=\"turn-num\">Turn " + num + "</span><span>" + label + "</span><span class=\"turn-sep\">/</span><span>现在</span><button class=\"turn-diff plain\" type=\"button\" data-open=\"diff\" aria-label=\"查看本轮状态变化（1 项）\"><svg class=\"icon sm\" aria-hidden=\"true\"><use href=\"#i-layers\"/></svg>状态变化 · 1</button>";
+    meta.innerHTML = "<span class=\"turn-num\">Turn " + num + "</span><span>" + label + "</span><span class=\"turn-sep\">/</span><span>现在</span><button class=\"turn-diff\" type=\"button\" data-open=\"diff\" aria-label=\"查看本轮状态变化（1 项）\"><svg class=\"icon sm\" aria-hidden=\"true\"><use href=\"#i-layers\"/></svg>状态变化 · 1</button>";
     var inputLine = document.createElement("div"); inputLine.className = "input-line";
     var who = document.createElement("span"); who.className = "who"; who.textContent = speakerNames[spk] || "导演";
     var tx = document.createElement("span"); tx.textContent = text;
