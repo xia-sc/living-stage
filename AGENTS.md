@@ -1,6 +1,6 @@
 # AGENTS.md — 幕间（Living Stage）项目规矩
 
-本项目是一个独立本地的 AI 互动叙事软件（工作名「幕间」）。先读 `docs/DESIGN.md`（设计方案）与 `README.md`（当前状态）。本文件只保留「不知道就会改坏」的规矩。
+本项目是一个独立本地的 AI 互动叙事软件（工作名「幕间」）。先读 `docs/DESIGN.md`（设计方案）、`ROADMAP.md`（路线图）与 `README.md`（当前状态）。本文件只保留「不知道就会改坏」的规矩。
 
 ## 1. 版权红线（最高优先级）
 
@@ -29,7 +29,7 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 - 动态状态的唯一真源是事件流投影（`replay`）。改状态字段时必须同时改 `types.ts`、`state.ts`（`applyOne`/`diffOperations`）、`validate.ts`、`repo.ts`（`rollback` 差异）并补测试。
 - 上下文编译器必须保证：必带 1–4 段（规则、场次卡、状态卡、未结线索）永不裁；超限从低优先级（设定检索 → 最旧原文 → 摘要）开始砍，并写入 `manifest.dropped`。
 - 校验失败/模型调用失败：回合正文可保留，**不得写状态事件**，错误回显在回合记录，不静默吞。
-- 日志只记结构（id、错误码、耗时），不记正文与密钥。
+- 日志只记结构（id、错误码、耗时），不记正文与密钥；网关密钥走 `.env.local`/环境变量，不入库、不进日志。
 
 ## 3. 验证命令
 
@@ -48,6 +48,6 @@ npm run audit:source -- E:\git\SillyTavern   # ST 来源重合审计（只读外
 
 ## 4. 文档与记录
 
-- 设计方案：`docs/DESIGN.md`；审计记录：`docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
+- 设计方案：`docs/DESIGN.md`；路线图：`ROADMAP.md`；审计记录：`docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
 - 文档只写会漂移的量级，不写精确计数（计数以 `npm test` 实测为准）。
 - 新增「明确不做」的结论写回 `docs/DESIGN.md` 对应小节，不在多份文档重复维护。

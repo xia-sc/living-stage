@@ -5,6 +5,7 @@
 ## 文档与规矩
 
 - 设计方案：[docs/DESIGN.md](docs/DESIGN.md)
+- 路线图：[ROADMAP.md](ROADMAP.md)
 - 项目规矩（含借鉴边界与版权红线）：[AGENTS.md](AGENTS.md)
 - 来源重合审计记录：[docs/audit/2026-12-29-st-overlap.md](docs/audit/2026-12-29-st-overlap.md)
 
@@ -58,6 +59,7 @@ packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
 packages/server/src/    db.ts repo.ts llm.ts engine.ts index.ts
 packages/web/           占位（M1）
 docs/                   设计文档 DESIGN.md、audit/ 审计记录
+ROADMAP.md              路线图（M1–M4 与验收）
 AGENTS.md               项目规矩（版权红线 / 技术约束 / 验证命令）
 scripts/audit-source.mts  来源重合审计
 tests/                  engine.test.mts server.test.mts
