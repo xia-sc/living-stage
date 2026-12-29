@@ -1,6 +1,6 @@
 # 幕间 / Living Stage
 
-独立本地的 AI 互动叙事软件（工作名「幕间」）。与 SillyTavern 一样本地运行、可导入角色卡，但把叙事单位从「聊天气泡」改为「章 → 场 → 舞台演出」，把人物状态从静态设定改为**事件流投影的可追溯事实**，压缩只压对白原文、不压状态，因此长程游玩不会压缩后失忆。
+独立本地的 AI 互动叙事软件（工作名「幕间」）。本地运行、数据自持，可导入通用 CCv3 角色卡；把叙事单位从「聊天气泡」改为「章 → 场 → 舞台演出」，把人物状态从静态设定改为**事件流投影的可追溯事实**，压缩只压对白原文、不压状态，因此长程游玩不会压缩后失忆。
 
 ## 文档与规矩
 
@@ -28,7 +28,7 @@ npm install          # 只装 typescript / @types/node（类型检查用）
 npm test             # engine 7 项 + server 7 项，共 14 项 node:test
 npm run typecheck    # tsc --noEmit
 npm run accept:m0    # 20 轮假模型验收，写出 data/m0-acceptance.db 并打印摘要
-npm run audit:source -- E:\git\SillyTavern   # 来源重合审计（只读外部仓库，有命中退出码 1）
+npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只读外部仓库，有命中退出码 1）
 ```
 
 ## 数据模型要点
@@ -68,5 +68,5 @@ scripts/m0-acceptance.mts
 
 - Web 舞台 UI（章/场导航、舞台流、状态侧栏、导演台）；
 - OpenAI 兼容真实模型接入配置界面；
-- 导入 ST CCv3 角色卡 JSON → 角色档案 + 设定库；
+- 导入通用 CCv3 角色卡 JSON（按公开规范独立解析）→ 角色档案 + 设定库；
 - 上下文检查器 UI、回合重生成/swipe 与撤销。

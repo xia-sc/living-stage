@@ -2,7 +2,7 @@
 
 ## 结论
 
-**未发现任何直接复用 SillyTavern（AGPL-3.0）代码、图片或文案的内容。** 当前 `living-stage` 全部源码、测试、脚本、文档均为本项目原创；文中仅有的 ST 相关表述是事实性提及（「与 SillyTavern 一样本地运行」、import 计划中的「CCv3 角色卡 JSON」公开规范名）。
+**未发现任何直接复用 SillyTavern（AGPL-3.0）代码、图片或文案的内容。** 当前 `living-stage` 全部源码、测试、脚本、文档均为本项目原创。README 的对外描述已改为中性措辞（「本地运行、数据自持，可导入通用 CCv3 角色卡」），不再以 SillyTavern 作类比；README 中剩余的 SillyTavern 字样只出现在版权红线说明与审计命令占位符里，属于事实性引用。
 
 ## 被审计对象
 
@@ -22,10 +22,11 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 逐行长行命中 | **0 / 1302**（`npm run audit:source` 实测） |
-| token 12-gram 命中 | **0 / 11897**（`npm run audit:source` 实测） |
-| `SillyTavern` 出现 | 1 处，`README.md:3`，事实性提及（「与 SillyTavern 一样本地运行」），非代码/文案复制 |
-| `CCv3` / `V3` 出现 | 1 处，`README.md:59`，计划导入时引用的公开规范名 |
+| 逐行长行命中 | **0 / 1310**（`npm run audit:source` 实测） |
+| token 12-gram 命中 | **0 / 11978**（`npm run audit:source` 实测） |
+| `SillyTavern` 在 README 出现 | 2 处：`README.md:11`（版权红线说明）、`README.md:31`（审计命令路径占位符）；对外描述与路线图不再点名（原「与 SillyTavern 一样」「导入 ST CCv3」已改为中性措辞） |
+| `CCv3` 出现 | `README.md:3` 与 `README.md:71`，公开规范名；`V3` 单独出现 0 处 |
+| `SillyTavern` 在 AGENTS.md / docs 出现 | 用于界定版权红线与审计对象，属必要的规则/事实引用，不算复用其表达性内容 |
 | `lorebook` / `character_book` / `first_mes` / `mes_example` / `world_info` / `chara` | 0 处 |
 | `AGPL` / `酒馆` | 0 处（本审计报告写入前） |
 | ST 来源图片、字体、图标、zip | 0 |
