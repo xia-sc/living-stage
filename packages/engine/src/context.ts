@@ -82,6 +82,7 @@ export function buildContext(input: BuildInput): BuiltContext {
     "地点：" + (input.scene.locationId || "未知") + " | 时间：" + input.scene.time + " | 氛围：" + input.scene.mood,
     "目的：" + input.scene.goal,
     "在场角色：" + input.scene.cast.join("、"),
+    input.scene.ensemble && input.scene.ensemble.length ? "群像（非角色）：" + input.scene.ensemble.join("；") : "",
     input.scene.entryCondition ? "进入条件：" + input.scene.entryCondition : "",
     input.scene.exitCondition ? "退出条件：" + input.scene.exitCondition : "",
   ].filter(Boolean).join("\n");

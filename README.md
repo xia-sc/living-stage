@@ -14,28 +14,40 @@
 
 **版权红线**：SillyTavern 为 AGPL-3.0；本项目只参考其抽象设计理念、功能逻辑、算法思想与产品思路，**严禁直接复用其代码、图片、提示词/界面文案、示例卡与示例世界书**。详见 AGENTS.md 第 1 节；提交前用 `npm run audit:source -- <SillyTavern 路径>` 检查。
 
-## 当前状态：M0 骨架已完成
+## 当前状态：M1 核心可玩闭环已跑通
 
-M0 用假 LLM 适配器跑通了核心 loop：
+M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
 - `packages/engine`（纯 TS，零 IO）：类型、事件回放/状态投影、确定性 delta 校验（死人/不在场/证据/幅度/枚举）、上下文编译器（按优先级组装、超预算从低优先级砍、必带 1–4 段永不裁）、设定检索。
 - `packages/server`：`node:sqlite`（Node ≥22.5 内置）迁移与仓储、单轮流水线 `上下文编译 → 主演出 → 场记提取 → 校验 → 落库事件 + diff`、分支/回退（只追加不删历史）、OpenAI 兼容适配器与假适配器。
 - `scripts/m0-acceptance.mts`：20 轮假模型验收。
-- 术语统一：顶层单位由 作品/Work 改名为 **剧本/Script**；SQLite schema 升到 v2，旧 v1 库自动重命名表与列（`works`→`scripts`、`work_id`→`script_id`）。
+- 术语统一：顶层单位由 作品/Work 改名为 **剧本/Script**；SQLite schema 升到 **v3**（v1→v2 重命名 `works`→`scripts` 等，v2→v3 补人物表列、场次群像与 settings 表；旧库自动迁移）。
 - M1 UI 原型已定稿（5 条决策已确认）：保留夜幕/纸页双主题切换（默认夜幕）；右栏默认收起、顶栏「活状态」打开；右栏分 Tab（角色/设定/线索与事实）；状态变化入口只在每条回合上；模型设置保持顶栏弹层。
-- 尚未做（M1 施工）：`packages/web`（React + Vite）、真实模型接入界面、剧本/章/场/角色编辑接口与 UI、CCv3 解析导入。`packages/web` 目前仅为占位。
+- **M1 已实现**：
+  - `packages/server/src/server.ts`：原生 Node HTTP API + SSE（回合 status/result 事件）+ 静态托管 `packages/web/dist`；健康检查、剧本快照、回合、单操作撤销、人物表（新增/修改/提升/归档/召回）、用户状态操作、模型设置/读取/连接测试、CCv3 JSON 导入。
+  - `packages/server/src/settings.ts`：模型配置取自 `.env.local`/环境变量/本机 settings 表三层；密钥不回显、不写日志；`POST /api/settings/model/test` 真实请求 Magpie `/models`（实测 5 个模型）。
+  - `packages/server/src/demo.ts`：首次启动种子「雾港谜案」（人物表 6 人、群像、设定、线索、事实 + 2 轮脚本化演示回合），无需真实模型即可看到完整舞台。
+  - `packages/web`：React 19 + Vite 8 按定稿原型实现——左栏剧本/章场、舞台流、导演台（说者切换、快捷指令、Ctrl+Enter、SSE 等待提示）、右栏默认收起（顶栏「活状态」打开；人物表/设定/线索与事实三 Tab；召回/直接提升；群像说明）、状态变化抽屉（逐条/全部撤销）、上下文检查器（各段用量/上限/裁剪说明 + 真实 system 提示预览）、模型与网关弹层（三档模型、真实连接测试）、CCv3 JSON 导入（文件选择 + 解析预览）、夜幕/纸页双主题、移动端抽屉。
+  - 真实链路已实测：`deepseek/deepseek-flash` 经 Magpie 跑通「主演出 → 场记 → 校验 → 落库 → diff」；主演出与场记失败各自动重试一次；场记提示词已按结构化 schema 收紧。
+- **M1 仍待做**：模型当场引入场次人物（introduceCharacter 的模型侧限额/场末确认条 UI）、章节/场次的完整增删改 UI、分支/回退/结束本场按钮的真实动作、重生成/swipe/编辑正文、事件日志抽屉、场/章摘要（M2）、独立世界书 JSON 导入与剧本包导出、提示词长度与 reasoning token 的进一步调优。
 
 ## 运行
 
 要求 Node ≥ 22.18（本机实测 26.15，直接运行 `.ts`，无需转译；仅用可擦除 TS 语法，不用参数属性/枚举）。
 
 ```bash
-npm install          # 只装 typescript / @types/node（类型检查用）
-npm test             # engine + server 全部 node:test（含 schema v2 迁移测试）
-npm run typecheck    # tsc --noEmit
+npm install          # 装 server/engine 类型依赖与 web（React + Vite）依赖
+npm test             # engine + server + HTTP API 全部 node:test（含迁移测试）
+npm run typecheck    # tsc --noEmit（含 packages/web 的 .tsx）
 npm run accept:m0    # 20 轮假模型验收，写出 data/m0-acceptance.db 并打印摘要
+npm run build:web    # 构建 packages/web/dist（server 托管）
+npm start            # 启动 http://127.0.0.1:4173（首次自动种子演示剧本；读取 .env.local）
+npm run dev:web      # 开发时 Vite dev（5173，/api 代理到 4173，需另开 npm start）
 npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只读外部仓库，有命中退出码 1）
 ```
+
+> 模型网关：复制 `.env.example` 为 `.env.local` 填 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY`（已 gitignore，不要把密钥写进文档或提交）；界面顶栏齿轮也可覆盖网关、三档模型并测试连接。
+
 
 ## 数据模型要点
 
@@ -43,6 +55,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 | --- | --- |
 | 剧本 / 章 / 场 | 静态结构；场记录地点、时间、氛围、目的、在场角色、进入/退出条件 |
 | 角色状态卡 | `aliveStatus`（alive/injured/unconscious/dead/missing）、位置、情绪、目标、状态、物品、关系、已知事实 id |
+| 人物表 | 层级（主演/常驻/章节人物/场次人物）+ 生命周期（planned/active/archived，归档≠死亡）+ 别名/目的/关联线索；群像（非角色）只作场次卡一行；详见 DESIGN §4.1 |
 | 设定 LoreEntry | 静态资料，默认不常驻，按场次/角色/关键词检索注入，受 `lore` 预算上限约束 |
 | 事件 Event | 只追加；所有动态状态是事件流在某序号的投影；回放等于投影有测试钉住 |
 | 回合 Turn | 输入、说者、舞台块（旁白/对白/舞台说明）、本轮上下文 manifest |
@@ -61,24 +74,20 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
-packages/server/src/    db.ts repo.ts llm.ts engine.ts index.ts
-packages/web/           占位（M1）
+packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts demo.ts server.ts index.ts
+packages/web/src/       main.tsx App.tsx api.ts types.ts sprite.ts styles.css（React + Vite）
+packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
 docs/                   设计文档 DESIGN.md、audit/ 审计记录
 ROADMAP.md              路线图（M1–M4 与验收）
 AGENTS.md               项目规矩（版权红线 / 技术约束 / 验证命令）
 scripts/audit-source.mts  来源重合审计
-tests/                  engine.test.mts server.test.mts
+tests/                  engine.test.mts server.test.mts server-http.test.mts
 scripts/m0-acceptance.mts
 ```
 
-## 下一步（M1 施工）
+## 下一步（M1 收尾 → M2）
 
-UI 原型已定稿（见上）；按 [ROADMAP.md](ROADMAP.md) 的 M1-1 → M1-4 施工：
-
-- `packages/server` HTTP API + SSE；`packages/web`（React + Vite）按原型实现舞台、右栏 Tab、双主题、顶栏活状态开关与设置/导入弹层；
-- 接入本机 Magpie 网关（主演出 / 场记 / 摘要三档）与连接测试；
-- 剧本/章/场/角色/地点/设定/线索/事实的编辑接口与 UI；
-- 导入通用 CCv3 角色卡 JSON（按公开规范独立解析）→ 角色档案 + 设定库；
-- 上下文检查器、回合重生成 / 编辑 / 撤销。
+- M1 收尾：模型引入场次人物与场末人物确认条、章/场 CRUD UI、分支/回退/结束本场真实动作、重生成/swipe/编辑、事件日志抽屉、独立世界书导入与剧本包导出；
+- 之后进入 M2：场/章摘要、FTS 检索、压缩策略、回退与分支 UI、冒险书导出。剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。

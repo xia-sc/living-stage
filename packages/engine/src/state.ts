@@ -27,6 +27,13 @@ function clampTrust(n: number): number { return Math.max(-100, Math.min(100, Mat
 function normStance(s: string): Stance { return (STANCES.includes(s as Stance) ? (s as Stance) : "neutral"); }
 
 function applyOne(next: WorldState, d: Delta, seq: number): void {
+  if (d.op === "introduceCharacter") {
+    const cur = next.characters[d.characterId];
+    if (!cur) next.characters[d.characterId] = initCharacter(d.characterId, { locationId: d.locationId, goals: d.purpose ? [d.purpose] : [] });
+    else { cur.locationId = d.locationId; if (d.purpose && !cur.goals.includes(d.purpose)) cur.goals.push(d.purpose); }
+    next.characters[d.characterId]!.lastChangedSeq = seq;
+    return;
+  }
   if (d.op === "setRelationship") {
     if (!next.characters[d.characterId]) next.characters[d.characterId] = initCharacter(d.characterId, undefined);
     const c = next.characters[d.characterId]!;
@@ -88,14 +95,27 @@ export function diffOperations(before: WorldState, after: WorldState, ops: Delta
   return ops.map((o, i) => {
     const d = o.op;
     const cid = ("characterId" in d) ? d.characterId : undefined;
+    const bc = cid ? before.characters[cid] : undefined;
+    const ac = cid ? after.characters[cid] : undefined;
     let b: unknown = null; let a: unknown = null;
-    if (d.op === "move") { b = before.characters[cid!] ? before.characters[cid!]!.locationId : null; a = after.characters[cid!] ? after.characters[cid!]!.locationId : null; }
-    else if (d.op === "setMood") { b = before.characters[cid!] ? before.characters[cid!]!.mood : null; a = after.characters[cid!] ? after.characters[cid!]!.mood : null; }
-    else if (d.op === "setAliveStatus") { b = before.characters[cid!] ? before.characters[cid!]!.aliveStatus : null; a = after.characters[cid!] ? after.characters[cid!]!.aliveStatus : null; }
-    else if (d.op === "learnFact" || d.op === "forgetFact") { b = before.characters[cid!] ? before.characters[cid!]!.knows.slice() : []; a = after.characters[cid!] ? after.characters[cid!]!.knows.slice() : []; }
-    else if (d.op === "addFact") { b = before.facts[d.factId] || null; a = after.facts[d.factId] || null; }
-    else if (d.op === "advanceThread") { b = before.threads[d.threadId] ? before.threads[d.threadId]!.status : null; a = after.threads[d.threadId] ? after.threads[d.threadId]!.status : null; }
-    else { b = before.characters[cid!] ? (before.characters[cid!] as unknown as Record<string, unknown>)[d.op] : null; a = after.characters[cid!] ? (after.characters[cid!] as unknown as Record<string, unknown>)[d.op] : null; }
+    switch (d.op) {
+      case "move": b = bc ? bc.locationId : null; a = ac ? ac.locationId : null; break;
+      case "setMood": b = bc ? bc.mood : null; a = ac ? ac.mood : null; break;
+      case "setAliveStatus": b = bc ? bc.aliveStatus : null; a = ac ? ac.aliveStatus : null; break;
+      case "learnFact": case "forgetFact": b = bc ? bc.knows.slice() : []; a = ac ? ac.knows.slice() : []; break;
+      case "addFact": b = before.facts[d.factId] || null; a = after.facts[d.factId] || null; break;
+      case "advanceThread": b = before.threads[d.threadId] ? before.threads[d.threadId]!.status : null; a = after.threads[d.threadId] ? after.threads[d.threadId]!.status : null; break;
+      case "addGoal": case "removeGoal": b = bc && bc.goals.includes(d.goal) ? d.goal : null; a = ac && ac.goals.includes(d.goal) ? d.goal : null; break;
+      case "addCondition": case "removeCondition": b = bc && bc.conditions.includes(d.condition) ? d.condition : null; a = ac && ac.conditions.includes(d.condition) ? d.condition : null; break;
+      case "addItem": case "removeItem": b = bc && bc.inventory.includes(d.item) ? d.item : null; a = ac && ac.inventory.includes(d.item) ? d.item : null; break;
+      case "setRelationship": {
+        const br = bc ? bc.relationships.find(r => r.target === d.targetId) : undefined;
+        const ar = ac ? ac.relationships.find(r => r.target === d.targetId) : undefined;
+        b = br ? br.stance + " · 信任 " + br.trust : null; a = ar ? ar.stance + " · 信任 " + ar.trust : null; break;
+      }
+      case "introduceCharacter": b = bc ? "(已在场)" : null; a = ac ? (ac.mood || "新人物") : null; break;
+      default: break;
+    }
     return { seq, op: o.id || String(i), characterId: cid, kind: d.op, before: b, after: a, evidence: o.evidence };
   });
 }
@@ -108,6 +128,7 @@ export function invertOperations(before: WorldState, ops: DeltaOperation[]): Del
     const cid = ("characterId" in d) ? d.characterId : "";
     const c = cid ? before.characters[cid] : undefined;
     const id = "undo-" + o.id;
+    if (d.op === "introduceCharacter") continue;
     switch (d.op) {
       case "move": if (c) out.push({ id, op: { op: "move", characterId: cid, toLocationId: c.locationId } }); break;
       case "setMood": if (c) out.push({ id, op: { op: "setMood", characterId: cid, mood: c.mood } }); break;

@@ -1,0 +1,698 @@
+// 幕间 · M1 舞台（React + Vite）。界面按 design/prototype 定稿实现，数据来自 /api。
+import { useEffect, useRef, useState } from "react";
+import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { api, postTurnStream } from "./api.ts";
+import { SPRITE } from "./sprite.ts";
+import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, Tier, TurnSnapshot } from "./types.ts";
+
+const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
+const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
+const NEXT_TIER_SHORT: Record<Tier, string> = { bit: "提升为章节", arc: "提升为常驻", recurring: "提升为主演", lead: "" };
+const ALIVE_LABEL: Record<string, string> = { alive: "正常", injured: "受伤", unconscious: "昏迷", dead: "死亡", missing: "失踪" };
+const ALIVE_CLASS: Record<string, string> = { alive: "ok", injured: "warn", unconscious: "warn", dead: "danger", missing: "danger" };
+const LIFECYCLE_LABEL: Record<string, string> = { archived: "已归档", active: "未在场", planned: "计划中" };
+const KIND_LABEL: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", advanceThread: "线索", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "移除状况", addItem: "携带", removeItem: "移除物品", setRelationship: "关系", introduceCharacter: "新人物" };
+const MODEL_OPTIONS = ["auto/deepseek-v4.1-flash-1214", "commandcode/deepseek/deepseek-v4.1-flash", "deepseek/deepseek-flash", "opencode-go/deepseek-v4.1-flash", "openkodo/deepseek-v4.1-flash-1214"];
+const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>): string => speaker === "director" ? "导演指令" : speaker === "narrator" ? "旁白" : "扮演 " + (names.get(speaker)?.name || speaker);
+
+function formatValue(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "string") return v.trim() || "—";
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return v.length ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join("、") : "（无）";
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if ("stance" in o && "trust" in o) return String(o.stance) + " · 信任 " + String(o.trust);
+    if ("aliveStatus" in o) return ALIVE_LABEL[String(o.aliveStatus)] || String(o.aliveStatus);
+    if ("content" in o && "certainty" in o) return String(o.content);
+    return JSON.stringify(v);
+  }
+  return String(v);
+}
+
+function Icon({ name, sm, lg, className }: { name: string; sm?: boolean; lg?: boolean; className?: string }) {
+  return <svg className={"icon" + (sm ? " sm" : "") + (lg ? " lg" : "") + (className ? " " + className : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
+}
+
+function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean; title: string; sub: string; onClose: () => void; footer: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current; if (!d) return;
+    if (typeof d.showModal === "function" && !d.open) d.showModal();
+    return () => { if (d.open) d.close(); };
+  }, []);
+  const titleId = "dialog-title";
+  return (
+    <dialog ref={ref} className={"modal" + (wide ? " wide" : "")} aria-labelledby={titleId}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div className="modal-head"><div><h2 className="modal-title" id={titleId}>{title}</h2><p className="modal-sub">{sub}</p></div>
+        <button className="iconbtn" type="button" aria-label="关闭" onClick={onClose}><Icon name="x" /></button></div>
+      <div className="modal-body">{children}</div>
+      <div className="modal-foot">{footer}</div>
+    </dialog>
+  );
+}
+
+function SettingsModal({ onClose, showToast }: { onClose: () => void; showToast: (m: string) => void }) {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:3425/v1");
+  const [apiKey, setApiKey] = useState("");
+  const [hasKey, setHasKey] = useState(false);
+  const [stageModel, setStageModel] = useState("deepseek/deepseek-flash");
+  const [scribeModel, setScribeModel] = useState("deepseek/deepseek-flash");
+  const [summaryModel, setSummaryModel] = useState("deepseek/deepseek-flash");
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  useEffect(() => {
+    api.getSettings().then((s: ModelSettingsPublic) => {
+      setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setHasKey(s.hasApiKey); setLoaded(true);
+    }).catch((e: Error) => setError("读取设置失败：" + e.message));
+  }, []);
+  const optionsFor = (cur: string) => Array.from(new Set([...MODEL_OPTIONS, cur].filter(Boolean)));
+  async function save() {
+    setSaving(true); setError("");
+    try {
+      const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel };
+      if (apiKey.trim()) patch.apiKey = apiKey.trim();
+      await api.saveSettings(patch); showToast("模型配置已保存到本机"); onClose();
+    } catch (e) { setError("保存失败：" + (e as Error).message); } finally { setSaving(false); }
+  }
+  async function test() {
+    setTesting(true); setTestResult(null);
+    try { const r = await api.testModel(); setTestResult(r); } catch (e) { setTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message }); } finally { setTesting(false); }
+  }
+  return (
+    <Modal title="模型与网关" sub="OpenAI 兼容连接 · 密钥只存本机，不写日志、不回显" onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={!loaded || saving} onClick={() => void save()}>{saving ? "保存中…" : "保存"}</button></>}>
+      {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>读取模型设置…</div> : null}
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      <div className="field"><label htmlFor="baseUrl">网关地址</label>
+        <input className="input" id="baseUrl" type="url" value={baseUrl} spellCheck={false} autoComplete="off" onChange={(e) => setBaseUrl(e.target.value)} />
+        <div className="help">本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。</div></div>
+      <div className="field"><label htmlFor="apiKey">API 密钥</label>
+        <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? "已保存（留空则保持不变；不回显）" : "未设置（来自 .env.local 或在此输入）"} onChange={(e) => setApiKey(e.target.value)} />
+        <div className="help">密钥只写本机配置；前端永远读不到明文，接口也不回显。</div></div>
+      <div className="field"><span className="flabel">模型档位</span>
+        <div className="tier-row"><span className="tier-name">主演出<small>质量优先</small></span><select className="input" aria-label="主演出模型" value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+        <div className="tier-row"><span className="tier-name">场记<small>便宜 / 快</small></span><select className="input" aria-label="场记模型" value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+        <div className="tier-row"><span className="tier-name">摘要<small>场末 / 章末</small></span><select className="input" aria-label="摘要模型" value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+      </div>
+      <div className="field"><span className="flabel">连接测试</span>
+        <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
+          <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
+          {testResult ? (testResult.ok ? "已连接 · " + testResult.models.length + " 个模型 · " + testResult.latencyMs + " ms" : "连接失败：" + testResult.message) : "尚未测试"}
+        </div>
+        <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" disabled={testing} onClick={() => void test()}>{testing ? "测试中…" : "测试连接"}</button></div>
+        <div className="help">真实请求 /models。Magpie 上的 DeepSeek 带 reasoning：max_tokens 太小会被推理 token 吃光，主演出要留足或读取 reasoning_content。</div></div>
+    </Modal>
+  );
+}
+
+function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { scriptId: string; sceneId: string; onClose: () => void; onImported: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const [card, setCard] = useState<unknown | null>(null);
+  const [preview, setPreview] = useState<{ name: string; description: string; loreCount: number } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [fileName, setFileName] = useState("");
+  function parseCard(text: string) {
+    try {
+      const obj = JSON.parse(text) as Record<string, any>;
+      const data = (obj && typeof obj.data === "object" ? obj.data : obj) as Record<string, any>;
+      const name = String(data.name || "").trim(); if (!name) throw new Error("缺少 name 字段");
+      const entries = data.character_book && Array.isArray(data.character_book.entries) ? data.character_book.entries : [];
+      setCard(obj); setPreview({ name, description: String(data.description || "").slice(0, 90), loreCount: entries.filter((e: any) => e && e.enabled !== false && e.content).length }); setError("");
+    } catch (e) { setCard(null); setPreview(null); setError("解析失败：" + (e as Error).message); }
+  }
+  async function onFile(e: ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    setFileName(f.name); parseCard(await f.text());
+  }
+  async function doImport() {
+    if (!card) return; setBusy(true); setError("");
+    try { const r = await api.importCcv3(scriptId, card, sceneId); showToast("已导入 " + r.character.name + " · 设定条目 " + r.loreCount + " 条"); await onImported(); onClose(); }
+    catch (e) { setError("导入失败：" + (e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <Modal wide title="导入角色卡（CCv3 JSON）" sub="按公开规范独立解析 · 只转换一次，之后以幕间状态为准" onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={!card || busy} onClick={() => void doImport()}>{busy ? "导入中…" : "导入并创建初始状态"}</button></>}>
+      <label className="dropzone" style={{ cursor: "pointer" }}>
+        <input type="file" accept=".json,application/json" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => void onFile(e)} aria-label="选择 CCv3 JSON 文件" />
+        <span className="drop-eye" aria-hidden="true"><Icon name="upload" /></span>
+        <strong>{fileName || "把 CCv3 角色卡 JSON 拖到这里"}</strong>
+        <span>或点击选择文件（.json）· 解析在本机服务端完成</span>
+      </label>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      {preview ? <div className="import-result show"><div><b>解析预览：{preview.name}</b></div><ul><li>角色档案 1 个 → 初始状态卡（alive / 首场地 / 目标：{preview.description || "—"}）</li><li>设定条目 {preview.loreCount} 条 → 设定库（默认不常驻，按场次检索）</li></ul><div className="help" style={{ marginTop: "8px" }}>解析按公开 CCv3 规范独立实现，不拷贝外部项目的解析代码或示例卡；导入后生成初始事件（source: user），可撤销。</div></div> : null}
+    </Modal>
+  );
+}
+
+
+export function App() {
+  const [scripts, setScripts] = useState<ScriptListItem[]>([]);
+  const [scriptId, setScriptId] = useState<string>("");
+  const [snap, setSnap] = useState<ScriptSnapshot | null>(null);
+  const [sceneId, setSceneId] = useState<string>("");
+  const [theme, setTheme] = useState<"night" | "paper">("night");
+  const [railOpen, setRailOpen] = useState(false);
+  const [railTab, setRailTab] = useState<"roles" | "lore" | "threads">("roles");
+  const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector"; turnId?: string } | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "import" | null>(null);
+  const [toast, setToast] = useState("");
+  const [speaker, setSpeaker] = useState("director");
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [busyMessage, setBusyMessage] = useState("");
+  const [error, setError] = useState("");
+  const [mobileNav, setMobileNav] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const [undoneOps, setUndoneOps] = useState<Record<string, boolean>>({});
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 3000);
+  }
+  async function loadSnapshot(id: string) {
+    const s = await api.snapshot(id);
+    setSnap(s);
+    setSceneId(prev => s.scenes.some(x => x.id === prev) ? prev : (s.scenes[0]?.id || ""));
+  }
+  useEffect(() => {
+    api.scripts().then(d => { setScripts(d.scripts); if (d.scripts.length) setScriptId(d.scripts[0]!.id); else setError("暂无剧本"); })
+      .catch(e => setError("加载失败：" + (e as Error).message));
+  }, []);
+  useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId).catch(e => setError("加载剧本失败：" + (e as Error).message)); }, [scriptId]);
+  useEffect(() => { try { const t = localStorage.getItem("lsp-theme"); if (t === "paper" || t === "night") setTheme(t); } catch { /* ignore */ } }, []);
+  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("lsp-theme", theme); } catch { /* ignore */ } }, [theme]);
+  useEffect(() => { const on = () => setNarrow(window.innerWidth <= 1240); on(); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []);
+  useEffect(() => { document.body.classList.toggle("show-state", railOpen); return () => { document.body.classList.remove("show-state"); }; }, [railOpen]);
+  useEffect(() => { document.body.classList.toggle("show-nav", mobileNav); return () => { document.body.classList.remove("show-nav"); }; }, [mobileNav]);
+
+  // 抽屉焦点管理 + Esc
+  useEffect(() => {
+    if (!drawer) return;
+    const el = document.getElementById(drawer.kind === "diff" ? "drawer-diff" : "drawer-inspector");
+    const prev = document.activeElement as HTMLElement | null;
+    const closeBtn = el ? el.querySelector("[data-close-drawer]") as HTMLElement | null : null;
+    if (closeBtn) closeBtn.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); setDrawer(null); return; }
+      if (e.key !== "Tab" || !el) return;
+      const fs = Array.from(el.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(x => x.offsetParent !== null);
+      if (!fs.length) return;
+      const first = fs[0]!; const last = fs[fs.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); if (prev && prev.focus) prev.focus(); };
+  }, [drawer]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || drawer) return;
+      if (document.querySelector("dialog[open]")) return;
+      if (mobileNav) setMobileNav(false); else if (railOpen) setRailOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawer, mobileNav, railOpen]);
+
+  const scenes = snap?.scenes || [];
+  const chapters = snap?.chapters || [];
+  const scene: SceneSnapshot | null = scenes.find(s => s.id === sceneId) || scenes[0] || null;
+  const characters: CharacterSnapshot[] = snap?.characters || [];
+  const characterMap = new Map<string, CharacterSnapshot>(characters.map(c => [c.id, c]));
+  const locations = snap?.locations || [];
+  const locationMap = new Map<string, string>(locations.map(l => [l.id, l.name]));
+  const facts = snap?.facts || [];
+  const factMap = new Map<string, string>(facts.map(f => [f.id, f.content]));
+  const threads = snap?.threads || [];
+  const lore = snap?.lore || [];
+  const cast = scene?.cast || [];
+  const onstage = cast.map(id => characterMap.get(id)).filter((c): c is CharacterSnapshot => !!c);
+  const others = characters.filter(c => !cast.includes(c.id));
+  const sceneTurns = (snap?.turns || []).filter(t => t.sceneId === scene?.id);
+  const latestTurn: TurnSnapshot | null = sceneTurns.length ? sceneTurns[sceneTurns.length - 1]! : null;
+  const manifest: any = latestTurn?.manifest || null;
+  const budget: { rules: number; scene: number; states: number; threads: number; recent: number; summary: number; lore: number; total: number } = manifest?.budget || { rules: 400, scene: 300, states: 720, threads: 200, recent: 1200, summary: 300, lore: 500, total: 3500 };
+  const usedTokens: number = manifest?.totalTokens || 0;
+  const chapter = chapters.find(c => c.id === scene?.chapterId) || null;
+  const sceneOrdinal = chapter ? Math.max(1, scenes.filter(s => s.chapterId === chapter.id).findIndex(s => s.id === scene?.id) + 1) : 1;
+  const speakerOptions = [{ id: "director", label: "导演指令" }, { id: "narrator", label: "旁白" }, ...cast.map(id => ({ id, label: "扮演 " + (characterMap.get(id)?.name || id) }))];
+  const showScrim = !!drawer || mobileNav || (railOpen && narrow);
+
+  useEffect(() => {
+    if (speaker !== "director" && speaker !== "narrator" && !cast.includes(speaker)) setSpeaker("director");
+  }, [sceneId, snap]);
+
+  function openRail(tab?: "roles" | "lore" | "threads") {
+    if (tab) setRailTab(tab);
+    setRailOpen(true);
+    if (narrow) setMobileNav(false);
+  }
+  function closeRail() { setRailOpen(false); }
+  function switchScript() {
+    if (scripts.length <= 1) { showToast("只有一个剧本"); return; }
+    const idx = scripts.findIndex(s => s.id === scriptId);
+    const next = scripts[(idx + 1) % scripts.length]!;
+    setSceneId(""); setDrawer(null); setScriptId(next.id);
+  }
+  async function promote(c: CharacterSnapshot) {
+    const to = NEXT_TIER[c.tier];
+    if (!to) { showToast(c.name + " 已经是主演"); return; }
+    try { await api.promote(scriptId, c.id, to); await loadSnapshot(scriptId); showToast("已提升：" + c.name + " → " + TIER_LABEL[to]); }
+    catch (e) { showToast("提升失败：" + (e as Error).message); }
+  }
+  async function recall(c: CharacterSnapshot) {
+    if (!scene) return;
+    try { await api.recall(scriptId, c.id, scene.id); await loadSnapshot(scriptId); showToast("已召回 " + c.name + " 到本场"); }
+    catch (e) { showToast("召回失败：" + (e as Error).message); }
+  }
+  async function submitTurn() {
+    if (!scriptId || !scene || busy) return;
+    const text = input.trim();
+    if (!text) { showToast("先写一句导演指令或角色行动"); if (inputRef.current) inputRef.current.focus(); return; }
+    setBusy(true); setBusyMessage("主演出与场记校验中…"); setError("");
+    try {
+      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker, input: text }, (msg) => setBusyMessage(msg));
+      setInput("");
+      await loadSnapshot(scriptId);
+      if (res.status === "ok") {
+        const n = res.diff ? res.diff.length : 0;
+        showToast(n ? "本轮完成 · 状态变化 " + n + " 项" : "本轮完成");
+        if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
+      } else {
+        const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
+        setError("本轮未通过校验：" + msg); showToast("本轮未通过校验");
+      }
+    } catch (e) { setError("请求失败：" + (e as Error).message); showToast("请求失败"); }
+    finally { setBusy(false); setBusyMessage(""); }
+  }
+  function onTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, tab: "roles" | "lore" | "threads") {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const order: ("roles" | "lore" | "threads")[] = ["roles", "lore", "threads"];
+    const idx = order.indexOf(tab);
+    const next = e.key === "ArrowRight" ? order[(idx + 1) % order.length]! : e.key === "ArrowLeft" ? order[(idx - 1 + order.length) % order.length]! : e.key === "Home" ? order[0]! : order[order.length - 1]!;
+    setRailTab(next);
+    const el = document.getElementById("tab-" + next); if (el) el.focus();
+  }
+
+  const diffTurnId = drawer?.kind === "diff" ? drawer.turnId : undefined;
+  const diffTurnObj = diffTurnId ? (snap?.turns || []).find(t => t.id === diffTurnId) || null : null;
+  const diffItems: StateDiff[] = diffTurnObj?.stateResult?.diff || [];
+  const diffSeq = diffItems.length ? diffItems[0]!.seq : (diffTurnObj?.stateResult?.eventSeq ?? 0);
+  const diffStatus = diffTurnObj?.stateResult?.status || "";
+  const allUndone = diffItems.length > 0 && diffItems.every((_, i) => undoneOps[diffSeq + ":" + i]);
+  async function undoOp(seq: number, index: number) {
+    try { await api.revertOp(scriptId, seq, index); setUndoneOps(prev => ({ ...prev, [seq + ":" + index]: true })); await loadSnapshot(scriptId); showToast("已撤销：写入 system 事件，可再回退"); }
+    catch (e) { showToast("撤销失败：" + (e as Error).message); }
+  }
+  async function undoAll() {
+    if (!diffItems.length) return;
+    try { for (let i = diffItems.length - 1; i >= 0; i--) { await api.revertOp(scriptId, diffSeq, i); setUndoneOps(prev => ({ ...prev, [diffSeq + ":" + i]: true })); } await loadSnapshot(scriptId); showToast("已全部撤销"); }
+    catch (e) { showToast("撤销失败：" + (e as Error).message); }
+  }
+
+  const inspectorTurn = drawer?.kind === "inspector" ? (drawer.turnId ? (snap?.turns || []).find(t => t.id === drawer.turnId) || latestTurn : latestTurn) : null;
+  const inspManifest: any = inspectorTurn?.manifest || null;
+  const inspBudget: any = inspManifest?.budget || { rules: 400, scene: 300, states: 720, threads: 200, recent: 1200, summary: 300, lore: 500, total: 3500 };
+  const inspSections: { key: string; tokens: number }[] = inspManifest?.sections || [];
+  const tokenOf = (key: string) => inspSections.find(s => s.key === key)?.tokens || 0;
+  const inspRows: { key: string; label: string; cap: number; req: string; required?: boolean }[] = [
+    { key: "rules", label: "规则 · 文风", cap: inspBudget.rules || 400, req: "必带 1", required: true },
+    { key: "scene", label: "场次卡", cap: inspBudget.scene || 300, req: "必带 2", required: true },
+    { key: "states", label: "在场角色", cap: inspBudget.states || 720, req: "必带 3", required: true },
+    { key: "threads", label: "未结线索", cap: inspBudget.threads || 200, req: "必带 4", required: true },
+    { key: "recent", label: "最近原文", cap: inspBudget.recent || 1200, req: "次带 5" },
+    { key: "summary", label: "本章摘要", cap: inspBudget.summary || 300, req: "次带 6" },
+    { key: "lore", label: "设定检索", cap: inspBudget.lore || 500, req: "可砍 7" },
+  ];
+  const inspTotal = inspManifest?.totalTokens || 0;
+  const inspTotalCap = inspBudget.total || 3500;
+  const inspPct = Math.min(100, Math.round(inspTotal / inspTotalCap * 1000) / 10);
+  const dropped: { what: string; reason: string; tokens?: number }[] = inspManifest?.dropped || [];
+
+  function fmtSide(kind: string, v: unknown): string {
+    if ((kind === "learnFact" || kind === "forgetFact") && Array.isArray(v)) return v.length ? v.map(id => factMap.get(String(id)) || String(id)).join("、") : "（无）";
+    return formatValue(v);
+  }
+  function onScrimClick() {
+    if (drawer) { setDrawer(null); return; }
+    if (mobileNav) { setMobileNav(false); return; }
+    if (railOpen && narrow) setRailOpen(false);
+  }
+
+  if (!snap) {
+    return <div className="boot">{error ? <span role="alert">{error}</span> : <><span className="spinner" aria-hidden="true"></span>加载幕间…</>}</div>;
+  }
+
+  return (
+    <>
+      <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
+      <div className="app" id="appRoot">
+        <header className="topbar">
+          <button className="iconbtn mobile-only" id="menuBtn" type="button" aria-label="打开章场导航" aria-controls="sidebar" aria-expanded={mobileNav} onClick={() => { setMobileNav(v => !v); if (narrow) setRailOpen(false); }}><Icon name="menu" /></button>
+          <a className="brand" href="#" onClick={(e) => { e.preventDefault(); showToast("幕间 · Living Stage · M1"); }}>
+            <span className="brand-mark" aria-hidden="true">幕</span>
+            <span className="brand-text"><span className="brand-name">幕间</span><span className="brand-sub">Living Stage</span></span>
+          </a>
+          <nav className="crumb" aria-label="当前位置">
+            <strong>{snap.script.title}</strong><span className="sep">/</span>
+            <span className="crumb-extra">{chapter?.title || ""}</span><span className="sep crumb-extra">/</span>
+            <span>{scene?.title || ""}</span>
+          </nav>
+          <span className="prototype-badge">M1 · 本地</span>
+          <span className="topbar-spacer"></span>
+          <div className="topbar-actions">
+            <button className="budget-chip" type="button" onClick={() => setDrawer({ kind: "inspector" })} aria-label={"打开上下文检查器，已用 " + usedTokens + "，上限 " + (budget.total || 3500) + " token"}>
+              <Icon name="layers" sm />
+              <span className="budget-full">上下文 <b>{usedTokens}</b> / {budget.total || 3500}</span>
+              <span className="budget-short"><b>{usedTokens}</b> / {budget.total || 3500}</span>
+              <span className="bar" aria-hidden="true"><i style={{ width: Math.min(100, Math.round(usedTokens / (budget.total || 3500) * 100)) + "%" }}></i></span>
+            </button>
+            <button className="state-toggle" id="stateBtn" type="button" aria-label={railOpen ? "收起活状态面板" : "打开活状态面板"} aria-controls="rail" aria-expanded={railOpen} onClick={() => setRailOpen(v => !v)}>
+              <Icon name="users" sm /><span className="state-label">活状态</span>
+            </button>
+            <button className="iconbtn" type="button" aria-label="事件日志" onClick={() => showToast("事件日志：M1 后续（当前可用回合上的状态变化与上下文检查器）")}><Icon name="history" /></button>
+            <button className="iconbtn" type="button" id="themeBtn" aria-label={theme === "night" ? "切换到纸页主题" : "切换到夜幕主题"} aria-pressed={theme === "paper"} onClick={() => setTheme(theme === "night" ? "paper" : "night")}>
+              <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
+              <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
+            </button>
+            <button className="iconbtn" type="button" aria-label="模型与网关设置" onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
+          </div>
+        </header>
+
+        <div className="workarea">
+          <aside className="sidebar" id="sidebar" aria-label="剧本的章与场">
+            <div className="side-block">
+              <div className="work-card">
+                <span className="work-glyph" aria-hidden="true"><Icon name="book" /></span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="work-title">{snap.script.title}</div>
+                  <div className="work-sub">剧本 · {chapters.length} 章 · {scenes.length} 场</div>
+                </div>
+                <button className="iconbtn" type="button" style={{ width: 30, height: 30 }} aria-label="切换剧本" onClick={switchScript}><Icon name="chev" sm /></button>
+              </div>
+            </div>
+            <div className="side-block">
+              <div className="side-label"><span>剧本 · 章与场</span><span>{scenes.length} 场</span></div>
+              {chapters.map((ch, ci) => {
+                const chScenes = scenes.filter(s => s.chapterId === ch.id).sort((a, b) => a.order - b.order);
+                const collapsed = !!collapsedChapters[ch.id];
+                return (
+                  <div className={"chapter" + (collapsed ? " collapsed" : "")} key={ch.id}>
+                    <button className="chapter-head" type="button" aria-expanded={!collapsed} aria-controls={"scenes-" + ch.id} onClick={() => setCollapsedChapters(prev => ({ ...prev, [ch.id]: !prev[ch.id] }))}>
+                      <span className="chap-num">{String(ci + 1).padStart(2, "0")}</span><span>{ch.title}</span><Icon name="chev" sm className="chev" />
+                    </button>
+                    {ch.synopsis ? <div className="chapter-meta">{ch.synopsis}</div> : null}
+                    <div className="scene-list" id={"scenes-" + ch.id}>
+                      {chScenes.map((s, i) => (
+                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { setSceneId(s.id); setMobileNav(false); setDrawer(null); }}>
+                          <span className="scene-idx">{(["i", "ii", "iii", "iv", "v", "vi"][i] || String(i + 1))}</span><span>{s.title}</span>
+                          <span className="scene-state">{scene?.id === s.id ? <><span className="dot warn"></span> 进行中</> : (s.state === "done" ? "已结束" : "未开场")}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="side-block">
+              <div className="side-label"><span>资料</span></div>
+              <div className="side-nav">
+                <button type="button" title="在右侧面板打开角色库" onClick={() => openRail("roles")}><Icon name="users" sm />角色库<span className="count">{characters.length}</span></button>
+                <button type="button" title="在右侧面板打开设定库" onClick={() => openRail("lore")}><Icon name="book" sm />设定库<span className="count">{lore.length}</span></button>
+                <button type="button" title="在右侧面板打开线索与事实" onClick={() => openRail("threads")}><Icon name="layers" sm />线索与事实<span className="count">{threads.length + facts.length}</span></button>
+                <button type="button" onClick={() => setDialog("import")}><Icon name="upload" sm />导入角色卡…</button>
+              </div>
+            </div>
+            <div className="sidebar-foot">
+              <div className="side-nav"><button type="button" onClick={() => setDialog("settings")}><Icon name="sliders" sm />模型与网关</button></div>
+              <div className="sidebar-note">M1 · 数据存本机 SQLite；模型密钥只存本机。顶栏「上下文」可查看每轮注入。</div>
+            </div>
+          </aside>
+
+          <section className="stage-col" aria-label="舞台">
+            <div className="stage-scroll" id="stageScroll">
+              <div className="stage-inner">
+                <header className="stage-head">
+                  <div className="stage-kicker"><span>{chapter?.title || ""}</span><span aria-hidden="true">·</span><span className="k-gold">第 {sceneOrdinal} 场</span><span className="pill gold"><span className="dot gold"></span>{scene?.state === "done" ? "已结束" : "进行中"}</span></div>
+                  <div className="stage-title-row">
+                    <h1 className="stage-title">{scene?.title || "未选择场次"}</h1>
+                    <div className="stage-actions">
+                      <button className="btn sm ghost" type="button" onClick={() => showToast("分支：M1 后续（从当前回合分叉）")}><Icon name="branch" sm />分支</button>
+                      <button className="btn sm ghost" type="button" onClick={() => showToast("回退：M2（回退只追加事件，不删历史）")}><Icon name="undo" sm />回退</button>
+                      <button className="btn sm" type="button" onClick={() => showToast("结束本场：M2 实现场末摘要与人物确认条")}><Icon name="flag" sm />结束本场</button>
+                    </div>
+                  </div>
+                  <div className="stage-meta">
+                    <span className="meta-item"><Icon name="pin" sm />{scene ? (locationMap.get(scene.locationId) || "未知地点") : "—"}</span>
+                    <span className="meta-item"><Icon name="moon" sm />{scene?.time || "—"}</span>
+                    <span className="meta-item">氛围 · {scene?.mood || "—"}</span>
+                    <span className="meta-item">视角 · 第三人称</span>
+                  </div>
+                  {scene?.goal ? <div className="stage-goal"><span className="label">本场目的</span><span>{scene.goal}</span></div> : null}
+                  <div className="cast-row"><span className="label">在场</span>
+                    {onstage.map(c => { const st = c.state; const statusKey = st?.aliveStatus || "alive"; const cls = ALIVE_CLASS[statusKey] || "ok"; return (
+                      <span className={"cast-chip" + (c.tier === "lead" ? " lead" : "")} key={c.id}><span className="avatar" aria-hidden="true">{c.name.slice(0, 1)}</span>{c.name}<span className={"dot " + cls} title={ALIVE_LABEL[statusKey] || "正常"}></span></span>
+                    ); })}
+                    {onstage.length === 0 ? <span className="pill plain">本场未登记在场角色</span> : null}
+                  </div>
+                </header>
+                {error ? <div className="error-banner" role="alert">{error}</div> : null}
+                <div className="feed" id="feed">
+                  {sceneTurns.map(turn => {
+                    const isOk = (turn.stateResult?.status || "ok") === "ok";
+                    const status = turn.stateResult?.status || "ok";
+                    const diffCount = turn.stateResult?.diff?.length || 0;
+                    const label = SPEAKER_LABEL(turn.speaker, characterMap);
+                    let time = ""; try { time = new Date(turn.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { /* ignore */ }
+                    return (
+                      <article className="turn" data-turn={turn.index + 1} key={turn.id}>
+                        <div className="turn-meta">
+                          <span className="turn-num">Turn {String(turn.index + 1).padStart(2, "0")}</span>
+                          <span>{label}</span><span className="turn-sep">/</span><span>{time}</span>
+                          {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={"查看本轮 " + diffCount + " 项状态变化"}><Icon name="layers" sm />状态变化 · {diffCount}</button> : null}
+                          {!isOk ? <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? "状态校验未通过" : "演出失败"}</span> : null}
+                        </div>
+                        {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? "导演" : turn.speaker === "narrator" ? "旁白" : (characterMap.get(turn.speaker)?.name || "用户")}</span><span>{turn.input}</span></div> : null}
+                        <div className="blocks">
+                          {turn.blocks.map((b, i) => {
+                            if (b.kind === "narration") return <p className="narration" key={i}>{b.text}</p>;
+                            if (b.kind === "action") return <p className="action" key={i}>{b.text}</p>;
+                            const c = characterMap.get(b.characterId);
+                            const role = String((c?.profile as Record<string, unknown> | undefined)?.role || "");
+                            return (
+                              <div key={i} className={"dialogue" + (c?.tier === "lead" ? " lead" : "")}>
+                                <span className="avatar" aria-hidden="true">{(c?.name || "?").slice(0, 1)}</span>
+                                <div><div className="speaker"><span className="name">{c?.name || b.characterId}</span>{role ? <span className="sub">{role}</span> : null}</div>
+                                  <p className="line">“{b.text}”</p></div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {sceneTurns.length === 0 ? <div className="narration-placeholder">（本场尚未开始。在下方写下第一条导演指令，或先从右栏「活状态 → 角色」查看人物表与设定。）</div> : null}
+                </div>
+                <div className={"sending" + (busy ? " show" : "")} role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span><span>{busyMessage || "主演出与场记校验中…"}</span></div>
+                <div className="feed-end" aria-hidden="true">场次进行中</div>
+              </div>
+            </div>
+
+            <div className="composer-wrap">
+              <form className="composer" onSubmit={(e) => { e.preventDefault(); void submitTurn(); }} aria-label="导演台">
+                <div className="speaker-row" role="group" aria-label="本轮说者">
+                  <span className="label">本轮说者</span>
+                  {speakerOptions.map(opt => (
+                    <button key={opt.id} className="chip-btn" type="button" aria-pressed={speaker === opt.id} onClick={() => setSpeaker(opt.id)}>{opt.label}</button>
+                  ))}
+                </div>
+                <label className="sr-only" htmlFor="composerInput">本轮输入</label>
+                <textarea id="composerInput" ref={inputRef} rows={2} value={input} onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void submitTurn(); } }}
+                  placeholder="写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"></textarea>
+                <div className="composer-foot">
+                  <div className="quick-actions">
+                    <button className="quick" type="button" onClick={() => { setInput("推进时间：让场景自然过渡，写出环境的细微变化。"); if (inputRef.current) inputRef.current.focus(); }}><Icon name="clock" sm />推进时间</button>
+                    <button className="quick" type="button" onClick={() => { showToast("先选说者，再写一句让谁开口的指令"); if (inputRef.current) inputRef.current.focus(); }}><Icon name="users" sm />让某人开口</button>
+                    <button className="quick" type="button" onClick={() => showToast("重生成：M1 后续（保留旧事件，重算本回合）")}><Icon name="refresh" sm />重生成上回合</button>
+                    <button className="quick" type="button" onClick={() => setDrawer({ kind: "inspector" })}><Icon name="layers" sm />上下文</button>
+                  </div>
+                  <span className="spacer"></span>
+                  <button className="send-btn" type="submit" disabled={busy} aria-label="发送本轮输入"><Icon name="arrow-up" /></button>
+                </div>
+              </form>
+              <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · 本场进行中</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送</span></div>
+            </div>
+          </section>
+
+          <aside className="rail" id="rail" aria-label="剧本资料面板">
+            <div className="rail-head">
+              <div className="rail-title">活状态<span className="rail-live"><span className="dot ok"></span>实时</span></div>
+              <button className="iconbtn side-close" type="button" aria-label="收起活状态面板" style={{ width: 32, height: 32 }} onClick={closeRail}><Icon name="x" sm /></button>
+            </div>
+            <div className="rail-tabs" role="tablist" aria-label="剧本资料分段">
+              {(["roles", "lore", "threads"] as const).map(t => {
+                const label = t === "roles" ? "角色" : t === "lore" ? "设定" : "线索与事实";
+                const count = t === "roles" ? characters.length : t === "lore" ? lore.length : threads.length + facts.length;
+                return (
+                  <button key={t} className="rail-tab" type="button" role="tab" id={"tab-" + t} aria-controls={"panel-" + t} aria-selected={railTab === t} tabIndex={railTab === t ? 0 : -1} onClick={() => setRailTab(t)} onKeyDown={(e) => onTabKeyDown(e, t)}>{label} <span className="n">{count}</span></button>
+                );
+              })}
+            </div>
+            <div className="rail-body">
+              <section className="rail-panel" role="tabpanel" id="panel-roles" aria-labelledby="tab-roles" hidden={railTab !== "roles"}>
+                <div className="rail-label"><span>在场角色</span><span>{onstage.length} 人</span></div>
+                {onstage.map(c => {
+                  const st = c.state; const statusKey = st?.aliveStatus || "alive"; const statusCls = ALIVE_CLASS[statusKey] || "ok";
+                  const locName = locationMap.get(st?.locationId || "") || "未知";
+                  const rels = (st?.relationships || []).map(r => (characterMap.get(r.target)?.name || r.target) + " · " + r.stance + " · 信任 " + (r.trust > 0 ? "+" : "") + r.trust);
+                  const knows = (st?.knows || []).map(id => factMap.get(id) || id);
+                  return (
+                    <div className="char-card" key={c.id}>
+                      <div className="char-top"><span className={"char-avatar" + (c.tier === "lead" ? " gold" : "")} aria-hidden="true">{c.name.slice(0, 1)}</span>
+                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span></div></div>
+                        <span className={"char-status " + statusCls}><span className={"dot " + statusCls}></span>{ALIVE_LABEL[statusKey] || statusKey}</span></div>
+                      <div className="char-fields">
+                        <div className="char-field"><span className="k">地点</span><span className="v">{locName}</span></div>
+                        {st?.mood ? <div className="char-field"><span className="k">情绪</span><span className="v">{st.mood}</span></div> : null}
+                        {st && st.goals.length ? <div className="char-field"><span className="k">目标</span><span className="v">{st.goals.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {st && st.conditions.length ? <div className="char-field"><span className="k">状况</span><span className="v">{st.conditions.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {st && st.inventory.length ? <div className="char-field"><span className="k">携带</span><span className="v">{st.inventory.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {rels.length ? <div className="char-field"><span className="k">关系</span><span className="v">{rels.join("；")}</span></div> : null}
+                        {knows.length ? <div className="char-field"><span className="k">已知</span><span className="v">{knows.join("；")}</span></div> : null}
+                      </div>
+                      {c.tier !== "lead" ? <div className="char-foot"><button type="button" onClick={() => void promote(c)}><Icon name="arrow-up" sm />{NEXT_TIER_SHORT[c.tier]}</button></div> : null}
+                    </div>
+                  );
+                })}
+                {onstage.length === 0 ? <div className="rail-empty">本场没有登记在场角色。</div> : null}
+                <div className="rail-label" style={{ marginTop: 14 }}><span>其他人物</span><span>{others.length}</span></div>
+                {others.map(c => {
+                  const lifeLabel = c.lifecycle === "archived" ? "已归档" : c.lifecycle === "planned" ? "计划中" : "未在场"; const lifeCls = c.lifecycle === "active" ? "info" : "plain";
+                  return (
+                    <div className="person-row" key={c.id}>
+                      <div className="person-info"><div className="person-name">{c.name} <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span><span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span></div><div className="person-desc">{String((c.profile as Record<string, unknown>).role || "角色")}{c.purpose ? " · " + c.purpose : ""}</div></div>
+                      <div className="person-actions">
+                        <button className="mini" type="button" onClick={() => void recall(c)}>召回</button>
+                        {NEXT_TIER[c.tier] ? <button className="mini gold" type="button" onClick={() => void promote(c)}>提升</button> : null}
+                      </div>
+                    </div>
+                  );
+                })}
+                {others.length === 0 ? <div className="rail-empty">没有其他人物。</div> : null}
+                <div className="ensemble-note"><b>群像（非角色）</b>：{scene && scene.ensemble.length ? scene.ensemble.join("；") : "本场暂无群像登记"}。不建角色卡、不占角色状态卡预算；被点名互动时才具名化为场次人物。</div>
+                <div className="rail-label" style={{ marginTop: 12 }}><span>人物确认处</span><span>场末</span></div>
+                <div className="ensemble-note"><b>场末确认条</b>：本场新具名人物（场次人物）→ 模型建议提升为章节人物 / 保持并自动归档；用户点「提升」或「归档」确认。任意人物也可在上方列表随时召回或直接提升。</div>
+              </section>
+              <section className="rail-panel" role="tabpanel" id="panel-lore" aria-labelledby="tab-lore" hidden={railTab !== "lore"}>
+                <div className="rail-label"><span>剧本设定</span><span>{lore.length} 条</span></div>
+                <div className="lore-note">设定是剧本的静态资料，默认不常驻；只有按场次检索命中的条目才注入，并受 lore {budget.lore || 500} token 上限约束。</div>
+                {lore.map(l => (
+                  <article className="lore-item" key={l.id}>
+                    <div className="lore-head"><span className="lore-title">{l.title}</span><span className={"pill " + (l.constant ? "info" : "plain")}>{l.constant ? "常驻" : "按需检索"}</span></div>
+                    <p className="lore-text">{l.content}</p>
+                    <div className="lore-meta">关键词：{l.keys.length ? l.keys.join(" · ") : "（无）"}{l.constant ? "｜constant · 每轮必带" : ""}</div>
+                  </article>
+                ))}
+                {lore.length === 0 ? <div className="rail-empty">尚无设定条目。</div> : null}
+              </section>
+              <section className="rail-panel" role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={railTab !== "threads"}>
+                <div className="rail-label"><span>未结线索</span><span>{threads.filter(t => t.status === "open" || t.status === "advanced").length}</span></div>
+                {threads.filter(t => t.status === "open" || t.status === "advanced").map(t => (
+                  <div className="thread-item" key={t.id}><span className={"dot " + (t.status === "open" ? "gold" : "info")} style={{ marginTop: 6 }}></span><div><div className="thread-title">{t.title}</div>{t.note ? <div className="thread-note">{t.note}</div> : null}</div><span className={"pill " + (t.status === "open" ? "gold" : "info")}>{t.status === "open" ? "进行中" : "已推进"}</span></div>
+                ))}
+                {threads.filter(t => t.status === "open" || t.status === "advanced").length === 0 ? <div className="rail-empty">暂无未结线索。</div> : null}
+                <div className="rail-label" style={{ marginTop: 14 }}><span>关键事实</span><span>{facts.length}</span></div>
+                {facts.map(f => <div className="fact-item" key={f.id}><span className="fact-text">{f.content}</span><span className="fact-know">知：{f.knownBy.map(id => characterMap.get(id)?.name || id).join("、") || "—"}</span></div>)}
+                {facts.length === 0 ? <div className="rail-empty">暂无事实。</div> : null}
+              </section>
+            </div>
+            <div className="rail-foot">
+              <button className="btn sm ghost block" type="button" onClick={() => setDrawer({ kind: "inspector" })} style={{ justifyContent: "flex-start" }}><Icon name="eye" sm />上下文检查器</button>
+              <p className="sidebar-note" style={{ padding: "6px 4px 0", margin: 0 }}>状态由场记提取并经代码校验；你的操作会记为事件，同样可撤销。</p>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div className={"scrim" + (showScrim ? " show" : "")} onClick={onScrimClick} />
+      <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
+
+      <aside className={"drawer" + (drawer?.kind === "diff" ? " open" : "")} id="drawer-diff" role="dialog" aria-modal="true" aria-labelledby="diffTitle" aria-hidden={drawer?.kind === "diff" ? "false" : "true"}>
+        <header className="drawer-head">
+          <div><h2 className="drawer-title" id="diffTitle">本轮状态变化</h2>
+            <p className="drawer-sub">{diffTurnObj ? "回合 " + String(diffTurnObj.index + 1).padStart(2, "0") + " · 事件 #" + diffSeq + " · " + (diffStatus === "ok" ? "模型来源 · 证据片段已通过校验" : diffStatus) : "尚未选择回合"}</p></div>
+          <button className="iconbtn" type="button" data-close-drawer aria-label="关闭状态变化面板" onClick={() => setDrawer(null)}><Icon name="x" /></button>
+        </header>
+        <div className="drawer-body">
+          <div className="drawer-sec">
+            <h3>场记提取 · {diffItems.length} 条操作</h3>
+            {diffItems.length === 0 ? <div className="rail-empty">本回合没有状态变化。</div> : diffItems.map((d, i) => {
+              const key = diffSeq + ":" + i; const undone = !!undoneOps[key]; const who = d.characterId ? (characterMap.get(d.characterId)?.name || d.characterId) : "场记";
+              return (
+                <div className={"diff-item" + (undone ? " undone" : "")} key={key}>
+                  <div className="diff-main">
+                    <div className="diff-line"><span className="who">{who}</span><span>{KIND_LABEL[d.kind] || d.kind}</span><span className="diff-before">{fmtSide(d.kind, d.before)}</span><span className="diff-arrow" aria-hidden="true">→</span><span className="diff-after">{fmtSide(d.kind, d.after)}</span></div>
+                    {d.evidence ? <div className="diff-evidence">{d.evidence}</div> : null}
+                    <div className="diff-seq">事件 #{d.seq} · 操作 {i + 1}/{diffItems.length} · {d.kind}</div>
+                  </div>
+                  <button className="btn sm danger diff-undo" type="button" aria-pressed={undone} disabled={undone} onClick={() => void undoOp(d.seq, i)}>{undone ? "已撤销" : "撤销"}</button>
+                </div>
+              );
+            })}
+          </div>
+          <div className="insp-note"><b>撤销规则：</b>撤销不会删除历史事件；它会以一条新的 system 事件把对应字段恢复为变化前的值。同一回合的其余操作不受影响。</div>
+          <div className="diff-actions">
+            <button className="btn sm danger" type="button" disabled={!diffItems.length || allUndone} onClick={() => void undoAll()}>全部撤销</button>
+            <button className="btn sm ghost" type="button" onClick={() => setDrawer(null)}>关闭</button>
+          </div>
+        </div>
+      </aside>
+
+      <aside className={"drawer wide" + (drawer?.kind === "inspector" ? " open" : "")} id="drawer-inspector" role="dialog" aria-modal="true" aria-labelledby="inspTitle" aria-hidden={drawer?.kind === "inspector" ? "false" : "true"}>
+        <header className="drawer-head">
+          <div><h2 className="drawer-title" id="inspTitle">上下文检查器</h2><p className="drawer-sub">{inspectorTurn ? "回合 " + String(inspectorTurn.index + 1).padStart(2, "0") + " · 本轮注入 " + inspTotal + " token" : "尚无回合"}</p></div>
+          <button className="iconbtn" type="button" data-close-drawer aria-label="关闭上下文检查器" onClick={() => setDrawer(null)}><Icon name="x" /></button>
+        </header>
+        <div className="drawer-body">
+          {!inspectorTurn ? <div className="rail-empty">还没有回合记录。先在舞台演一轮，检查器会记录每段注入、用量与裁剪。</div> : (
+            <>
+              <div className="drawer-sec">
+                <div className="insp-summary"><span className="insp-total">{inspTotal}<small>/ {inspTotalCap} token 上限 · {inspPct}%</small></span><span className={"pill " + (inspTotal > inspTotalCap ? "danger" : dropped.length ? "warn" : "ok")}>{inspTotal > inspTotalCap ? "超出预算" : dropped.length ? "预算内 · 有裁剪" : "预算内 · 无裁剪"}</span></div>
+                <div className="meter" aria-hidden="true"><i style={{ width: inspPct + "%" }}></i></div>
+                <div className="insp-list" role="table" aria-label="本轮上下文各段落用量">
+                  <div className="insp-row head" role="row"><span role="columnheader">段落</span><span role="columnheader">用量 / 上限</span><span role="columnheader">占比</span><span role="columnheader">说明</span></div>
+                  {inspRows.map(row => { const tokens = tokenOf(row.key); const pct = Math.min(100, Math.round(tokens / (row.cap || 1) * 100)); return (
+                    <div className={"insp-row" + (row.required ? " required" : "")} role="row" key={row.key}>
+                      <span className="rk" role="cell">{row.label}</span><span className="rt" role="cell"><b>{tokens}</b> / {row.cap}</span>
+                      <span className="rbar" aria-hidden="true"><i style={{ width: pct + "%" }}></i></span><span className="rp" role="cell">{row.req}</span>
+                    </div>
+                  ); })}
+                </div>
+                <div className="insp-note"><b>裁剪顺序（超预算时）：</b>先砍 设定检索 → 再砍 最近原文里最旧的（至少保留最近 3 条）→ 再砍 摘要。必带 1–4 段永不裁剪。{dropped.length ? " 本轮裁剪记录见下方。" : " 当前未触发裁剪，dropped 为空。"}</div>
+              </div>
+              <div className="drawer-sec">
+                <details className="prompt-preview"><summary>查看本轮实际注入文本（系统部分）</summary><pre className="prompt-box">{inspManifest?.systemText || "（本轮未记录系统提示文本）"}</pre></details>
+                <details className="prompt-preview"><summary>被裁掉的段落（dropped · {dropped.length}）</summary><pre className="prompt-box">{dropped.length ? dropped.map(d => d.what + "：" + d.reason + (d.tokens ? "（" + d.tokens + " token）" : "")).join("\n") : "（无）本轮未触发任何裁剪。"}</pre></details>
+              </div>
+            </>
+          )}
+        </div>
+      </aside>
+
+      {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+      {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
+    </>
+  );
+}

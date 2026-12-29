@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "幕间 / Living Stage — 独立本地 AI 互动叙事软件（M0 骨架）",
+  "description": "幕间 / Living Stage — 独立本地 AI 互动叙事软件",
   "engines": {
     "node": ">=22.18"
   },
@@ -11,7 +11,10 @@
     "test": "node --test tests/*.test.mts",
     "typecheck": "tsc --noEmit",
     "audit:source": "node scripts/audit-source.mts",
-    "accept:m0": "node scripts/m0-acceptance.mts"
+    "accept:m0": "node scripts/m0-acceptance.mts",
+    "start": "node packages/server/src/server.ts",
+    "dev:web": "npm run dev --workspace @living-stage/web",
+    "build:web": "npm run build --workspace @living-stage/web"
   },
   "workspaces": [
     "packages/*"

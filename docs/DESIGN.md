@@ -1,6 +1,6 @@
 # 幕间（Living Stage）设计文档
 
-> 状态：M0 骨架已实现（代码与 SQLite 已统一为 Script/scripts，schema v2）；M1 UI 原型已定稿，待按原型施工（Web 舞台界面 + 真实模型接入）。工作名「幕间」，仓库 `living-stage`。
+> 状态：M0 已完成；M1 核心可玩闭环已施工并实测（Web 舞台 + 真实 Magpie 网关 + 剧本/人物/回合 API + CCv3 导入；剩余收尾项见 ROADMAP）。工作名「幕间」，仓库 `living-stage`。
 > 本文是独立软件形态的最终方案；插件形态的早期草案已废弃。
 
 ## 1. 定位与结论
@@ -208,3 +208,11 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - M1 UI 原型（提交 `58b8d6f` 及之后定稿）：`design/prototype/index.html`、`design-system/living-stage/`、原型说明与截图。5 条 UI 决策已确认并落实：双主题切换（默认夜幕）；右栏默认收起、顶栏「活状态」打开；右栏分 Tab（角色 / 设定 / 线索与事实）；状态变化入口只在每条回合上；模型设置保持顶栏弹层。
 
 下一步（M1 施工）：按原型实现 `packages/web`（React + Vite）与 `packages/server` HTTP/SSE；真实模型配置与连接测试（本机 Magpie 网关）；剧本/章/场/角色编辑；CCv3 JSON 独立解析导入；上下文检查器 UI；回合重生成与撤销。
+
+## 16. M1 施工进展（2026-12-30）
+
+- server：HTTP API + SSE（status/result）+ 静态托管 `packages/web/dist`；schema v3；`settings.ts`（`.env.local`/环境变量/settings 三层，密钥不回显，真实 `/models` 连接测试）；`demo.ts` 演示种子。
+- 真实模型实测：`deepseek/deepseek-flash` 经本机 Magpie 完成「主演出 → 场记 → 校验 → 落库 → diff」；场记 7 条带证据操作落库，单操作撤销可恢复；主演出/场记失败各重试一次。
+- web：React 19 + Vite 8 按定稿原型实现（左栏剧本/章场、舞台流、导演台、右栏三 Tab 人物表/设定/线索与事实、状态变化抽屉、上下文检查器、模型设置弹层、CCv3 导入、双主题、移动端 1200/940/720 断点）。
+- 测试：`npm test` 23 项全绿；`tsc --noEmit`；`npm run build:web`。
+- 剩余：模型引入场次人物/场末人物确认条交互、章/场/地点/设定/线索/事实 CRUD、分支/回退/结束本场/事件日志/重生成/swipe、独立世界书导入与剧本包导出、token 级流式与成本调优。

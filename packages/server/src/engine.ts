@@ -57,40 +57,52 @@ export class TurnRunner {
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
       id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
-      blocks: [], manifest: built.manifest, createdAt: new Date().toISOString(),
+      blocks: [], manifest: { ...built.manifest, systemText: built.systemText }, createdAt: new Date().toISOString(),
     };
 
-    let stageRes;
-    try {
-      stageRes = await this.llm.performStage({
-        script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
-        cast: scene.cast, characterNames,
-      });
-    } catch (e) {
+    let stageRes: { blocks: StageBlock[]; raw?: string } | null = null;
+    let stageErr = "";
+    for (let attempt = 0; attempt < 2 && !stageRes; attempt++) {
+      try {
+        stageRes = await this.llm.performStage({
+          script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
+          cast: scene.cast, characterNames,
+        });
+      } catch (e) { stageErr = String((e as Error).message || e); }
+    }
+    if (!stageRes) {
       made.blocks = [];
-      this.repo.insertTurn(made, { status: "stage-failed", error: String((e as Error).message) });
-      return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: String((e as Error).message) }] };
+      this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
+      return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: stageErr }] };
     }
     const blockErrors = validateStageBlocks(state, scene.cast, stageRes.blocks);
     made.blocks = stageRes.blocks;
     const turnText = renderBlocks(stageRes.blocks, characterNames).slice(0, 3000);
 
-    let scribe;
-    try {
-      const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS };
-      scribe = await this.llm.performScribe(req);
-    } catch (e) {
-      this.repo.insertTurn(made, { status: "scribe-failed", error: String((e as Error).message) });
-      return { turn: made, event: null, diff: [], context: built.manifest, status: "scribe-failed", errors: [{ code: "scribe-failed", message: String((e as Error).message) }], raw: { blocks: stageRes.raw, scribe: String((e as Error).message) } };
+    let scribeRaw: string | undefined = undefined;
+    let scribeError = "";
+    let opsRaw: unknown[] = [];
+    let scribeValErrors: ValidationError[] = [];
+    let scribeOk = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS };
+        const scribe = await this.llm.performScribe(req);
+        scribeRaw = scribe.raw;
+        opsRaw = normalizeOperations(scribe.operations);
+        const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
+        if (val.ok) { scribeOk = true; scribeValErrors = []; break; }
+        scribeValErrors = val.errors;
+      } catch (e) { scribeError = String((e as Error).message || e); }
     }
-
-    const opsRaw = normalizeOperations(scribe.operations);
-    // 非模型来源的 ops 不要求 evidence；但模型场记一律按 model 校验
-    const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
-    const allErrors = [...blockErrors, ...val.errors];
+    if (!scribeOk && scribeValErrors.length === 0) {
+      this.repo.insertTurn(made, { status: "scribe-failed", error: scribeError });
+      return { turn: made, event: null, diff: [], context: built.manifest, status: "scribe-failed", errors: [{ code: "scribe-failed", message: scribeError }], raw: { blocks: stageRes.raw, scribe: scribeError } };
+    }
+    const allErrors = [...blockErrors, ...scribeValErrors];
     if (allErrors.length > 0) {
       this.repo.insertTurn(made, { status: "state-rejected", errors: allErrors });
-      return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: allErrors, raw: { blocks: stageRes.raw, scribe: scribe.raw } };
+      return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: allErrors, raw: { blocks: stageRes.raw, scribe: scribeRaw } };
     }
 
     const validOps = opsRaw as DeltaOperation[];

@@ -124,3 +124,13 @@
 ## 9. 如何打开
 
 直接双击 `design/prototype/index.html`（`file://`）即可；或在本目录 `python -m http.server 4173` 后访问 `http://127.0.0.1:4173/index.html`。无需构建、无外链资源。
+
+## 10. M1 实测截图（真实 packages/web + Magpie）
+
+- `shots/m1-app-stage-1440.png` 真实应用默认舞台（种子 2 回合 + 真实 Magpie 回合）
+- `shots/m1-app-rail-1440.png` 右栏人物表（真实数据，含米拉学到的事实/目标）
+- `shots/m1-app-diff-1440.png` 状态变化抽屉（真实回合 7 条操作与证据）
+- `shots/m1-app-inspector-1440.png` 上下文检查器（721/3500、7 段用量、注入文本预览）
+- `shots/m1-app-settings-1440.png` 模型与网关弹层（真实连接测试：5 个模型）
+- `shots/m1-app-after-send-1440.png` UI 发送真实回合并自动打开 diff 抽屉
+- `shots/m1-app-mobile-390.png` 真实应用移动端（390 宽，右栏抽屉与人物表）

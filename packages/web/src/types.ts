@@ -1,0 +1,23 @@
+// 前端数据模型（与 server API 对应）。
+export type Tier = "lead" | "recurring" | "arc" | "bit";
+export type Lifecycle = "planned" | "active" | "archived";
+export type AliveStatus = "alive" | "injured" | "unconscious" | "dead" | "missing";
+export interface Relationship { target: string; stance: string; trust: number }
+export interface CharacterState { id: string; aliveStatus: AliveStatus; locationId: string; mood: string; goals: string[]; conditions: string[]; inventory: string[]; relationships: Relationship[]; knows: string[]; lastChangedSeq: number }
+export interface CharacterSnapshot { id: string; scriptId: string; name: string; profile: Record<string, unknown>; tier: Tier; scope: string; scopeRef: string | null; lifecycle: Lifecycle; aliases: string[]; purpose: string; relatedThreads: string[]; firstSeenSeq: number | null; lastSeenSeq: number | null; state: CharacterState | null }
+export interface ChapterSnapshot { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
+export interface SceneSnapshot { id: string; scriptId: string; chapterId: string; title: string; locationId: string; time: string; mood: string; goal: string; entryCondition: string; exitCondition: string; cast: string[]; ensemble: string[]; state: "open" | "done"; summary: string; order: number }
+export interface ThreadSnapshot { id: string; scriptId: string; title: string; status: "open" | "advanced" | "resolved" | "abandoned"; note: string; relatedCharacters: string[] }
+export interface FactSnapshot { id: string; scriptId: string; content: string; certainty: number; knownBy: string[] }
+export interface LoreSnapshot { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }
+export interface LocationSnapshot { id: string; scriptId: string; name: string; description: string; exits: string[]; conditions: string[] }
+export interface ScriptMeta { id: string; title: string; premise: string; style: string; narratorTone: string; rules: string[] }
+export interface ScriptListItem extends ScriptMeta { chapterCount: number; sceneCount: number }
+export type StageBlock = { kind: "narration"; text: string } | { kind: "dialogue"; characterId: string; text: string } | { kind: "action"; text: string };
+export interface StateDiff { seq: number; op: string; characterId?: string; kind: string; before: unknown; after: unknown; evidence?: string }
+export interface TurnStateResult { status: string; eventSeq?: number; diff?: StateDiff[]; errors?: { code: string; message: string }[]; error?: string }
+export interface TurnSnapshot { id: string; scriptId: string; branchId: string; sceneId: string; index: number; speaker: string; input: string; blocks: StageBlock[]; manifest: any; stateResult?: TurnStateResult | null; createdAt: string }
+export interface ScriptSnapshot { script: ScriptMeta; branchId: string; chapters: ChapterSnapshot[]; scenes: SceneSnapshot[]; characters: CharacterSnapshot[]; threads: ThreadSnapshot[]; facts: FactSnapshot[]; lore: LoreSnapshot[]; locations: LocationSnapshot[]; turns: TurnSnapshot[]; events: { seq: number; turnId: string | null; source: string; createdAt: string }[] }
+export interface ModelSettingsPublic { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; hasApiKey: boolean }
+export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
+export interface RunTurnResult { status: string; turn: TurnSnapshot; diff: StateDiff[]; context: any; errors?: { code: string; message: string }[] }

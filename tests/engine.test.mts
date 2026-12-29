@@ -136,3 +136,17 @@ test("⑦ 设定检索只选命中项，不常驻全量注入", () => {
   const picked = retrieveLore(lore, scene, { rai: "雷伊", mira: "米拉" });
   assert.deepEqual(picked.map(e => e.id).sort(), ["a", "c"]);
 });
+
+test("⑧ diffOperations 展示：新增目标、关系、情绪的前后值不是空", () => {
+  const s = baseState();
+  const ops: DeltaOperation[] = [
+    { id: "g", op: { op: "addGoal", characterId: "rai", goal: "确认钟楼钥匙的来历" } },
+    { id: "r", op: { op: "setRelationship", characterId: "rai", targetId: "mira", stance: "friendly", trust: 10 } },
+    { id: "m", op: { op: "setMood", characterId: "rai", mood: "紧张" } },
+  ];
+  const after = applyOperations(s, ops, 1);
+  const d = diffOperations(s, after, ops, 1);
+  assert.equal(d[0]!.before, null); assert.equal(d[0]!.after, "确认钟楼钥匙的来历");
+  assert.equal(d[1]!.after, "friendly · 信任 10");
+  assert.equal(d[2]!.before, "警觉"); assert.equal(d[2]!.after, "紧张");
+});

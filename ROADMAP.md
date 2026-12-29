@@ -1,18 +1,34 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：M0 已完成、M1 UI 原型已定稿（5 条决策已确认）；下一站 M1 施工（可玩闭环）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
+> 更新：2026-12-30。当前：M0 已完成、M1 核心可玩闭环已施工并实测（真实 Magpie 链路 + Web 界面）；剩余收尾项见下。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
 
 ## 状态速览
 
 | 阶段 | 一句话 | 状态 |
 | --- | --- | --- |
 | M0 骨架 | engine 纯函数 + SQLite 仓储 + 假 LLM 流水线 + 验收 | **已完成**（提交 `d35e8b8`） |
-| M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 | **UI 原型已定稿；待施工（下一站）** |
+| M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 | **施工中：核心闭环已跑通，收尾项待做** |
 | M2 长程记忆 | 摘要/FTS 检索/压缩/回放/分支/导出 | 计划 |
 | M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式 | 计划 |
 | M4 后置 | 桌面壳、原生供应商、扩展、语音图像地图、联机 | 后置 |
 
 范围门禁：每一阶段过不了验收不进入下一阶段；不把 M1 做成第二个 ST。
+
+### M1 施工进展（2026-12-30）
+
+已完成（实测）：
+- [x] server：schema v3（人物表列/群像/settings 表）、Repo 扩展、`settings.ts`（stored > env > .env.local > 默认；密钥不回显；`/api/settings/model/test` 真实请求 Magpie `/models`）、`demo.ts` 演示种子（6 人物表、群像、3 设定、2 线索、3 事实 + 2 轮脚本化演示回合）、`server.ts` 原生 `node:http` HTTP API + SSE（status/result 事件）+ 静态托管 `packages/web/dist`。
+- [x] HTTP API：`GET /api/health`、`GET /api/scripts`、`GET /api/scripts/:id`（完整快照）、`POST turns`（SSE/JSON）、`POST events/:seq/ops/:index/revert`、characters 新增/修改/提升/归档/召回、`POST ops` 用户状态操作、`GET/PUT /api/settings/model` + `POST .../test`、`POST /api/scripts/:id/import/ccv3`；`tests/server-http.test.mts` 7 项测试。
+- [x] 真实模型：`deepseek/deepseek-flash` 经 Magpie 跑通「主演出 → 场记 → 校验 → 落库 → diff」（实测一轮产出 7 条带 evidence 的状态操作并成功撤销一条）；主演出/场记 JSON 失败各自动重试一次；场记 prompt 按 schema 收紧，舞台解析容忍围栏/前后缀。
+- [x] web：React 19 + Vite 8（`packages/web`）按定稿原型实现舞台、左栏剧本/章场、右栏三 Tab（默认收起，顶栏打开）、状态变化抽屉（逐条/全部撤销）、上下文检查器、模型与网关弹层（真实连接测试）、CCv3 JSON 导入（文件选择+解析预览）、双主题、移动端抽屉；浏览器实测真实回合、导入、撤销、连接测试、390 无溢出、控制台 0 错误。
+- [x] 测试/构建：`npm test` 23 项全过（engine 9 + server 7 + server-http 7），`tsc --noEmit` 通过，`npm run build:web` 成功（dist 不入库）。
+
+仍待做（收尾 / 下一批）：
+- [ ] 模型当场引入场次人物（introduceCharacter 模型侧上限/唯一名校验）、场末人物确认条的实际 UI 与确认流程。
+- [ ] 章 / 场 / 地点 / 设定 / 线索 / 事实的完整 CRUD UI 与 API；新建空白剧本（当前 `POST /api/scripts` 以 demo 数据起步；改名/删除等未做）。
+- [ ] 场头「分支 / 回退 / 结束本场」的真实动作；事件日志抽屉；回合重生成 / swipe / 编辑正文 + 重算本回合状态。
+- [ ] 独立世界书 JSON 导入、剧本包导出；PNG/CHARX 导入（M3）。
+- [ ] SSE 改为 token 级流式（当前为 status + result 事件）；max_tokens/reasoning 配置与成本优化。
 
 ## M1 可玩闭环（下一站）
 

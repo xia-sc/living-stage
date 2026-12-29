@@ -11,11 +11,15 @@
     "noEmit": true,
     "skipLibCheck": true,
     "types": [
-      "node"
-    ]
+      "node",
+      "vite/client"
+    ],
+    "jsx": "react-jsx"
   },
   "include": [
     "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx",
+    "packages/web/vite.config.ts",
     "tests/**/*.ts"
   ]
 }

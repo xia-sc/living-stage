@@ -60,6 +60,15 @@ export function validateOperations(state: WorldState, ops: unknown[], ctx: Valid
       if (!(certainty >= 0 && certainty <= 1)) push("invalid-fact", "certainty 必须在 0..1", i, id);
       return;
     }
+    if (kind === "introduceCharacter") {
+      const cid = str((d as { characterId?: string }).characterId);
+      const loc = str((d as { locationId?: string }).locationId);
+      if (!cid) push("unknown-character", "introduceCharacter 需要 characterId", i, id);
+      else if (state.characters[cid]) push("character-exists", "角色已存在：" + cid, i, id);
+      if (!loc) push("invalid-move", "introduceCharacter 需要 locationId", i, id);
+      else if (!(loc in state.locations)) push("unknown-location", "地点不存在：" + loc, i, id);
+      return;
+    }
     if (kind === "advanceThread") {
       const threadId = str((d as { threadId?: string }).threadId);
       const status = (d as { status?: string }).status || "";

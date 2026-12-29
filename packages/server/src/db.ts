@@ -3,16 +3,17 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS scripts (id TEXT PRIMARY KEY, meta_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS characters (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS characters (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, tier TEXT NOT NULL DEFAULT 'lead', scope TEXT NOT NULL DEFAULT 'script', scope_ref TEXT, lifecycle TEXT NOT NULL DEFAULT 'active', aliases_json TEXT NOT NULL DEFAULT '[]', purpose TEXT NOT NULL DEFAULT '', related_threads_json TEXT NOT NULL DEFAULT '[]', first_seen_seq INTEGER, last_seen_seq INTEGER, PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS locations (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', exits_json TEXT NOT NULL DEFAULT '[]', conditions_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS chapters (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '', synopsis TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
-  `CREATE TABLE IF NOT EXISTS scenes (id TEXT NOT NULL, script_id TEXT NOT NULL, chapter_id TEXT NOT NULL, title TEXT NOT NULL, location_id TEXT NOT NULL DEFAULT '', time TEXT NOT NULL DEFAULT '', mood TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', entry_condition TEXT NOT NULL DEFAULT '', exit_condition TEXT NOT NULL DEFAULT '', cast_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
+  `CREATE TABLE IF NOT EXISTS scenes (id TEXT NOT NULL, script_id TEXT NOT NULL, chapter_id TEXT NOT NULL, title TEXT NOT NULL, location_id TEXT NOT NULL DEFAULT '', time TEXT NOT NULL DEFAULT '', mood TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', entry_condition TEXT NOT NULL DEFAULT '', exit_condition TEXT NOT NULL DEFAULT '', cast_json TEXT NOT NULL DEFAULT '[]', ensemble_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS lore_entries (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, keys_json TEXT NOT NULL DEFAULT '[]', constant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS threads (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', related_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS facts (id TEXT NOT NULL, script_id TEXT NOT NULL, content TEXT NOT NULL, certainty REAL NOT NULL DEFAULT 1, source_turn_id TEXT, PRIMARY KEY(script_id, id))`,
@@ -35,6 +36,16 @@ export function openDatabase(path: string): Db {
 
 const LEGACY_RANKED_TABLES = ["branches", "characters", "locations", "chapters", "scenes", "lore_entries", "threads", "facts", "events", "turns"];
 
+const CHARACTER_COLUMNS: [string, string][] = [
+  ["tier", "TEXT NOT NULL DEFAULT 'lead'"], ["scope", "TEXT NOT NULL DEFAULT 'script'"], ["scope_ref", "TEXT"],
+  ["lifecycle", "TEXT NOT NULL DEFAULT 'active'"], ["aliases_json", "TEXT NOT NULL DEFAULT '[]'"], ["purpose", "TEXT NOT NULL DEFAULT ''"],
+  ["related_threads_json", "TEXT NOT NULL DEFAULT '[]'"], ["first_seen_seq", "INTEGER"], ["last_seen_seq", "INTEGER"],
+];
+function ensureColumn(db: Db, table: string, col: string, decl: string): void {
+  const rows = db.prepare("PRAGMA table_info(" + table + ")").all() as { name?: string }[];
+  if (!rows.some(r => r.name === col)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + col + " " + decl);
+}
+
 export function migrate(db: Db): void {
   db.exec("BEGIN");
   try {
@@ -53,6 +64,9 @@ export function migrate(db: Db): void {
       }
     }
     for (const sql of TABLES) db.exec(sql);
+    // v3：人物表层元数据 + 场次群像（对旧库幂等补列）。
+    for (const [col, decl] of CHARACTER_COLUMNS) ensureColumn(db, "characters", col, decl);
+    ensureColumn(db, "scenes", "ensemble_json", "TEXT NOT NULL DEFAULT '[]'");
     if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }

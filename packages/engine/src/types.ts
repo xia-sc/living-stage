@@ -15,12 +15,22 @@ export interface CharacterState {
   knows: string[];
   lastChangedSeq: number;
 }
+export type CharacterTier = "lead" | "recurring" | "arc" | "bit";
+export type CharacterScope = "script" | "chapter" | "scene";
+export type CharacterLifecycle = "planned" | "active" | "archived";
+/** 人物表元数据（静态；动态状态仍由 CharacterState 承载） */
+export interface CharacterMeta {
+  id: string; scriptId: string; name: string; profile: Record<string, unknown>;
+  tier: CharacterTier; scope: CharacterScope; scopeRef: string | null; lifecycle: CharacterLifecycle;
+  aliases: string[]; purpose: string; relatedThreads: string[];
+  firstSeenSeq: number | null; lastSeenSeq: number | null;
+}
 export interface ScriptMeta { id: string; title: string; premise: string; style: string; narratorTone: string; rules: string[] }
 export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
 export interface SceneMeta {
   id: string; scriptId: string; chapterId: string; title: string; locationId: string;
   time: string; mood: string; goal: string; entryCondition: string; exitCondition: string;
-  cast: string[]; state: "open" | "done"; summary: string; order: number;
+  cast: string[]; ensemble?: string[]; state: "open" | "done"; summary: string; order: number;
 }
 export interface LocationMeta { id: string; name: string; description: string; exits: string[]; conditions: string[] }
 export interface LoreEntry { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }
@@ -40,6 +50,7 @@ export type Delta =
   | { op: "setRelationship"; characterId: string; targetId: string; stance: Stance; trust: number }
   | { op: "learnFact"; characterId: string; factId: string }
   | { op: "forgetFact"; characterId: string; factId: string }
+  | { op: "introduceCharacter"; characterId: string; locationId: string; purpose?: string }
   | { op: "addFact"; factId: string; content: string; certainty: number }
   | { op: "advanceThread"; threadId: string; status: ThreadMeta["status"]; note?: string };
 export interface DeltaOperation { id: string; op: Delta; /** 模型操作须给出正文依据 */ evidence?: string }
@@ -54,6 +65,6 @@ export type StageBlock =
 export interface TurnRecord {
   id: string; scriptId: string; branchId: string; sceneId: string; index: number;
   /** "director" | "narrator" | 角色 id */
-  speaker: string; input: string; blocks: StageBlock[]; manifest: unknown; createdAt: string;
+  speaker: string; input: string; blocks: StageBlock[]; manifest: unknown; stateResult?: unknown; createdAt: string;
 }
 export interface BranchMeta { id: string; scriptId: string; name: string; fromSeq: number; createdAt: string }

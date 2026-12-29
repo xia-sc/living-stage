@@ -27,7 +27,11 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 
 - Node ≥ 22.18（本机实测 26.15）。源码直接运行 `.ts`/`.mts`，**只用可擦除 TS 语法**：不用 `enum`、`namespace`、构造函数参数属性（`constructor(private x)`）等需要转译的语法。
 - 测试用内置 `node:test` + `node:assert/strict`，文件命名 `*.test.mts`，`npm test` 跑 `tests/*.test.mts`；不得在测试内 spawn 子进程或调真实 LLM。
-- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`（当前 2：v1→v2 把 `works` / `work_id` 就地重命名为 `scripts` / `script_id`，新库直接建新名）。改表名/列名必须同时写迁移与迁移测试。
+- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`（当前 **3**：v1→v2 重命名 `works`→`scripts` / `work_id`→`script_id`；v2→v3 给 characters 补 tier/scope/scope_ref/lifecycle/aliases_json/purpose/related_threads_json/first_seen_seq/last_seen_seq、给 scenes 补 ensemble_json、新建 settings 表；用 `ensureColumn` 幂等补列）。改表名/列名必须同时写迁移与迁移测试。
+- HTTP 服务在 `packages/server/src/server.ts`：原生 `node:http`，不引框架；JSON API + SSE（回合 `Accept: text/event-stream` 返回 status/result 事件）；静态托管 `packages/web/dist`（`npm run build:web` 后 `npm start`）。测试关闭 server 用 `closeAllConnections()`，避免 keep-alive 挂住。
+- 模型设置 `packages/server/src/settings.ts`：优先级 stored settings > process.env > `.env.local` > 默认；接口不回显 API key，日志不记密钥；`POST /api/settings/model/test` 真实请求 `/models`。
+- 前端 `packages/web`：React 19 + Vite 8（`src/App.tsx` 单文件 + `api.ts`/`types.ts`/`sprite.ts`/`styles.css` 从原型提取）；界面以 `design/prototype/index.html` 定稿为准；改完必须 `npm run build:web`，否则 `npm start` 仍托管旧 dist。
+- 回合主演出/场记失败各允许一次自动重试；场记输出必须按 schema 严格校验并带正文 evidence，校验失败不写状态事件（已测）。
 - UI 以定稿原型为准：`design/prototype/index.html` + `design-system/living-stage/MASTER.md`；5 条决策（双主题默认夜幕、右栏默认收起顶栏打开、右栏三 Tab、状态变化入口只在回合上、模型设置顶栏弹层）见 `design/prototype/NOTES.md` 与 `ROADMAP.md` 决策记录。改 UI 先读这两份。
 - 模型网关默认读取本机 `.env.local`（`MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 等，已 gitignore），界面不回显密钥。
 - 分层：`packages/engine` **纯 TS、零 IO、零环境依赖**（状态投影、校验、上下文编译、检索）；`packages/server` 负责落库、事务、LLM 适配；`packages/web`（M1）只消费引擎与 server。同一语义只写一份实现。

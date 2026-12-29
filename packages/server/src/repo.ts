@@ -1,17 +1,22 @@
 // 仓储：读写 SQLite；所有状态变更走同一事务入口。动态状态 = 事件流投影。
 import { inTransaction, type Db } from "./db.ts";
-import { emptyState, applyOperations, replay, initCharacter, cloneState, type WorldState } from "../../engine/src/state.ts";
+import { emptyState, applyOperations, replay, initCharacter, cloneState, invertOperations, type WorldState } from "../../engine/src/state.ts";
 import type {
-  BranchMeta, ChapterMeta, CharacterState, DeltaOperation, EventRecord, FactMeta, LocationMeta, LoreEntry,
+  BranchMeta, ChapterMeta, CharacterLifecycle, CharacterMeta, CharacterScope, CharacterState, CharacterTier, DeltaOperation, EventRecord, FactMeta, LocationMeta, LoreEntry,
   SceneMeta, ThreadMeta, TurnRecord, ScriptMeta,
 } from "../../engine/src/types.ts";
 
 const nowIso = () => new Date().toISOString();
 const newId = (p: string) => p + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
 
+export interface CharacterSeed {
+  id: string; name: string; profile: Record<string, unknown>; state: Partial<CharacterState>;
+  tier?: CharacterTier; scope?: CharacterScope; scopeRef?: string | null; lifecycle?: CharacterLifecycle;
+  aliases?: string[]; purpose?: string; relatedThreads?: string[];
+}
 export interface CreateScriptInput {
   meta: ScriptMeta;
-  characters: { id: string; name: string; profile: Record<string, unknown>; state: Partial<CharacterState> }[];
+  characters: CharacterSeed[];
   locations: LocationMeta[];
   chapters?: ChapterMeta[];
   scenes?: SceneMeta[];
@@ -41,8 +46,10 @@ export class Repo {
       this.db.prepare("INSERT INTO branches(id, script_id, name, from_seq, base_state_json, created_at) VALUES(?,?,?,?,?,?)")
         .run(branchId, scriptId, "main", 0, JSON.stringify(state), nowIso());
       for (const c of input.characters) {
-        this.db.prepare("INSERT INTO characters(id, script_id, name, profile_json, initial_state_json) VALUES(?,?,?,?,?)")
-          .run(c.id, scriptId, c.name, JSON.stringify(c.profile || {}), JSON.stringify(state.characters[c.id]));
+        const tier: CharacterTier = c.tier || "lead";
+        const scope: CharacterScope = c.scope || (tier === "arc" ? "chapter" : tier === "bit" ? "scene" : "script");
+        this.db.prepare("INSERT INTO characters(id, script_id, name, profile_json, initial_state_json, tier, scope, scope_ref, lifecycle, aliases_json, purpose, related_threads_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+          .run(c.id, scriptId, c.name, JSON.stringify(c.profile || {}), JSON.stringify(state.characters[c.id]), tier, scope, c.scopeRef || null, c.lifecycle || "active", JSON.stringify(c.aliases || []), c.purpose || "", JSON.stringify(c.relatedThreads || []));
       }
       for (const l of input.locations) {
         this.db.prepare("INSERT INTO locations(id, script_id, name, description, exits_json, conditions_json) VALUES(?,?,?,?,?,?)")
@@ -53,8 +60,8 @@ export class Repo {
           .run(ch.id, scriptId, ch.title, ch.goal || "", ch.synopsis || "", ch.state || "open", ch.summary || "", i);
       });
       (input.scenes || []).forEach((sc, i) => {
-        this.db.prepare("INSERT INTO scenes(id, script_id, chapter_id, title, location_id, time, mood, goal, entry_condition, exit_condition, cast_json, state, summary, ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .run(sc.id, scriptId, sc.chapterId, sc.title, sc.locationId || "", sc.time || "", sc.mood || "", sc.goal || "", sc.entryCondition || "", sc.exitCondition || "", JSON.stringify(sc.cast || []), sc.state || "open", sc.summary || "", i);
+        this.db.prepare("INSERT INTO scenes(id, script_id, chapter_id, title, location_id, time, mood, goal, entry_condition, exit_condition, cast_json, ensemble_json, state, summary, ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .run(sc.id, scriptId, sc.chapterId, sc.title, sc.locationId || "", sc.time || "", sc.mood || "", sc.goal || "", sc.entryCondition || "", sc.exitCondition || "", JSON.stringify(sc.cast || []), JSON.stringify(sc.ensemble || []), sc.state || "open", sc.summary || "", i);
       });
       for (const e of input.lore || []) {
         this.db.prepare("INSERT INTO lore_entries(id, script_id, title, content, keys_json, constant) VALUES(?,?,?,?,?,?)")
@@ -74,6 +81,9 @@ export class Repo {
     });
   }
 
+  listScripts(): ScriptMeta[] {
+    return (this.db.prepare("SELECT meta_json FROM scripts ORDER BY created_at").all() as { meta_json: string }[]).map(r => JSON.parse(r.meta_json) as ScriptMeta);
+  }
   getScript(scriptId: string): ScriptMeta | null {
     const r = this.db.prepare("SELECT meta_json FROM scripts WHERE id = ?").get(scriptId) as { meta_json?: string } | undefined;
     return r && r.meta_json ? JSON.parse(r.meta_json) as ScriptMeta : null;
@@ -92,9 +102,18 @@ export class Repo {
     if (!r) return null;
     return { id: r.id!, scriptId: r.script_id!, name: r.name!, fromSeq: Number(r.from_seq) || 0, createdAt: r.created_at!, baseState: JSON.parse(r.base_state_json!) as WorldState };
   }
-  listCharacters(scriptId: string): { id: string; name: string; profile: Record<string, unknown> }[] {
-    return (this.db.prepare("SELECT id, name, profile_json FROM characters WHERE script_id = ?").all(scriptId) as { id: string; name: string; profile_json: string }[])
-      .map(r => ({ id: r.id, name: r.name, profile: JSON.parse(r.profile_json) }));
+  listCharacters(scriptId: string): CharacterMeta[] {
+    return (this.db.prepare("SELECT * FROM characters WHERE script_id = ?").all(scriptId) as Record<string, string | number | null>[]).map(r => ({
+      id: r.id as string, scriptId, name: r.name as string, profile: JSON.parse((r.profile_json as string) || "{}"),
+      tier: ((r.tier as string) || "lead") as CharacterTier, scope: ((r.scope as string) || "script") as CharacterScope, scopeRef: (r.scope_ref as string) || null,
+      lifecycle: ((r.lifecycle as string) || "active") as CharacterLifecycle,
+      aliases: JSON.parse((r.aliases_json as string) || "[]") as string[], purpose: (r.purpose as string) || "",
+      relatedThreads: JSON.parse((r.related_threads_json as string) || "[]") as string[],
+      firstSeenSeq: r.first_seen_seq == null ? null : Number(r.first_seen_seq), lastSeenSeq: r.last_seen_seq == null ? null : Number(r.last_seen_seq),
+    }));
+  }
+  getCharacter(scriptId: string, characterId: string): CharacterMeta | null {
+    return this.listCharacters(scriptId).find(c => c.id === characterId) || null;
   }
   listLocations(scriptId: string): LocationMeta[] {
     return (this.db.prepare("SELECT * FROM locations WHERE script_id = ?").all(scriptId) as Record<string, string>[]).map(r => ({
@@ -109,7 +128,7 @@ export class Repo {
   listScenes(scriptId: string): SceneMeta[] {
     return (this.db.prepare("SELECT * FROM scenes WHERE script_id = ? ORDER BY ord").all(scriptId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId, chapterId: r.chapter_id!, title: r.title!, locationId: r.location_id || "", time: r.time || "", mood: r.mood || "", goal: r.goal || "",
-      entryCondition: r.entry_condition || "", exitCondition: r.exit_condition || "", cast: JSON.parse(r.cast_json || "[]"), state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", order: Number(r.ord) || 0,
+      entryCondition: r.entry_condition || "", exitCondition: r.exit_condition || "", cast: JSON.parse(r.cast_json || "[]"), ensemble: JSON.parse(r.ensemble_json || "[]"), state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", order: Number(r.ord) || 0,
     }));
   }
   getScene(scriptId: string, sceneId: string): SceneMeta | null { return this.listScenes(scriptId).find(s => s.id === sceneId) || null; }
@@ -171,7 +190,7 @@ export class Repo {
   listTurns(branchId: string): TurnRecord[] {
     return (this.db.prepare("SELECT * FROM turns WHERE branch_id = ? ORDER BY idx").all(branchId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId: r.script_id!, branchId: r.branch_id!, sceneId: r.scene_id!, index: Number(r.idx), speaker: r.speaker!, input: r.input!,
-      blocks: JSON.parse(r.blocks_json || "[]"), manifest: r.manifest_json ? JSON.parse(r.manifest_json) : null, createdAt: r.created_at!,
+      blocks: JSON.parse(r.blocks_json || "[]"), manifest: r.manifest_json ? JSON.parse(r.manifest_json) : null, stateResult: r.state_result_json ? JSON.parse(r.state_result_json) : null, createdAt: r.created_at!,
     }));
   }
   insertTurn(turn: TurnRecord, stateResult: unknown): void {
@@ -239,5 +258,70 @@ export class Repo {
         .run(id, 0, JSON.stringify(baseState));
     });
     return this.getBranch(id)! as BranchMeta;
+  }
+
+  /** 新增人物行（状态由 introduceCharacter 事件引入投影）。 */
+  addCharacter(scriptId: string, input: { id?: string; name: string; profile?: Record<string, unknown>; tier?: CharacterTier; scope?: CharacterScope; scopeRef?: string | null; lifecycle?: CharacterLifecycle; aliases?: string[]; purpose?: string; relatedThreads?: string[]; }): string {
+    const id = input.id || newId("char");
+    const tier: CharacterTier = input.tier || "lead";
+    const scope: CharacterScope = input.scope || (tier === "arc" ? "chapter" : tier === "bit" ? "scene" : "script");
+    inTransaction(this.db, () => {
+      this.db.prepare("INSERT INTO characters(id, script_id, name, profile_json, initial_state_json, tier, scope, scope_ref, lifecycle, aliases_json, purpose, related_threads_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(id, scriptId, input.name, JSON.stringify(input.profile || {}), JSON.stringify(initCharacter(id, undefined)), tier, scope, input.scopeRef || null, input.lifecycle || "active", JSON.stringify(input.aliases || []), input.purpose || "", JSON.stringify(input.relatedThreads || []));
+    });
+    return id;
+  }
+  /** 更新人物表元数据 / 档案（静态）；返回更新后的人物。 */
+  updateCharacterMeta(scriptId: string, characterId: string, patch: Record<string, unknown>): CharacterMeta {
+    const cur = this.getCharacter(scriptId, characterId);
+    if (!cur) throw new Error("角色不存在：" + characterId);
+    const sets: string[] = []; const vals: unknown[] = [];
+    const put = (col: string, v: unknown) => { sets.push(col + " = ?"); vals.push(v); };
+    if (typeof patch.name === "string" && patch.name.trim()) put("name", patch.name.trim());
+    if (patch.profile !== undefined) put("profile_json", JSON.stringify(patch.profile));
+    if (typeof patch.tier === "string") put("tier", patch.tier);
+    if (typeof patch.scope === "string") put("scope", patch.scope);
+    if (patch.scopeRef !== undefined) put("scope_ref", patch.scopeRef || null);
+    if (typeof patch.lifecycle === "string") put("lifecycle", patch.lifecycle);
+    if (patch.aliases !== undefined) put("aliases_json", JSON.stringify(patch.aliases));
+    if (patch.purpose !== undefined) put("purpose", String(patch.purpose || ""));
+    if (patch.relatedThreads !== undefined) put("related_threads_json", JSON.stringify(patch.relatedThreads));
+    if (sets.length) { vals.push(scriptId, characterId); this.db.prepare("UPDATE characters SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
+    return this.getCharacter(scriptId, characterId)!;
+  }
+  updateSceneCast(scriptId: string, sceneId: string, cast: string[]): void {
+    this.db.prepare("UPDATE scenes SET cast_json = ? WHERE script_id = ? AND id = ?").run(JSON.stringify(cast), scriptId, sceneId);
+  }
+  addLoreEntries(scriptId: string, entries: { id?: string; title: string; content: string; keys?: string[]; constant?: boolean }[]): LoreEntry[] {
+    const out: LoreEntry[] = [];
+    inTransaction(this.db, () => {
+      for (const e of entries) {
+        const id = e.id || newId("lore");
+        this.db.prepare("INSERT INTO lore_entries(id, script_id, title, content, keys_json, constant) VALUES(?,?,?,?,?,?)")
+          .run(id, scriptId, e.title, e.content, JSON.stringify(e.keys || []), e.constant ? 1 : 0);
+        out.push({ id, scriptId, title: e.title, content: e.content, keys: e.keys || [], constant: !!e.constant });
+      }
+    });
+    return out;
+  }
+  getSetting(key: string): unknown | null {
+    const r = this.db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as { value_json?: string } | undefined;
+    return r && r.value_json ? JSON.parse(r.value_json) : null;
+  }
+  setSetting(key: string, value: unknown): void {
+    this.db.prepare("INSERT OR REPLACE INTO settings(key, value_json) VALUES(?, ?)").run(key, JSON.stringify(value));
+  }
+  /** 撤销某事件的单条操作：按该事件之前的状态生成逆向操作，追加 system 事件。 */
+  revertOp(branchId: string, seq: number, opIndex: number): { ok: boolean; event?: EventRecord; error?: string } {
+    const events = this.listEvents(branchId);
+    const ev = events.find(e => e.seq === seq);
+    if (!ev) return { ok: false, error: "事件不存在" };
+    const op = ev.operations[opIndex];
+    if (!op) return { ok: false, error: "操作不存在" };
+    const before = this.stateAt(branchId, seq - 1);
+    const inv = invertOperations(before, [op]);
+    if (!inv.length) return { ok: false, error: "该操作不可撤销" };
+    const event = this.appendEvent(branchId, null, "system", inv, "revert " + seq + ":" + opIndex);
+    return { ok: true, event };
   }
 }

@@ -34,21 +34,26 @@ export function renderBlocks(blocks: StageBlock[], names: Record<string, string>
   }).join("\n");
 }
 
-/** 把模型返回的原始文本解析成舞台块：优先 JSON {blocks:[...]}；否则返回错误。 */
+/** 把模型返回的原始文本解析成舞台块：容忍 markdown 代码围栏与前后说明，只取首个 JSON 对象。 */
 export function parseStageResponse(raw: string): StageBlock[] | null {
-  try {
-    const obj = JSON.parse(raw);
-    const arr = Array.isArray(obj) ? obj : obj.blocks;
-    if (!Array.isArray(arr)) return null;
-    const out: StageBlock[] = [];
-    for (const b of arr) {
-      if (!b || typeof b !== "object") continue;
-      if (b.kind === "narration" && typeof b.text === "string") out.push({ kind: "narration", text: b.text });
-      else if (b.kind === "dialogue" && typeof b.text === "string" && typeof b.characterId === "string") out.push({ kind: "dialogue", characterId: b.characterId, text: b.text });
-      else if (b.kind === "action" && typeof b.text === "string") out.push({ kind: "action", text: b.text });
-    }
-    return out.length ? out : null;
-  } catch { return null; }
+  let text = String(raw || "").trim();
+  const fence = text.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
+  if (fence) text = fence[1]!.trim();
+  let obj: any;
+  try { obj = JSON.parse(text); } catch {
+    const s = text.indexOf("{"); const e = text.lastIndexOf("}");
+    if (s >= 0 && e > s) { try { obj = JSON.parse(text.slice(s, e + 1)); } catch { return null; } } else return null;
+  }
+  const arr = Array.isArray(obj) ? obj : obj && obj.blocks;
+  if (!Array.isArray(arr)) return null;
+  const out: StageBlock[] = [];
+  for (const b of arr) {
+    if (!b || typeof b !== "object") continue;
+    if (b.kind === "narration" && typeof b.text === "string" && b.text.trim()) out.push({ kind: "narration", text: b.text });
+    else if (b.kind === "dialogue" && typeof b.text === "string" && b.text.trim() && typeof b.characterId === "string") out.push({ kind: "dialogue", characterId: b.characterId, text: b.text });
+    else if (b.kind === "action" && typeof b.text === "string" && b.text.trim()) out.push({ kind: "action", text: b.text });
+  }
+  return out.length ? out : null;
 }
 
 export interface OpenAIConfig {
@@ -69,6 +74,7 @@ async function callChat(cfg: OpenAIConfig, model: string, messages: { role: stri
     if (!res.ok) throw new Error("LLM HTTP " + res.status + ": " + (await res.text()).slice(0, 300));
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const content = data.choices?.[0]?.message?.content || "";
+    if (!content.trim()) throw new Error("LLM 返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
     return content;
   } finally { clearTimeout(timer); }
 }
@@ -77,7 +83,8 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
     async performStage(req) {
-      const sys = req.systemText + "\n\n你演出的角色 id 与名字：" + req.cast.map(c => c + "=" + (req.characterNames[c] || c)).join("、") + "\n只输出 JSON：{\"blocks\":[{\"kind\":\"narration\"|\"dialogue\"|\"action\",\"characterId\":\"角色id（仅对白）\",\"text\":\"...\"}]}。不要输出状态 JSON。";
+      const names = req.cast.map(c => c + "=" + (req.characterNames[c] || c)).join("、");
+      const sys = req.systemText + "\n\n【本轮可对白角色 id 与名字】" + names + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能使用上面列出的角色 id，不能替不在场或已死亡角色说话；narration 与 action 不带 characterId；只写舞台演出文本，不要输出状态操作或 JSON 之外的说明。";
       const raw = await callChat(cfg, cfg.stageModel, [
         { role: "system", content: sys },
         { role: "user", content: "【本轮输入·" + req.speaker + "】" + req.userInput },
@@ -87,12 +94,25 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       return { blocks, raw };
     },
     async performScribe(req) {
+      const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
+      const factList = Object.entries(req.state.facts).map(([id, f]) => id + "=" + f.content).join("；") || "（暂无）";
+      const allowed = Object.values(req.state.characters).map(c => JSON.stringify(c)).join("\n");
       const sys = [
-        "你是场记：只根据本轮正文提取角色状态变化，以 JSON 操作数组输出；没有变化输出 []。",
-        "允许的操作：" + req.allowedOps.join("、"),
-        "状态卡：" + Object.values(req.state.characters).map(c => JSON.stringify(c)).join("\n"),
-        "每条操作须带 id 与 evidence（正文中逐字出现的依据片段）。死人不能被操作；只能操作在场角色。",
-        "只输出 JSON 数组或 {\"operations\":[...]}。",
+        "你是场记（chronicler）。只根据本轮正文提取状态变化；输出一个 JSON 对象：{\"operations\":[...]}，没有变化就输出 {\"operations\":[]}。不要 markdown 代码块，不要解释。",
+        "每个操作必须是形如 {\"id\":\"op-1\",\"op\":{...},\"evidence\":\"正文中逐字出现的依据片段\"} 的对象；外层 op 必须是对象（不能是字符串）。一条操作只写一个变化。",
+        "在场且可行动的角色 id：" + castList + "。只能操作这些角色；不在场、已死亡的角色不能操作。",
+        "已有事实 id：" + factList + "。不要编造不存在的 characterId、toLocationId、factId、threadId。",
+        "允许的 op 类型与字段（只能用这些）：",
+        "- {\"op\":\"setMood\",\"characterId\":\"rai\",\"mood\":\"紧张\"}",
+        "- {\"op\":\"move\",\"characterId\":\"rai\",\"toLocationId\":\"tower\"}",
+        "- {\"op\":\"setAliveStatus\",\"characterId\":\"mira\",\"status\":\"injured\"}（alive/injured/unconscious/dead/missing）",
+        "- {\"op\":\"addCondition\",\"characterId\":\"mira\",\"condition\":\"肋部有伤\"} / {\"op\":\"removeCondition\",...}",
+        "- {\"op\":\"addGoal\",\"characterId\":\"rai\",\"goal\":\"...\"} / {\"op\":\"removeGoal\",...}；addItem/removeItem 字段 item",
+        "- {\"op\":\"setRelationship\",\"characterId\":\"rai\",\"targetId\":\"mira\",\"stance\":\"friendly|neutral|wary|hostile|ally\",\"trust\":10}",
+        "- 全局新事实：{\"op\":\"addFact\",\"factId\":\"f-new-1\",\"content\":\"事实内容\",\"certainty\":0.8}；角色得知事实：{\"op\":\"learnFact\",\"characterId\":\"rai\",\"factId\":\"f-new-1\"}（同一批 addFact 后 learnFact 才合法；已有事实直接用已有 id）",
+        "- {\"op\":\"advanceThread\",\"threadId\":\"t1\",\"status\":\"advanced\",\"note\":\"...\"}",
+        "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op。",
+        "当前状态卡（仅供参考，不要原样输出）：", allowed,
       ].join("\n");
       const raw = await callChat(cfg, cfg.scribeModel, [
         { role: "system", content: sys },

@@ -1,0 +1,121 @@
+// 模型设置：.env.local / 环境变量 / 数据库 settings('model') 三层；密钥不回显、不进日志。
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { LLMAdapter } from "./llm.ts";
+import { openAIAdapter } from "./llm.ts";
+import type { Repo } from "./repo.ts";
+
+export interface ModelSettings { baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number }
+export interface PublicModelSettings { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; hasApiKey: boolean }
+
+const DEFAULTS: ModelSettings = {
+  baseUrl: "http://127.0.0.1:3425/v1", apiKey: "",
+  stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", summaryModel: "deepseek/deepseek-flash", temperature: 0.8,
+};
+
+function parseEnv(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!m) continue;
+    let v = m[2]!;
+    if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    out[m[1]!] = v;
+  }
+  return out;
+}
+
+export function readDotEnvLocal(): Record<string, string> {
+  const candidates = [".env.local", fileURLToPath(new URL("../../../.env.local", import.meta.url))];
+  for (const c of candidates) {
+    try { return parseEnv(readFileSync(c, "utf8")); } catch { /* 下一个 */ }
+  }
+  return {};
+}
+
+function envValue(env: Record<string, string>, key: string): string | undefined {
+  return process.env[key] ?? env[key];
+}
+
+export function getModelSettings(repo: Repo): ModelSettings {
+  const env = readDotEnvLocal();
+  const stored = (repo.getSetting("model") || {}) as Partial<ModelSettings>;
+  const pick = (field: keyof ModelSettings, envKey: string, fallback: string): string => {
+    const s = stored[field]; if (typeof s === "string" && s.trim()) return s;
+    const e = envValue(env, envKey); if (typeof e === "string" && e.trim()) return e;
+    return fallback;
+  };
+  const tempStored = Number(stored.temperature);
+  const envTemp = Number(envValue(env, "LIVING_STAGE_TEMPERATURE"));
+  return {
+    baseUrl: pick("baseUrl", "MAGPIE_BASE_URL", DEFAULTS.baseUrl).replace(/\/$/, ""),
+    apiKey: pick("apiKey", "MAGPIE_API_KEY", DEFAULTS.apiKey),
+    stageModel: pick("stageModel", "LIVING_STAGE_STAGE_MODEL", DEFAULTS.stageModel),
+    scribeModel: pick("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", DEFAULTS.scribeModel),
+    summaryModel: pick("summaryModel", "LIVING_STAGE_SUMMARY_MODEL", DEFAULTS.summaryModel),
+    temperature: Number.isFinite(tempStored) && stored.temperature !== undefined ? tempStored : Number.isFinite(envTemp) ? envTemp : DEFAULTS.temperature,
+  };
+}
+
+export function publicSettings(s: ModelSettings): PublicModelSettings {
+  return { baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature, hasApiKey: !!s.apiKey };
+}
+
+export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): ModelSettings {
+  const cur = getModelSettings(repo);
+  const next: ModelSettings = { ...cur };
+  if (typeof patch.baseUrl === "string" && patch.baseUrl.trim()) next.baseUrl = patch.baseUrl.trim().replace(/\/$/, "");
+  if (typeof patch.apiKey === "string" && patch.apiKey.trim()) next.apiKey = patch.apiKey.trim();
+  for (const k of ["stageModel", "scribeModel", "summaryModel"] as const) {
+    if (typeof patch[k] === "string" && (patch[k] as string).trim()) next[k] = (patch[k] as string).trim();
+  }
+  if (typeof patch.temperature === "number" && Number.isFinite(patch.temperature)) next.temperature = Math.max(0, Math.min(2, patch.temperature));
+  // 只持久化显式存进来的值与当前解析值；apiKey 仅在用户输入时更新，空 = 保留环境 / 旧值。
+  const toStore: Partial<ModelSettings> = { baseUrl: next.baseUrl, stageModel: next.stageModel, scribeModel: next.scribeModel, summaryModel: next.summaryModel, temperature: next.temperature };
+  if (typeof patch.apiKey === "string" && patch.apiKey.trim()) toStore.apiKey = patch.apiKey.trim();
+  else { const old = repo.getSetting("model") as Partial<ModelSettings> | null; if (old && old.apiKey) toStore.apiKey = old.apiKey; }
+  repo.setSetting("model", toStore);
+  return next;
+}
+
+export function makeLlm(repo: Repo): LLMAdapter {
+  if (process.env.LIVING_STAGE_LLM === "scripted") return runtimeScriptedAdapter();
+  const s = getModelSettings(repo);
+  return openAIAdapter({ baseUrl: s.baseUrl, apiKey: s.apiKey, stageModel: s.stageModel, scribeModel: s.scribeModel, temperature: s.temperature });
+}
+
+/** 无网络演示 / 测试用的运行时脚本化适配器：只产出旁白 + 主角一句对白，场记不改变状态。 */
+export function runtimeScriptedAdapter(): LLMAdapter {
+  return {
+    name: "scripted-runtime",
+    async performStage(req) {
+      const blocks: import("./llm.ts").StageResponse["blocks"] = [
+        { kind: "narration", text: "（脚本化演示）雾在码头边缓慢流动，远处灯塔的光停了三秒才继续旋转。" },
+      ];
+      const speaker = req.cast.find(id => req.characterNames[id]);
+      if (speaker) blocks.push({ kind: "dialogue", characterId: speaker, text: "……那边的光，不对劲。" });
+      return { blocks };
+    },
+    async performScribe() { return { operations: [] }; },
+  };
+}
+
+export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
+
+/** 测试网关连接：请求 OpenAI 兼容 /models（不泄漏密钥；超时 8s）。 */
+export async function testModelConnection(repo: Repo): Promise<ConnectionTestResult> {
+  const s = getModelSettings(repo);
+  const started = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch(s.baseUrl + "/models", { signal: ctrl.signal, headers: s.apiKey ? { Authorization: "Bearer " + s.apiKey } : {} });
+    const latencyMs = Date.now() - started;
+    if (!res.ok) return { ok: false, latencyMs, models: [], message: "HTTP " + res.status };
+    const data = (await res.json()) as { data?: { id?: string }[] };
+    const models = (data.data || []).map(m => String(m.id || "")).filter(Boolean);
+    return { ok: true, latencyMs, models, message: "已连接 · " + models.length + " 个模型" };
+  } catch (e) {
+    return { ok: false, latencyMs: Date.now() - started, models: [], message: String((e as Error).message || e) };
+  } finally { clearTimeout(timer); }
+}
