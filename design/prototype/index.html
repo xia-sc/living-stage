@@ -324,7 +324,22 @@ body.show-state .rail { display: flex; flex-direction: column; }
 .char-field .k { flex: none; width: 36px; color: var(--text-muted); font-size: 10.5px; letter-spacing: .05em; }
 .char-field .v { min-width: 0; }
 .char-field .v .chip-inline { display: inline-block; margin: 0 4px 3px 0; padding: 1px 6px; border-radius: 6px; background: var(--muted); color: var(--text-2); font-size: 10.5px; }
-.char-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
+.char-foot { display: flex; justify-content: flex-end; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.person-row { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); margin-bottom: 6px; }
+.person-info { flex: 1; min-width: 0; }
+.person-name { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-family: var(--font-serif); font-size: 13px; font-weight: 700; letter-spacing: .03em; color: var(--text); }
+.person-desc { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.55; }
+.person-actions { display: flex; gap: 4px; flex: none; }
+.mini { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-2); color: var(--text-2); font-size: 10.5px; white-space: nowrap; transition: background .16s var(--ease), border-color .16s var(--ease), color .16s var(--ease); }
+.mini:hover { border-color: var(--border-strong); color: var(--text); background: var(--card-2); }
+.mini.gold { color: var(--accent-2); border-color: rgba(202, 138, 4, .38); background: rgba(202, 138, 4, .06); }
+.tier-tag { display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 9px; font-weight: 600; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap; }
+.tier-tag.lead { color: var(--accent-2); border-color: rgba(202, 138, 4, .45); background: rgba(202, 138, 4, .08); }
+.tier-tag.recurring { color: var(--info); border-color: rgba(147, 197, 253, .35); }
+.tier-tag.arc { color: var(--success); border-color: rgba(52, 211, 153, .32); }
+.tier-tag.bit { color: var(--text-muted); }
+.ensemble-note { margin: 10px 4px 0; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 9px; font-size: 10.5px; line-height: 1.65; color: var(--text-muted); }
+.ensemble-note b { color: var(--text-2); font-weight: 600; }
 .char-foot button { font-size: 10.5px; color: var(--text-muted); display: inline-flex; gap: 4px; align-items: center; padding: 3px 5px; border-radius: 6px; }
 .char-foot button:hover { color: var(--accent-2); background: var(--card-2); }
 .thread-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 9px; border-radius: 9px; background: var(--card); border: 1px solid var(--border); margin-bottom: 6px; }
@@ -703,7 +718,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
       <div class="rail-label"><span>在场角色</span><span>3 人</span></div>
       <!-- 雷伊 -->
       <div class="char-card">
-        <div class="char-top"><span class="char-avatar gold" aria-hidden="true">雷</span><div class="char-name-wrap"><div class="char-name">雷伊</div><div class="char-role">调查员</div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
+        <div class="char-top"><span class="char-avatar gold" aria-hidden="true">雷</span><div class="char-name-wrap"><div class="char-name">雷伊</div><div class="char-role">调查员 · <span class="tier-tag lead">主演</span></div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
         <div class="char-fields">
           <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
           <div class="char-field"><span class="k">情绪</span><span class="v">紧张</span></div>
@@ -716,7 +731,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
       </div>
       <!-- 米拉 -->
       <div class="char-card">
-        <div class="char-top"><span class="char-avatar" aria-hidden="true">米</span><div class="char-name-wrap"><div class="char-name">米拉</div><div class="char-role">港口守卫</div></div><span class="char-status warn"><span class="dot warn"></span>受伤</span></div>
+        <div class="char-top"><span class="char-avatar" aria-hidden="true">米</span><div class="char-name-wrap"><div class="char-name">米拉</div><div class="char-role">港口守卫 · <span class="tier-tag recurring">常驻</span></div></div><span class="char-status warn"><span class="dot warn"></span>受伤</span></div>
         <div class="char-fields">
           <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
           <div class="char-field"><span class="k">情绪</span><span class="v">戒备</span></div>
@@ -730,15 +745,31 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
       </div>
       <!-- 塞拉斯 -->
       <div class="char-card">
-        <div class="char-top"><span class="char-avatar" aria-hidden="true">塞</span><div class="char-name-wrap"><div class="char-name">塞拉斯</div><div class="char-role">灯塔管理员</div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
+        <div class="char-top"><span class="char-avatar" aria-hidden="true">塞</span><div class="char-name-wrap"><div class="char-name">塞拉斯</div><div class="char-role">灯塔管理员 · <span class="tier-tag arc">章节</span></div></div><span class="char-status ok"><span class="dot ok"></span>正常</span></div>
         <div class="char-fields">
           <div class="char-field"><span class="k">地点</span><span class="v">旧码头</span></div>
           <div class="char-field"><span class="k">情绪</span><span class="v">惊惧</span></div>
           <div class="char-field"><span class="k">目标</span><span class="v"><span class="chip-inline">守住地窖</span></span></div>
           <div class="char-field"><span class="k">已知</span><span class="v">门锁的划痕是新的</span></div>
         </div>
-        <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button></div>
+        <div class="char-foot"><button type="button" data-toast="编辑状态：记为 user 事件，可撤销（M1 实现）"><svg class="icon sm" aria-hidden="true"><use href="#i-edit"/></svg>编辑状态</button><button type="button" data-toast="原型：把 塞拉斯 直接提升为常驻（用户可随时直接提升，写入 promoteCharacter 事件，状态保留）"><svg class="icon sm" aria-hidden="true"><use href="#i-arrow-up"/></svg>提升为常驻</button></div>
       </div>
+          <div class="rail-label" style="margin-top:14px"><span>其他人物</span><span>3</span></div>
+      <div class="person-row">
+        <div class="person-info"><div class="person-name">老周 <span class="tier-tag bit">场次</span><span class="pill plain" style="font-size:10px;padding:1px 6px">已归档</span></div><div class="person-desc">码头更夫 · 上次出现：第 1 场 · 最后状态已存档</div></div>
+        <div class="person-actions"><button class="mini" type="button" data-toast="原型：召回 老周 到本场（归档 → 活跃，恢复最后状态并加入在场）">召回</button><button class="mini gold" type="button" data-toast="原型：老周 → 章节人物（用户可直接提升；promoteCharacter 事件）">提升</button></div>
+      </div>
+      <div class="person-row">
+        <div class="person-info"><div class="person-name">莫里斯 <span class="tier-tag arc">章节</span><span class="pill info" style="font-size:10px;padding:1px 6px">未在场</span></div><div class="person-desc">灯塔看守 · 第二章将再出场 · 可随时召回</div></div>
+        <div class="person-actions"><button class="mini" type="button" data-toast="原型：召回 莫里斯 到本场（加入在场，位置设为旧码头）">召回</button><button class="mini gold" type="button" data-toast="原型：莫里斯 → 常驻（用户可直接提升；状态保留）">提升</button></div>
+      </div>
+      <div class="person-row">
+        <div class="person-info"><div class="person-name">魏斯 <span class="tier-tag arc">章节</span><span class="pill plain" style="font-size:10px;padding:1px 6px">计划中</span></div><div class="person-desc">港务官 · 计划第二章出场 · 尚未登记状态</div></div>
+        <div class="person-actions"><button class="mini" type="button" data-toast="原型：召回 魏斯 到本场（计划人物提前出场）">召回</button><button class="mini gold" type="button" data-toast="原型：魏斯 → 常驻（用户可直接提升）">提升</button></div>
+      </div>
+      <div class="ensemble-note"><b>群像（非角色）</b>：码头脚夫 2–3 人（扛货、避让）。不建角色卡、不占角色状态卡预算；被点名互动（如「酒保递来一张纸条」）才具名化为场次人物。</div>
+      <div class="rail-label" style="margin-top:12px"><span>人物确认处</span><span>场末</span></div>
+      <div class="ensemble-note"><b>场末确认条</b>：本场新具名人物（如「老周」场次人物）→ 模型建议提升为章节人物 / 保持并自动归档；用户点「提升」或「归档」确认。任意人物也可在上方列表随时召回或直接提升。</div>
     </section>
     <section class="rail-panel" role="tabpanel" id="panel-lore" aria-labelledby="tab-lore" data-rail-panel="lore" hidden>
       <div class="rail-label"><span>剧本设定</span><span>3 条</span></div>
