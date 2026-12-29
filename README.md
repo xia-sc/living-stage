@@ -2,6 +2,14 @@
 
 独立本地的 AI 互动叙事软件（工作名「幕间」）。与 SillyTavern 一样本地运行、可导入角色卡，但把叙事单位从「聊天气泡」改为「章 → 场 → 舞台演出」，把人物状态从静态设定改为**事件流投影的可追溯事实**，压缩只压对白原文、不压状态，因此长程游玩不会压缩后失忆。
 
+## 文档与规矩
+
+- 设计方案：[docs/DESIGN.md](docs/DESIGN.md)
+- 项目规矩（含借鉴边界与版权红线）：[AGENTS.md](AGENTS.md)
+- 来源重合审计记录：[docs/audit/2026-12-29-st-overlap.md](docs/audit/2026-12-29-st-overlap.md)
+
+**版权红线**：SillyTavern 为 AGPL-3.0；本项目只参考其抽象设计理念、功能逻辑、算法思想与产品思路，**严禁直接复用其代码、图片、提示词/界面文案、示例卡与示例世界书**。详见 AGENTS.md 第 1 节；提交前用 `npm run audit:source -- <SillyTavern 路径>` 检查。
+
 ## 当前状态：M0 骨架已完成
 
 M0 用假 LLM 适配器跑通了核心 loop：
@@ -20,6 +28,7 @@ npm install          # 只装 typescript / @types/node（类型检查用）
 npm test             # engine 7 项 + server 7 项，共 14 项 node:test
 npm run typecheck    # tsc --noEmit
 npm run accept:m0    # 20 轮假模型验收，写出 data/m0-acceptance.db 并打印摘要
+npm run audit:source -- E:\git\SillyTavern   # 来源重合审计（只读外部仓库，有命中退出码 1）
 ```
 
 ## 数据模型要点
@@ -48,6 +57,9 @@ npm run accept:m0    # 20 轮假模型验收，写出 data/m0-acceptance.db 并�
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
 packages/server/src/    db.ts repo.ts llm.ts engine.ts index.ts
 packages/web/           占位（M1）
+docs/                   设计文档 DESIGN.md、audit/ 审计记录
+AGENTS.md               项目规矩（版权红线 / 技术约束 / 验证命令）
+scripts/audit-source.mts  来源重合审计
 tests/                  engine.test.mts server.test.mts
 scripts/m0-acceptance.mts
 ```

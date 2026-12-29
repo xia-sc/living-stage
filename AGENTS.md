@@ -1,0 +1,53 @@
+# AGENTS.md — 幕间（Living Stage）项目规矩
+
+本项目是一个独立本地的 AI 互动叙事软件（工作名「幕间」）。先读 `docs/DESIGN.md`（设计方案）与 `README.md`（当前状态）。本文件只保留「不知道就会改坏」的规矩。
+
+## 1. 版权红线（最高优先级）
+
+SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的插件、外壳或衍生作品，也不建立任何包含 ST 代码的衍生关系。
+
+- **可以参考**：ST 的抽象设计理念、功能逻辑、算法思想、产品思路（例如：本地运行、数据自持；角色卡作为可迁移的角色档案；世界书按关键词/条件按需注入；群聊里多角色轮流发言；swipe/重生成/编辑的交互习惯；摘要与长期记忆的产品思路）。
+- **严禁直接复用**以下会引发版权争议的内容：
+  - ST 的源代码（任何文件、函数、测试、fixture；整段照抄、改个变量名或拆成多文件同样禁止）；
+  - ST 的提示词、系统文案、界面文案、错误提示、示例文本；
+  - ST 的图片、图标、字体、主题、示例角色卡、示例世界书、预设文件、聊天记录；
+  - ST 的 README / 文档正文大段文字。
+- **允许引用**：项目名（SillyTavern）、许可证名（AGPL-3.0）、公开规范名（如 CCv3 角色卡规范）、公开 API/协议名（OpenAI 兼容）。文档中需要说明其仅为事实性提及。
+- **导入/兼容**：对接 ST 格式时必须依据公开规范**独立实现**；不得从 ST 仓库拷贝解析代码、常量表或测试样例。不确定某个片段是否沿用自 ST 时，宁可重写。
+- **提交前检查**：改动含大段文本/逻辑时，运行 `npm run audit:source -- <SillyTavern 仓库路径>`（文本长行与 token n-gram 重合审计），确认没有新增长片段命中；在 `docs/audit/` 记录结论。命中需说明或重写。
+- 新增第三方依赖时确认其许可证（不与 AGPL-3.0 冲突、不在源码里夹带来源不明素材）。
+
+判断准则：**设计理念可学，表达形式必须自己写。** 拿不准时问：「这段文字/图片/代码是我们自己写的，还是从 ST 拷的？」后者一律不用。
+
+## 2. 技术约束
+
+- Node ≥ 22.18（本机实测 26.15）。源码直接运行 `.ts`/`.mts`，**只用可擦除 TS 语法**：不用 `enum`、`namespace`、构造函数参数属性（`constructor(private x)`）等需要转译的语法。
+- 测试用内置 `node:test` + `node:assert/strict`，文件命名 `*.test.mts`，`npm test` 跑 `tests/*.test.mts`；不得在测试内 spawn 子进程或调真实 LLM。
+- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`。
+- 分层：`packages/engine` **纯 TS、零 IO、零环境依赖**（状态投影、校验、上下文编译、检索）；`packages/server` 负责落库、事务、LLM 适配；`packages/web`（M1）只消费引擎与 server。同一语义只写一份实现。
+- 状态变更必须走 `Repo.appendEvent` / `TurnRunner` 同一事务入口，事件**只追加**；回退/撤销写成新的 system 事件，不删历史；分支互不影响。
+- 动态状态的唯一真源是事件流投影（`replay`）。改状态字段时必须同时改 `types.ts`、`state.ts`（`applyOne`/`diffOperations`）、`validate.ts`、`repo.ts`（`rollback` 差异）并补测试。
+- 上下文编译器必须保证：必带 1–4 段（规则、场次卡、状态卡、未结线索）永不裁；超限从低优先级（设定检索 → 最旧原文 → 摘要）开始砍，并写入 `manifest.dropped`。
+- 校验失败/模型调用失败：回合正文可保留，**不得写状态事件**，错误回显在回合记录，不静默吞。
+- 日志只记结构（id、错误码、耗时），不记正文与密钥。
+
+## 3. 验证命令
+
+```bash
+npm install          # 仅 typescript / @types/node
+npm test             # engine + server 全部单测/集成测试
+npm run typecheck    # tsc --noEmit
+npm run accept:m0    # 20 轮假模型 M0 验收（写 data/m0-acceptance.db）
+npm run audit:source -- E:\git\SillyTavern   # ST 来源重合审计（只读外部仓库）
+```
+
+- 改代码后至少跑 `npm test` 与 `npm run typecheck`。
+- 新测试文件自动被 `tests/*.test.mts` 收录。
+- 每个 bug 修完加回归测试，并在 `CHANGELOG.md` 顶部记一条（现象 → 根因 → 修法）。
+- `data/` 与 `node_modules/` 不入库。
+
+## 4. 文档与记录
+
+- 设计方案：`docs/DESIGN.md`；审计记录：`docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
+- 文档只写会漂移的量级，不写精确计数（计数以 `npm test` 实测为准）。
+- 新增「明确不做」的结论写回 `docs/DESIGN.md` 对应小节，不在多份文档重复维护。
