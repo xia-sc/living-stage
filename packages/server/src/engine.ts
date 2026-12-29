@@ -1,0 +1,124 @@
+// 单轮演出引擎：编译上下文 → 主调用演出 → 场记提取 → 确定性校验 → 落库事件 + diff。
+import { applyOperations, diffOperations, type StateDiff, type WorldState } from "../../engine/src/state.ts";
+import { buildContext, retrieveLore, type Budget } from "../../engine/src/context.ts";
+import { validateOperations, validateStageBlocks, normalizeOperations, type ValidationError } from "../../engine/src/validate.ts";
+import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
+import { ALLOWED_OPS, renderBlocks, type LLMAdapter, type ScribeRequest } from "./llm.ts";
+import type { Repo } from "./repo.ts";
+
+export interface RunTurnInput {
+  workId: string; branchId?: string; sceneId: string; speaker: string; input: string;
+  budget?: Partial<Budget>;
+  /** 用户/测试可显式给出操作，跳过场记调用（例如用户手改状态走 applyUserOps） */
+}
+
+export interface RunTurnResult {
+  turn: TurnRecord;
+  event: EventRecord | null;
+  diff: StateDiff[];
+  context: { totalTokens: number; sections: { key: string; tokens: number }[]; dropped: unknown[] };
+  status: "ok" | "stage-failed" | "scribe-failed" | "state-rejected";
+  errors?: ValidationError[];
+  raw?: { blocks?: string; scribe?: string };
+}
+
+export class TurnRunner {
+  private repo: Repo;
+  private llm: LLMAdapter;
+  constructor(repo: Repo, llm: LLMAdapter) { this.repo = repo; this.llm = llm; }
+
+  async runTurn(input: RunTurnInput): Promise<RunTurnResult> {
+    const work = this.repo.getWork(input.workId);
+    if (!work) throw new Error("作品不存在：" + input.workId);
+    const workId = work.id;
+    const branch = input.branchId ? this.repo.getBranch(input.branchId) : this.repo.getMainBranch(workId);
+    if (!branch) throw new Error("分支不存在：" + (input.branchId || ""));
+    const branchId = branch.id;
+    const scene = this.repo.getScene(workId, input.sceneId);
+    if (!scene) throw new Error("场次不存在：" + input.sceneId);
+    const state = this.repo.stateAt(branchId, Infinity);
+    const chars = this.repo.listCharacters(workId);
+    const characterNames: Record<string, string> = {};
+    const characterProfiles: Record<string, unknown> = {};
+    for (const c of chars) { characterNames[c.id] = c.name; characterProfiles[c.id] = c.profile; }
+    const chapter = this.repo.listChapters(workId).find(ch => ch.id === scene.chapterId);
+    const turns = this.repo.listTurns(branchId);
+    const recent = turns.filter(t => t.sceneId === scene.id).slice(-12).map(t => ({ index: t.index, text: renderBlocks(t.blocks, characterNames) }));
+    const lore = this.repo.listLore(workId);
+    const threads = this.repo.listThreads(workId);
+    const retrievedLore = retrieveLore(lore, scene, characterNames);
+    const built = buildContext({
+      work, chapter, scene, state, characters: state.characters, threads, recent,
+      summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(workId, scene) },
+      lore, retrievedLore, budget: input.budget,
+    });
+
+    const turnIndex = turns.length;
+    const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
+    const made: TurnRecord = {
+      id: turnId, workId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
+      blocks: [], manifest: built.manifest, createdAt: new Date().toISOString(),
+    };
+
+    let stageRes;
+    try {
+      stageRes = await this.llm.performStage({
+        work, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
+        cast: scene.cast, characterNames,
+      });
+    } catch (e) {
+      made.blocks = [];
+      this.repo.insertTurn(made, { status: "stage-failed", error: String((e as Error).message) });
+      return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: String((e as Error).message) }] };
+    }
+    const blockErrors = validateStageBlocks(state, scene.cast, stageRes.blocks);
+    made.blocks = stageRes.blocks;
+    const turnText = renderBlocks(stageRes.blocks, characterNames).slice(0, 3000);
+
+    let scribe;
+    try {
+      const req: ScribeRequest = { work, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS };
+      scribe = await this.llm.performScribe(req);
+    } catch (e) {
+      this.repo.insertTurn(made, { status: "scribe-failed", error: String((e as Error).message) });
+      return { turn: made, event: null, diff: [], context: built.manifest, status: "scribe-failed", errors: [{ code: "scribe-failed", message: String((e as Error).message) }], raw: { blocks: stageRes.raw, scribe: String((e as Error).message) } };
+    }
+
+    const opsRaw = normalizeOperations(scribe.operations);
+    // 非模型来源的 ops 不要求 evidence；但模型场记一律按 model 校验
+    const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
+    const allErrors = [...blockErrors, ...val.errors];
+    if (allErrors.length > 0) {
+      this.repo.insertTurn(made, { status: "state-rejected", errors: allErrors });
+      return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: allErrors, raw: { blocks: stageRes.raw, scribe: scribe.raw } };
+    }
+
+    const validOps = opsRaw as DeltaOperation[];
+    const event = this.repo.appendEvent(branchId, turnId, "model", validOps.map((o, i) => ({ id: o.id || ("op-" + i), op: o.op, evidence: o.evidence })), undefined);
+    const before = state;
+    const after = this.repo.stateAt(branchId, Infinity);
+    const diff = diffOperations(before, after, event.operations, event.seq);
+    this.repo.insertTurn(made, { status: "ok", eventSeq: event.seq, diff });
+    return { turn: made, event, diff, context: built.manifest, status: "ok" };
+  }
+
+  /** 用户手改状态：不调模型，直接按 user 来源校验并落库，可撤销。 */
+  applyUserOps(workId: string, sceneId: string, ops: DeltaOperation[], branchId?: string): { event: EventRecord; diff: StateDiff[] } {
+    const branch = branchId ? this.repo.getBranch(branchId) : this.repo.getMainBranch(workId);
+    if (!branch) throw new Error("分支不存在");
+    const scene = this.repo.getScene(workId, sceneId);
+    if (!scene) throw new Error("场次不存在：" + sceneId);
+    const state = this.repo.stateAt(branch.id, Infinity);
+    const val = validateOperations(state, ops, { cast: scene.cast, turnText: "", source: "user" });
+    if (!val.ok) throw Object.assign(new Error("用户操作非法"), { errors: val.errors });
+    const event = this.repo.appendEvent(branch.id, null, "user", ops, "user edit");
+    const after = this.repo.stateAt(branch.id, Infinity);
+    return { event, diff: diffOperations(state, after, event.operations, event.seq) };
+  }
+
+  private prevSceneSummary(workId: string, scene: SceneMeta): string | undefined {
+    const scenes = this.repo.listScenes(workId);
+    const prev = scenes.filter(s => s.state === "done" && s.order < scene.order).sort((a, b) => b.order - a.order)[0];
+    return prev ? prev.summary || prev.title : undefined;
+  }
+}

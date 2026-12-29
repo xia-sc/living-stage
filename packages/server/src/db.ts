@@ -1,0 +1,56 @@
+// SQLite 访问层：node:sqlite（Node >=22.5 内置，零原生编译依赖）。表结构迁移带版本号。
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+export const SCHEMA_VERSION = 1;
+
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS works (id TEXT PRIMARY KEY, meta_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, work_id TEXT NOT NULL, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS characters (id TEXT NOT NULL, work_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS locations (id TEXT NOT NULL, work_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', exits_json TEXT NOT NULL DEFAULT '[]', conditions_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS chapters (id TEXT NOT NULL, work_id TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '', synopsis TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS scenes (id TEXT NOT NULL, work_id TEXT NOT NULL, chapter_id TEXT NOT NULL, title TEXT NOT NULL, location_id TEXT NOT NULL DEFAULT '', time TEXT NOT NULL DEFAULT '', mood TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', entry_condition TEXT NOT NULL DEFAULT '', exit_condition TEXT NOT NULL DEFAULT '', cast_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS lore_entries (id TEXT NOT NULL, work_id TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, keys_json TEXT NOT NULL DEFAULT '[]', constant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS threads (id TEXT NOT NULL, work_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', related_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS facts (id TEXT NOT NULL, work_id TEXT NOT NULL, content TEXT NOT NULL, certainty REAL NOT NULL DEFAULT 1, source_turn_id TEXT, PRIMARY KEY(work_id, id))`,
+  `CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, work_id TEXT NOT NULL, branch_id TEXT NOT NULL, turn_id TEXT, source TEXT NOT NULL, operations_json TEXT NOT NULL, evidence TEXT, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_events_branch ON events(branch_id, seq)`,
+  `CREATE TABLE IF NOT EXISTS state_snapshots (branch_id TEXT NOT NULL, seq INTEGER NOT NULL, state_json TEXT NOT NULL, PRIMARY KEY(branch_id, seq))`,
+  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, work_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_turns_branch ON turns(branch_id, idx)`,
+];
+
+export type Db = DatabaseSync;
+
+export function openDatabase(path: string): Db {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  migrate(db);
+  return db;
+}
+
+export function migrate(db: Db): void {
+  db.exec("BEGIN");
+  try {
+    for (const sql of TABLES) db.exec(sql);
+    const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value?: string } | undefined;
+    const cur = Number(row && row.value) || 0;
+    if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+
+/** 事务包装：node:sqlite 同步接口，异常回滚。支持同线程嵌套：内层并入外层，整体成败由外层决定。 */
+let txDepth = 0;
+export function inTransaction<T>(db: Db, fn: () => T): T {
+  if (txDepth > 0) { txDepth++; try { return fn(); } finally { txDepth--; } }
+  db.exec("BEGIN IMMEDIATE");
+  txDepth = 1;
+  try { const r = fn(); txDepth = 0; db.exec("COMMIT"); return r; }
+  catch (e) { txDepth = 0; try { db.exec("ROLLBACK"); } catch { /* 已回滚 */ } throw e; }
+}
+

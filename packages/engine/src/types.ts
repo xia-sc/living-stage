@@ -1,0 +1,59 @@
+// engine 类型：纯类型声明，无运行时依赖。所有“活状态”以事件流投影为准。
+export type CharacterAliveStatus = "alive" | "injured" | "unconscious" | "dead" | "missing";
+export type Stance = "ally" | "friendly" | "neutral" | "wary" | "hostile";
+export interface Relationship { target: string; stance: Stance; trust: number }
+export interface CharacterState {
+  id: string;
+  aliveStatus: CharacterAliveStatus;
+  locationId: string;
+  mood: string;
+  goals: string[];
+  conditions: string[];
+  inventory: string[];
+  relationships: Relationship[];
+  /** 该角色知道的事实 id（不复制事实全文） */
+  knows: string[];
+  lastChangedSeq: number;
+}
+export interface WorkMeta { id: string; title: string; premise: string; style: string; narratorTone: string; rules: string[] }
+export interface ChapterMeta { id: string; workId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
+export interface SceneMeta {
+  id: string; workId: string; chapterId: string; title: string; locationId: string;
+  time: string; mood: string; goal: string; entryCondition: string; exitCondition: string;
+  cast: string[]; state: "open" | "done"; summary: string; order: number;
+}
+export interface LocationMeta { id: string; name: string; description: string; exits: string[]; conditions: string[] }
+export interface LoreEntry { id: string; workId: string; title: string; content: string; keys: string[]; constant: boolean }
+export interface ThreadMeta { id: string; workId: string; title: string; status: "open" | "advanced" | "resolved" | "abandoned"; relatedCharacters: string[]; note: string }
+export interface FactMeta { id: string; workId: string; content: string; certainty: number; sourceTurnId: string | null }
+export type EventSource = "model" | "user" | "system";
+export type Delta =
+  | { op: "move"; characterId: string; toLocationId: string }
+  | { op: "setMood"; characterId: string; mood: string }
+  | { op: "setAliveStatus"; characterId: string; status: CharacterAliveStatus }
+  | { op: "addCondition"; characterId: string; condition: string }
+  | { op: "removeCondition"; characterId: string; condition: string }
+  | { op: "addGoal"; characterId: string; goal: string }
+  | { op: "removeGoal"; characterId: string; goal: string }
+  | { op: "addItem"; characterId: string; item: string }
+  | { op: "removeItem"; characterId: string; item: string }
+  | { op: "setRelationship"; characterId: string; targetId: string; stance: Stance; trust: number }
+  | { op: "learnFact"; characterId: string; factId: string }
+  | { op: "forgetFact"; characterId: string; factId: string }
+  | { op: "addFact"; factId: string; content: string; certainty: number }
+  | { op: "advanceThread"; threadId: string; status: ThreadMeta["status"]; note?: string };
+export interface DeltaOperation { id: string; op: Delta; /** 模型操作须给出正文依据 */ evidence?: string }
+export interface EventRecord {
+  seq: number; workId: string; branchId: string; turnId: string | null;
+  source: EventSource; operations: DeltaOperation[]; evidence?: string; createdAt: string;
+}
+export type StageBlock =
+  | { kind: "narration"; text: string }
+  | { kind: "dialogue"; characterId: string; text: string }
+  | { kind: "action"; text: string };
+export interface TurnRecord {
+  id: string; workId: string; branchId: string; sceneId: string; index: number;
+  /** "director" | "narrator" | 角色 id */
+  speaker: string; input: string; blocks: StageBlock[]; manifest: unknown; createdAt: string;
+}
+export interface BranchMeta { id: string; workId: string; name: string; fromSeq: number; createdAt: string }
