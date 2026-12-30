@@ -796,6 +796,9 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .ws-main { flex: 1; width: 100%; max-width: 1260px; margin: 0 auto; padding: 16px 18px 96px; display: flex; flex-direction: column; gap: 12px; }
 .ws-grid-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; align-items: start; }
 .ws-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ws-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.ws-fieldset[disabled] { opacity: .72; }
+.ws-fieldset[disabled] input, .ws-fieldset[disabled] textarea, .ws-fieldset[disabled] select { cursor: not-allowed; }
 .ws-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ws-side-sticky { position: sticky; top: 12px; }
 .ws-h1 { font-family: var(--font-serif); font-size: 22px; line-height: 1.3; margin: 0; }

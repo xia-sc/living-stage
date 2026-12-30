@@ -555,6 +555,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     setMyCharacterRef(ref); setMode(ref ? "immersive" : "director");
   }
   function goStep(n: number) {
+    if (redrawing) return;
     if (n >= 2 && n <= 4 && !draft) return;
     if (n === 5 && !created) return;
     setStep(n); setErrorText(""); setNotice("");
@@ -604,7 +605,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
         {stepLabels.map((label, i) => {
           const n = i + 1; const active = step === n; const done = step > n;
           const disabled = (n >= 2 && n <= 4 && !draft) || (n === 5 && !created);
-          return <button key={n} type="button" className={"ws-step" + (active ? " on" : "") + (done ? " done" : "")} aria-current={active ? "step" : undefined} disabled={disabled} onClick={() => goStep(n)}><span className="ws-step-no">{done ? "✓" : String(n).padStart(2, "0")}</span><span>{label}</span></button>;
+          return <button key={n} type="button" className={"ws-step" + (active ? " on" : "") + (done ? " done" : "")} aria-current={active ? "step" : undefined} disabled={disabled || !!redrawing} onClick={() => goStep(n)}><span className="ws-step-no">{done ? "✓" : String(n).padStart(2, "0")}</span><span>{label}</span></button>;
         })}
       </nav>
 
@@ -714,13 +715,13 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               </div>
             </div>
             {locks.length ? <div className="ws-alert info" role="status">{__t("已编辑字段 {0} 处（重抽时保留）：{1}", [locks.length, locks.slice(0, 8).join("、") + (locks.length > 8 ? "…" : "")])}</div> : null}
-            {previous.length ? <div className="ws-inline"><button className="btn sm ghost" type="button" onClick={restorePrevious}>{__t("恢复上一版")}</button><span className="ws-hint">{__t("可恢复的上一版：{0} 份", [previous.length])}</span></div> : null}
-            <div className="ws-stack">
+            {previous.length ? <div className="ws-inline"><button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={restorePrevious}>{__t("恢复上一版")}</button><span className="ws-hint">{__t("可恢复的上一版：{0} 份", [previous.length])}</span></div> : null}
+            <fieldset className="ws-fieldset" disabled={!!redrawing} aria-busy={!!redrawing}>
               <PremiseEditor draft={draft} mutate={mutate} />
               <CastEditor draft={draft} mutate={mutate} />
               <SceneEditor draft={draft} mutate={mutate} />
               <HiddenEditor draft={draft} mutate={mutate} toggleLock={toggleLock} />
-            </div>
+            </fieldset>
           </div>
         ) : null}
 
@@ -811,7 +812,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                   <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [draft.public.openingScene.title])}</strong></div>
                   <div><span>{__t("来源")}</span><strong>{__t("AI 工坊（workshop）") + " · " + draft.draftId}</strong></div>
                 </div>
-                <button className="btn primary" type="button" disabled={publishing || validating || !validation || !validation.ok} onClick={() => { setPublishError(""); setConfirmOpen(true); }}>{__t("创建剧本并进入第一场")}</button>
+                <button className="btn primary" type="button" disabled={publishing || validating || !!redrawing || !validation || !validation.ok} onClick={() => { setPublishError(""); setConfirmOpen(true); }}>{__t("创建剧本并进入第一场")}</button>
                 <div className="ws-actions">
                   <button className="btn sm ghost" type="button" onClick={() => { saveAndLeave(); }}>{__t("仅保存为本地草稿")}</button>
                   <button className="btn sm ghost" type="button" onClick={() => goStep(2)}>{__t("返回修改抽卡")}</button>
@@ -869,12 +870,12 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
           {step === 5 ? <span>{__t("已创建 · 尚未写回合")}</span> : null}
         </div>
         <div className="ws-footer-actions">
-          {step > 1 && step < 5 ? <button className="btn sm ghost" type="button" onClick={() => goStep(step - 1)}>{__t("上一步")}</button> : null}
+          {step > 1 && step < 5 ? <button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={() => goStep(step - 1)}>{__t("上一步")}</button> : null}
           {step === 2 && draft ? <button className="btn sm ghost" type="button" onClick={() => { if (draft && baseline) { saveAndLeave(); } }}>{__t("保存草稿")}</button> : null}
           {step === 1 ? <button className="btn primary" type="button" disabled={!!drawing} onClick={() => void doDraw()}>{drawing ? __t("正在抽卡…") : __t("抽一张故事卡")}</button> : null}
-          {step === 2 ? <button className="btn primary" type="button" onClick={() => goStep(3)}>{__t("下一步：选择我的角色")}</button> : null}
-          {step === 3 ? <button className="btn primary" type="button" onClick={() => goStep(4)}>{__t("预览草案")}</button> : null}
-          {step === 4 ? <button className="btn primary" type="button" disabled={publishing || validating || !validation || !validation.ok} onClick={() => { setPublishError(""); setConfirmOpen(true); }}>{__t("创建剧本并进入第一场")}</button> : null}
+          {step === 2 ? <button className="btn primary" type="button" disabled={!!redrawing} aria-busy={!!redrawing} onClick={() => goStep(3)}>{redrawing ? __t("重抽中…") : __t("下一步：选择我的角色")}</button> : null}
+          {step === 3 ? <button className="btn primary" type="button" disabled={!!redrawing} onClick={() => goStep(4)}>{__t("预览草案")}</button> : null}
+          {step === 4 ? <button className="btn primary" type="button" disabled={publishing || validating || !!redrawing || !validation || !validation.ok} onClick={() => { setPublishError(""); setConfirmOpen(true); }}>{__t("创建剧本并进入第一场")}</button> : null}
         </div>
       </footer>
 
