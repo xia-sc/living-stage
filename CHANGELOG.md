@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-30 · 剧本库支持删除剧本（二次确认）
+
+- **需求**：剧本库与介绍页无法删除不需要的剧本。
+- **改法**：新增 `Repo.deleteScript(scriptId)`（单事务清理 `search_fts / inner_monologues / director_drafts / summaries / turns / state_snapshots / events / branches / characters / locations / chapters / scenes / lore_entries / threads / facts / scripts`，保留 `settings` 与其他剧本）与 `DELETE /api/scripts/:id`（存在校验 404、脚本锁、清理同剧本自动演出标记）；首页每张卡片右上新增 `.script-delete`「删除」按钮（不触发卡片单击 / 双击），介绍页新增「删除剧本」；点击后弹出 `role=dialog` 二次确认弹层，说明将永久删除全部内容、不可撤销，列出取消 / 确认删除，删除中禁用按钮并显示「删除中…」、失败回显，成功后刷新列表并 toast「已删除剧本《标题》」。新增 `tests/script-delete.test.mts`（删除清空全部附属表、分支快照、FTS，保留另一本剧本；重复删除 / 不存在 404）。`npm test` / `typecheck` / `build:web` 通过，浏览器实测首页删除与取消流程。
+
 ## 2026-12-30 · 抽卡进度弹层为每个阶段补充说明文字
 
 - **需求**：抽卡进度层只有 4 个阶段名（读灵感种子 / 写公开引子与人物公开简介 / 搭第一场 / 分离隐藏真相），用户不清楚每一步具体在做什么、现在进行到哪儿。

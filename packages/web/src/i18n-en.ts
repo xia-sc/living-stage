@@ -1278,4 +1278,13 @@ export const EN_MESSAGES: Record<string, string> = {
   "正在收尾整理草案…": "Finalizing the draft…",
   "已完成": "Done",
   "等待中": "Waiting",
+  "已删除剧本《{0}》": "Deleted script \"{0}\"",
+  "删除失败：": "Delete failed: ",
+  "删除剧本": "Delete script",
+  "删除剧本：{0}": "Delete script: {0}",
+  "删除剧本确认": "Confirm script deletion",
+  "删除剧本《{0}》？": "Delete script \"{0}\"?",
+  "将永久删除该剧本的全部内容：章、场、人物、地点、设定、线索、事实、分支、回合、事件、摘要与工坊来源信息；此操作不可撤销。": "This permanently deletes everything in the script: chapters, scenes, characters, locations, lore, threads, facts, branches, turns, events, summaries, and workshop source info. This cannot be undone.",
+  "删除中…": "Deleting…",
+  "确认删除": "Confirm delete",
 };

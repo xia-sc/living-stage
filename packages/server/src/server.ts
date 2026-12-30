@@ -487,6 +487,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const meta = await withScriptLock(repo, scriptId, () => repo.updateScriptMeta(scriptId, patch));
       sendJson(res, 200, { script: meta }); return;
     }
+    if (seg[1] === "scripts" && seg.length === 3 && method === "DELETE") {
+      const scriptId = seg[2]!;
+      if (!repo.getScript(scriptId)) throw new HttpError(404, "剧本不存在：" + scriptId);
+      await withScriptLock(repo, scriptId, () => repo.deleteScript(scriptId));
+      for (const [runId, run] of autoRuns) if (run.scriptId === scriptId) autoRuns.delete(runId);
+      sendJson(res, 200, { ok: true, scriptId }); return;
+    }
     if (seg[1] === "scripts" && seg[2] === "import" && seg[3] === "package" && method === "POST") {
       const raw = await readRawBody(req, MAX_PACKAGE_BYTES);
       if (!raw.length) throw new HttpError(400, "缺少剧本包数据");

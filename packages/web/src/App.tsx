@@ -455,6 +455,9 @@ export function App() {
   const [view, setView] = useState<"home" | "intro" | "stage" | "workshop">("home");
   const [introId, setIntroId] = useState("");
   const [homeCreating, setHomeCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ScriptListItem | null>(null);
+  const [deletingScript, setDeletingScript] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [homeTitle, setHomeTitle] = useState("");
   const [homeModeFilter, setHomeModeFilter] = useState<"all" | "director" | "immersive">("all");
   const [homeImporting, setHomeImporting] = useState(false);
@@ -600,6 +603,20 @@ export function App() {
   async function createScriptFromHome(template: "blank" | "demo") {
     try { const title = homeTitle.trim() || (template === "blank" ? __t("未命名剧本") : __t("演示剧本")); const r = await api.createScript(title, template); await reloadScripts(); setHomeCreating(false); setHomeTitle(""); showToast(template === "blank" ? __t("已新建空白剧本") : __t("已新建演示剧本")); enterStage(r.scriptId); }
     catch (e) { showToast(__t("新建失败：") + (e as Error).message); }
+  }
+  async function confirmDeleteScript() {
+    const target = deleteTarget;
+    if (!target || deletingScript) return;
+    setDeletingScript(true); setDeleteError("");
+    try {
+      await api.deleteScript(target.id);
+      await reloadScripts();
+      if (introId === target.id) { setIntroId(""); setView("home"); }
+      setDeleteTarget(null);
+      showToast(__t("已删除剧本《{0}》", [target.title]));
+    } catch (e) {
+      if (!isAbortError(e)) setDeleteError(__t("删除失败：") + (e as Error).message);
+    } finally { setDeletingScript(false); }
   }
   async function importScriptFromHome(file: File | null, input?: HTMLInputElement) {
     if (!file) return;
@@ -1162,6 +1179,7 @@ export function App() {
                 <div className="intro-actions">
                   <button className="btn primary" type="button" onClick={() => enterStage(introItem.id)}><Icon name="flag" sm />{__t("进入剧本")}</button>
                   <button className="btn ghost" type="button" onClick={goHome}>{__t("← 返回剧本库")}</button>
+                  <button className="btn danger intro-delete" type="button" onClick={() => { setDeleteError(""); setDeleteTarget(introItem); }}>{__t("删除剧本")}</button>
                 </div>
                 <div className="md-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(introItem.intro && introItem.intro.trim() ? introItem.intro : "## " + introItem.title + "\n\n" + (introItem.premise || __t("（这本剧本还没有写介绍。）")) + __t("\n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。")) }} />
                 <p className="intro-hint">{__t("提示：也可以回到剧本库，双击这张卡片直接进入演出。")}</p>
@@ -1208,14 +1226,17 @@ export function App() {
               ) : (
                 <div className="script-grid">
                   {homeShownScripts.map((s, idx) => (
-                    <button className={"script-card cover-" + (idx % 5)} key={s.id} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={__t("剧本「") + s.title + __t("」：单击查看介绍，双击直接进入")} title={__t("单击查看介绍 · 双击直接进入")}>
-                      <div className={"script-cover" + (safeImageSrc(s.cover) ? " has-image" : "")}>{safeImageSrc(s.cover) ? <img className="cover-bg" src={safeImageSrc(s.cover)} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">{__t("剧本 · SCRIPT")}</span><span className="cover-title">{s.title}</span></div>
-                      <div className="script-body">
-                        <div className="script-premise">{s.premise || __t("（还没有简介）")}</div>
-                        <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span>{s.source === "workshop" ? <span className="pill gold">{__t("AI 工坊")}</span> : null}{(s.tags || []).slice(0, 3).map(tag => <span className="pill plain" key={tag}>{tag}</span>)}<span className="pill plain">{__t("{0}章", [s.chapterCount])}</span><span className="pill plain">{__t("{0}场", [s.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [s.characterCount ?? 0])}</span></div>
-                        <div className="script-enter-hint"><span>{__t("单击查看介绍")}</span><span>{__t("双击直接进入 →")}</span></div>
-                      </div>
-                    </button>
+                    <div className="script-card-wrap" key={s.id}>
+                      <button className={"script-card cover-" + (idx % 5)} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={__t("剧本「") + s.title + __t("」：单击查看介绍，双击直接进入")} title={__t("单击查看介绍 · 双击直接进入")}>
+                        <div className={"script-cover" + (safeImageSrc(s.cover) ? " has-image" : "")}>{safeImageSrc(s.cover) ? <img className="cover-bg" src={safeImageSrc(s.cover)} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">{__t("剧本 · SCRIPT")}</span><span className="cover-title">{s.title}</span></div>
+                        <div className="script-body">
+                          <div className="script-premise">{s.premise || __t("（还没有简介）")}</div>
+                          <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span>{s.source === "workshop" ? <span className="pill gold">{__t("AI 工坊")}</span> : null}{(s.tags || []).slice(0, 3).map(tag => <span className="pill plain" key={tag}>{tag}</span>)}<span className="pill plain">{__t("{0}章", [s.chapterCount])}</span><span className="pill plain">{__t("{0}场", [s.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [s.characterCount ?? 0])}</span></div>
+                          <div className="script-enter-hint"><span>{__t("单击查看介绍")}</span><span>{__t("双击直接进入 →")}</span></div>
+                        </div>
+                      </button>
+                      <button className="script-delete" type="button" aria-label={__t("删除剧本：{0}", [s.title])} title={__t("删除剧本")} onClick={(e) => { e.stopPropagation(); setDeleteError(""); setDeleteTarget(s); }}>{__t("删除")}</button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -1225,6 +1246,19 @@ export function App() {
         </div>
         {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} /> : null}
         {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+        {deleteTarget ? (
+          <div className="ws-overlay" role="dialog" aria-modal="true" aria-label={__t("删除剧本确认")}>
+            <div className="ws-modal">
+              <h2>{__t("删除剧本《{0}》？", [deleteTarget.title])}</h2>
+              <p className="ws-hint">{__t("将永久删除该剧本的全部内容：章、场、人物、地点、设定、线索、事实、分支、回合、事件、摘要与工坊来源信息；此操作不可撤销。")}</p>
+              {deleteError ? <div className="ws-alert error" role="alert">{deleteError}</div> : null}
+              <div className="ws-actions">
+                <button className="btn ghost" type="button" disabled={deletingScript} onClick={() => { if (!deletingScript) { setDeleteTarget(null); setDeleteError(""); } }}>{__t("取消")}</button>
+                <button className="btn danger-solid" type="button" disabled={deletingScript} onClick={() => void confirmDeleteScript()}>{deletingScript ? __t("删除中…") : __t("确认删除")}</button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
       </>
       </ApiReactContext.Provider>

@@ -598,6 +598,28 @@ export class Repo {
       id: r.id!, scriptId, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!,
     }));
   }
+  /** 删除整本剧本及其全部附属数据（单事务）：章场人物地点设定线索事实、分支快照事件回合摘要心声草案与 FTS；不可恢复。 */
+  deleteScript(scriptId: string): void {
+    if (!this.getScript(scriptId)) throw new RepoNotFoundError("剧本不存在：" + scriptId);
+    inTransaction(this.db, () => {
+      this.db.prepare("DELETE FROM search_fts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM inner_monologues WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM director_drafts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM summaries WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM turns WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM state_snapshots WHERE branch_id IN (SELECT id FROM branches WHERE script_id = ?)").run(scriptId);
+      this.db.prepare("DELETE FROM events WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM branches WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM characters WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM locations WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM chapters WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM scenes WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM lore_entries WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM threads WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM facts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM scripts WHERE id = ?").run(scriptId);
+    });
+  }
   /** 重建某剧本的 FTS 索引：设定 + final 摘要（导入剧本包或需要修复索引时调用）。 */
   rebuildSearchIndex(scriptId: string): void {
     this.db.prepare("DELETE FROM search_fts WHERE script_id = ?").run(scriptId);

@@ -192,6 +192,7 @@ export function createApiClient(getOptions: () => ApiOptions) {
     testModel: () => request<ConnectionTestResult>("POST", "/api/settings/model/test", {}, o()),
     importCcv3: (id: string, card: unknown, sceneId?: string, avatar?: string, opts?: ApiOptions) => request<{ character: any; loreCount: number }>("POST", scriptPath(id, "/import/ccv3"), { card, sceneId, ...(avatar ? { avatar } : {}) }, o(opts)),
     createScript: (title: string, template: "blank" | "demo") => request<{ scriptId: string }>("POST", "/api/scripts", { title, template }, o()),
+    deleteScript: (id: string, opts?: ApiOptions) => request<{ ok: boolean; scriptId: string }>("DELETE", scriptPath(id, ""), undefined, o(opts)),
     updateScript: (id: string, patch: Record<string, unknown>, opts?: ApiOptions) => request<{ script: any }>("PATCH", scriptPath(id, ""), patch, o(opts)),
     events: (id: string, opts?: ApiOptions) => request<{ events: any[] }>("GET", scriptPath(id, "/events"), undefined, o(opts)),
     endPreview: (id: string, sceneId: string, opts?: ApiOptions) => request<{ scene: any; candidates: any[] }>("GET", scriptPath(id, "/scenes/" + encodeURIComponent(sceneId) + "/end-preview"), undefined, o(opts)),
