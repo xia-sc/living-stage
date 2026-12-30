@@ -178,7 +178,7 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 
 > M1 进度口径（2026-12-30）：按 ROADMAP，M1 已完成（核心闭环 + 收尾批 + 首页/封面 + 我的角色）。上表 M1 范围中的「回合编辑 / swipe」已移出 M1：只做了「重生成上回合」（正文编辑 / swipe 备选 / 独立重算状态未做，在 M2）；「真实模型从第一章演到三场」尚无单独验收记录（已实测为真实 Magpie 第一场的多轮演出 / 场记 / 重生成 / 撤销，其余由脚本化集成测试覆盖）。
 
-> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）、M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）、M2-3（主演出流式草稿 / usage / max_tokens 与 reasoning 成本配置）已完成；M2-4 剧本类型与私有剧本包尚未开始。详见 §18。
+> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）、M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）、M2-3（主演出流式草稿 / usage / max_tokens 与 reasoning 成本配置）、M2-4（剧本类型 mode / 私有剧本包 .lspkg 导出导入 / 冒险书 MD·HTML 导出）已完成；M2 全部完成，下一项 M3。详见 §18。
 
 ## 12. 测试与人工评估
 
@@ -248,9 +248,9 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - 实测：真实 Magpie 以雷伊身份发 Turn 03 → `status: ok`、说者 rai、AI 对白仅塞拉斯/米拉（rai 对白 0）、状态变化 13 项；UI 编辑器切换/取消与右栏按钮通过；`tests/player-character.test.mts` 4 项 + 全量 31 项全绿；`tsc`、`build:web`、控制台 0 错误；截图 `m1-player-1440.png` / `m1-player-turn-1440.png` / `m1-editor-player-1440.png`。
 - 边界：叙事文本层「代玩家角色行动/决定」无法机械校验，只能靠提示词约束（对白已硬拦）；历史回合不回改。
 
-## 17. 剧本类型、剧本包与信息边界（2026-12-30 讨论记录，未开工）
+## 17. 剧本类型、剧本包与信息边界（2026-12-30 讨论记录；M2-4 已实现，见 §18.4）
 
-> 来源：2026-12-30 讨论；只记录方向与产品边界，尚未实现。排期已定（见 [ROADMAP.md](../ROADMAP.md)）：剧本类型与私有剧本包 → M2-4；动态章节导演 → M3；剧本工坊 → M4；防技术型剧透相关后端项 → 产品稳定后再评估。
+> 来源：2026-12-30 讨论；记录方向与产品边界。M2-4 已实现剧本类型 `mode`、私有剧本包 `.lspkg` 与冒险书导出（实现细节见 §18.4）；沉浸的「我的视角」信息隐藏 / 提示词约束 / 切导演视角二次确认与动态章节导演排在 M3，仍是产品边界规划。排期（见 [ROADMAP.md](../ROADMAP.md)）：动态章节导演 → M3；剧本工坊 → M4；防技术型剧透相关后端项 → 产品稳定后再评估。
 
 ### 17.1 两类剧本（工作名）
 
@@ -260,13 +260,13 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 | 沉浸剧本 | Immersive Script | 工坊生成或作者写给他人玩 | 代入式剧本 | 以「我的角色」为中心，默认「我的视角」；章节 / 场可由 LLM 建议后动态推进；可切「导演视角」但警告破坏沉浸 |
 
 - 两类共用同一事件流 / 状态投影 / 章场数据模型，不是两套引擎；差异在默认视角、默认设置（我的角色、章节生成）、界面呈现与体验约束。作者可以同时创作两类剧本。
-- 规划字段：`ScriptMeta.mode?: "director" | "immersive"`，缺省 `director`（存 meta JSON；1.0 前可直接改结构、不写兼容迁移；随剧本包导出；首页卡片 / 介绍 / 剧本文库显示类型并可筛选）。「传统剧本」不再作为名称（工作名可在正式定稿时调整）。
-- 现状：`mode` 尚未实现；`playerCharacterId`（我的角色，16.3）已对任意剧本可用；沉浸剧本把它作为默认必需项（进入前选人 / 锁定）。
+- 字段（M2-4 已实现）：`ScriptMeta.mode?: "director" | "immersive"`，缺省 `director`（存 meta JSON；随 `.lspkg` 导出；`PATCH` 非法值 400；首页卡片 / 介绍页显示类型，剧本库可筛选）。「传统剧本」不再作为名称（工作名可在正式定稿时调整）。
+- 现状（M2-4 后）：`mode` 已实现，用于剧本库标签 / 筛选、资料编辑与包导出；沉浸的「我的视角」体验层软锁（界面按 `knows` 隐藏、提示词约束未公开事实不主动剧透、切导演视角警告 / 二次确认）尚未实现，排在 M3；`playerCharacterId`（我的角色，16.3）已对任意剧本可用；沉浸剧本在 M3 把它作为默认必需项（进入前选人 / 锁定）。
 
-### 17.2 私有剧本包（多 JSON 文件 + 资产；规划）
+### 17.2 私有剧本包（多 JSON 文件 + 资产；M2-4 已实现，见 §18.4）
 
-- 目前只有单文件导出 `.script.json`（快照 + events + cover data URL），没有导入。规划升级为**私有归档格式**（工作扩展名如 `.lspkg`；容器 / 压缩实现排期时定），每个部分独立 JSON，便于人读、diff、局部导入与版本演进。
-- 规划目录（示例；实现前先定 schema 与版本）：`manifest.json`（format / version / 类型 / 标题 / 创建时间 / 内容清单 / 校验）、`script.json`（meta：intro、封面引用、rules、mode、playerCharacterId 等）、`chapters.json`、`scenes.json`、`characters.json`（人物卡 + 人物表元数据 + 初始状态）、`locations.json`、`lore.json`、`threads.json`、`facts.json`、`turns.json`、`events.json`、`assets/`（封面、头像、背景、音频等）。
+- M2-4 之前只有单文件导出 `.script.json`（快照 + events + cover data URL），没有导入。M2-4 升级为**私有归档格式 `.lspkg`**（ZIP；每个部分独立 JSON + assets，便于人读 / diff / 版本演进），实际目录与校验见 §18.4；旧单文件在 1.0 前不保留兼容。
+- 规划目录（示例；M2-4 落地目录与校验见 §18.4）：`manifest.json`（format / version / 类型 / 标题 / 创建时间 / 内容清单 / 校验）、`script.json`（meta：intro、封面引用、rules、mode、playerCharacterId 等）、`chapters.json`、`scenes.json`、`characters.json`（人物卡 + 人物表元数据 + 初始状态）、`locations.json`、`lore.json`、`threads.json`、`facts.json`、`turns.json`、`events.json`、`assets/`（封面、头像、背景、音频等）。
 - 约束：私有格式，不追求 ST 兼容；带版本与校验；导入校验路径穿越 / 条目大小与数量上限；**旧单文件 `.script.json` 不保留兼容**（1.0 前可直接弃用，不承诺读取）；封面等资产从 data URL 改为 `assets/` 文件（与导入 / 导出一起定）。
 
 ### 17.3 信息边界：当前不防技术型剧透
@@ -313,3 +313,14 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - **usage**：`StageResponse / ScribeResponse / SummaryResponse` 增 `usage?`；`TurnRunner` 把主演出与场记 usage 写入 `manifest.usage`（有则写，无则不影响）；摘要返回 usage 但暂未持久化。
 - **验证**：`tests/m2-stream.test.mts` 4 项（草稿提取含对白 / 舞台说明 / 转义；`buildChatBody` 条件字段与 settings 存取归一；本地 mock OpenAI SSE 服务器按碎片切行 → 3 个 delta → usage → 非流式回退与请求体参数；回合 SSE 顺序 `stage-preview → status → result`、草稿不泄漏 JSON、记录 manifest.usage）。全量 45 项测试通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie 实测：SSE 200 / 106 事件 / 103 次预览 / 首个约 4.99s / 总 11.2s / `status: ok` / usage 1274+2041；设置弹层 `2048/low` → `4096/medium` 保存生效、第二轮 231 次预览 `status: ok`（usage 1645/1978）；实测截图 `m2-stream-preview-1440.png`、`m2-settings-cost-1440.png`；控制台 0 错误。
 - **边界**：流式只用于主演出正文草稿展示（场记仍非流式；摘要不流式）；草稿不落库、不参与校验 / diff / 撤销；usage 仅在供应商返回时存在；`reasoning_effort` 非所有 OpenAI 兼容供应商支持（留空即不传）；设置的服务商测试未强制验证 `max_tokens` 是否包括 reasoning tokens（界面提示推理模型要留足）。
+
+### 18.4 M2-4 剧本类型与私有剧本包（已完成，2026-12-30）
+
+- **剧本类型**：`ScriptMeta.mode?: "director" | "immersive"`（缺省 director）；`PATCH /api/scripts/:id` 校验（非法值 400），`GET /api/scripts`、快照与 `.lspkg` manifest 都携带 mode；演示种子为 director；新建空白剧本同为缺省 director。前端「编辑剧本资料 → 剧本信息」新增剧本类型下拉（保存进 patch），首页卡片 / 介绍页显示类型标签，首页剧本库按「全部 / 导演剧本 / 沉浸剧本」筛选并在无匹配时给空态。当前 mode 只作元数据与展示，不改变回合校验 / 上下文 / 事件流；沉浸的「我的视角」界面隐藏、提示词约束、导演视角提示 / 二次确认与动态章节导演按 §17 排期在 M3。
+- **私有包格式 `.lspkg`**（fflate ZIP，level 6）：`manifest.json`（format `living-stage-package`、version `1`、title、scriptId、mainBranchId、mode、exportedAt、cover（`assets/cover.<ext>` 或 null）、counts、files{相对路径→sha256}）+ `script.json`（meta；删除内嵌 cover）+ `initial-state.json` + `branches.json`（含 baseState / fromSeq / parentBranchId / createdAt）+ `characters.json / locations.json / chapters.json / scenes.json / lore.json / threads.json / facts.json / turns.json / events.json / summaries.json`（每条分支的回合 / 事件合并为数组）+ `assets/cover.<png|jpg|webp|gif>`（仅有封面时）。JSON 一律 `strToU8(JSON.stringify(..., null, 2))` 按 UTF-8 写（不要传 latin1 参数）。
+- **导出**：`package.ts: exportScriptPackage(repo, scriptId)`；`GET /api/scripts/:id/export` → `application/zip` + `Content-Disposition` `.lspkg`（整本剧本，全部分支 / 事件 / 回合 / 摘要）。旧 `/export` JSON 与前端 `.script.json` 下载已替换（1.0 前不保留兼容）。
+- **导入**：`package.ts: importScriptPackage(repo, zipBytes)`；`POST /api/scripts/import/package`（原始字节，≤32MB）：校验 ZIP / manifest / format / version / 逐文件 sha256 / 必需 JSON / 封面 ≤2MB；**始终生成新 scriptId**（不覆盖 / 合并已有剧本），重建 branchId / turnId 映射；事件按全库 `events.seq` 自增插入并建 `seqMap`（旧→新），据此重写 `branches.fromSeq`、`turns.stateResult.eventSeq`、`diff[].seq`，按分支 baseState 重放 `state_snapshots`（applyOperations 使用新 seq，`lastChangedSeq` 等序号字段自然映射到新 seq）、`summaries`（新 id `sum:<scriptId>:<scope>:<refId>:<kind>`，重映射 from/to turn 与 seq）、facts / threads 等；封面还原进 `script.cover`；最后 `repo.rebuildSearchIndex(scriptId)` 重建 FTS；全程 `inTransaction`，失败回滚不产生半成品。**注意** `events.seq` 是全库共享自增（跨剧本），导入事件的新序号取决于库内已有事件数，所以 fromSeq / eventSeq / diff.seq / lastChangedSeq 必须以映射后的新 seq 为准，不能保留导出时的旧序号。
+- **前端**：首页「导入剧本包」（`<input type=file accept=".lspkg,application/zip">` → `importScriptPackage(file)`，成功后刷新剧本库、清空筛选到全部并 toast）；侧栏「导出剧本包 .lspkg」「冒险书 Markdown」「冒险书 HTML」；`api.ts` 的 `downloadScriptPackage` 改 `.lspkg`，新增 `importScriptPackage(file)` 与 `downloadAdventure(id, title, format)`（带 `X-Branch-Id`）；资料弹层「从剧本包读取封面」改用 fflate 解 `.lspkg`（manifest.cover 或 `assets/cover.*` → data URL，≤2MB，32MB 上限），提示文案同步；`packages/web/package.json` 增 fflate；首页筛选条（`.home-filter`）。
+- **冒险书**：`adventure.ts: buildAdventureBook(repo, scriptId, branchId?)` 生成 Markdown 与自包含 HTML（内联 `<style>`，不使用 `<script>`；所有插值经 `escHtml`）；`GET /api/scripts/:id/adventure?format=md|html`（其它 format 400）按 `branchForRequest` 的当前分支导出；内容含剧本标题 / 类型 / 当前分支 / 简介 / 介绍、人物、地点、章节与场次（场 / 章摘要）、有回合场次的演出正文（旁白 / 对白 / 舞台说明）、设定与线索附录（含当前状态），空内容给占位文案；HTML 标题 `… · 冒险书`，文件 `…-adventure.md|html`。
+- **验证**：新增 `tests/m2-package.test.mts` 4 项——(1) mode 默认 / 切换 / 非法 400 / 列表与快照；(2) 导出→导入往返（14 JSON + assets、manifest sha256、新 id、分支父子与 fromSeq、状态 / 事实 / 线索 / 回合 diff / 摘要 / 封面 / FTS，按映射后的序号比对 lastChangedSeq，导入后可继续发回合）；(3) 非 zip / 缺 manifest / 篡改 script.json / format 不符 400 且不产生新剧本；(4) 冒险书 MD / HTML 内容与标题转义（`<雾港&谜案>`）、HTML 无 `<script`、format=xml 400。全量测试通过、`tsc`、`build:web`。真实 UI 实测（OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie）：首页类型标签与筛选（全部 1 / 沉浸 0 空态 → 切类型后沉浸 1）；资料弹层改 immersive 保存（toast 与 API 确认）；导出 `.lspkg`（14 JSON，sha256 全匹配）；冒险书 MD / HTML 下载（章节齐全、HTML 无脚本）；首页导入 → 2 本（类型 immersive），导入后的剧本用真实 OpenKodo 发一轮（回合 2→3、`status: ok`、6 blocks、`eventSeq 5`、usage 记录、事件 3 条、toast「本轮完成 · 状态变化 6 项」）；给 demo 设封面后导出带 `assets/cover.jpg` 的包（manifest.cover、哈希全对、script.json 无内嵌 cover）再导入 → 首页封面还原；无封面剧本「从剧本包读取封面」解 `.lspkg` 预览 `image/jpeg` 并保存（72351 字符 data URL）；浏览器控制台 0 错误。
+- **边界**：私有格式，不做 ST 兼容；包内资产目前仅封面（角色卡 PNG / CHARX 属 M3）；导入只新建、不合并 / 覆盖；无跨版本迁移（1.0 前可破坏性变更）；冒险书只读、不含事件操作日志；`mode` 尚未接入视角过滤 / 提示词软锁（M3）。

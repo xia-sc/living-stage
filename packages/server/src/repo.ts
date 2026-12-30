@@ -344,6 +344,7 @@ export class Repo {
     if (typeof patch.intro === "string") next.intro = patch.intro;
     if (typeof patch.cover === "string") { if (patch.cover === "") delete next.cover; else next.cover = patch.cover; }
     if (typeof patch.playerCharacterId === "string") { if (patch.playerCharacterId === "") delete next.playerCharacterId; else next.playerCharacterId = patch.playerCharacterId; }
+    if (patch.mode === "director" || patch.mode === "immersive") next.mode = patch.mode;
     if (typeof patch.style === "string") next.style = patch.style;
     if (typeof patch.narratorTone === "string") next.narratorTone = patch.narratorTone;
     if (Array.isArray(patch.rules)) next.rules = patch.rules.map(String).filter(Boolean);
@@ -469,7 +470,7 @@ export class Repo {
   /** 保存摘要：final 会同步 scenes.summary / chapters.summary 并进 FTS；memory 为场景滚动前情压缩，不进 FTS。 */
   saveSummary(scriptId: string, input: { scope: "scene" | "chapter"; refId: string; kind: "final" | "memory"; text: string; fromTurnId?: string | null; toTurnId?: string | null; fromSeq?: number | null; toSeq?: number | null; model?: string }): SummaryMeta {
     const text = String(input.text || "").trim();
-    const id = "sum-" + input.scope + "-" + input.refId + "-" + input.kind;
+    const id = "sum:" + scriptId + ":" + input.scope + ":" + input.refId + ":" + input.kind;
     const createdAt = nowIso();
     const model = input.model || "";
     const meta: SummaryMeta = { scope: input.scope, refId: input.refId, kind: input.kind, fromTurnId: input.fromTurnId ?? null, toTurnId: input.toTurnId ?? null, fromSeq: input.fromSeq ?? null, toSeq: input.toSeq ?? null, model, createdAt };
@@ -499,7 +500,7 @@ export class Repo {
   /** 场景滚动前情摘要（自动压缩生成）；无则 null。 */
   getSceneMemory(scriptId: string, sceneId: string): { text: string; meta: SummaryMeta } | null {
     const meta = this.getSummaryMeta(scriptId, "scene", sceneId, "memory"); if (!meta) return null;
-    const r = this.db.prepare("SELECT text FROM summaries WHERE id = ?").get("sum-scene-" + sceneId + "-memory") as { text?: string } | undefined;
+    const r = this.db.prepare("SELECT text FROM summaries WHERE script_id = ? AND scope = 'scene' AND ref_id = ? AND kind = 'memory'").get(scriptId, sceneId) as { text?: string } | undefined;
     return r && r.text ? { text: r.text, meta } : null;
   }
   updateTurnBlocks(turnId: string, blocks: unknown[]): void {
@@ -512,5 +513,12 @@ export class Repo {
     return (this.db.prepare("SELECT * FROM branches WHERE script_id = ? ORDER BY created_at, rowid").all(scriptId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!,
     }));
+  }
+  /** 重建某剧本的 FTS 索引：设定 + final 摘要（导入剧本包或需要修复索引时调用）。 */
+  rebuildSearchIndex(scriptId: string): void {
+    this.db.prepare("DELETE FROM search_fts WHERE script_id = ?").run(scriptId);
+    for (const e of this.listLore(scriptId)) this.upsertSearchDoc(scriptId, "lore", e.id, e.title + " " + e.keys.join(" ") + " " + e.content);
+    const rows = this.db.prepare("SELECT scope, ref_id, text FROM summaries WHERE script_id = ? AND kind = 'final'").all(scriptId) as { scope?: string; ref_id?: string; text?: string }[];
+    for (const s of rows) this.upsertSearchDoc(scriptId, "summary", String(s.scope) + ":" + String(s.ref_id), String(s.text || ""));
   }
 }

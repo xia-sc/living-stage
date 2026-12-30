@@ -11,7 +11,7 @@ export interface ThreadSnapshot { id: string; scriptId: string; title: string; s
 export interface FactSnapshot { id: string; scriptId: string; content: string; certainty: number; knownBy: string[] }
 export interface LoreSnapshot { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }
 export interface LocationSnapshot { id: string; scriptId: string; name: string; description: string; exits: string[]; conditions: string[] }
-export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; cover?: string; playerCharacterId?: string; style: string; narratorTone: string; rules: string[] }
+export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; cover?: string; playerCharacterId?: string; mode?: "director" | "immersive"; style: string; narratorTone: string; rules: string[] }
 export interface ScriptListItem extends ScriptMeta { chapterCount: number; sceneCount: number; characterCount?: number }
 export interface SummaryMeta { scope: "scene" | "chapter"; refId: string; kind: "final" | "memory"; fromTurnId: string | null; toTurnId: string | null; fromSeq: number | null; toSeq: number | null; model: string; createdAt: string }
 export type StageBlock = { kind: "narration"; text: string } | { kind: "dialogue"; characterId: string; text: string } | { kind: "action"; text: string };

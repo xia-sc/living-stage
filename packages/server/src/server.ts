@@ -14,6 +14,8 @@ import type { LLMAdapter } from "./llm.ts";
 import { seedDemo, demoInput } from "./demo.ts";
 import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary } from "./summaries.ts";
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
+import { exportScriptPackage, importScriptPackage } from "./package.ts";
+import { buildAdventureBook } from "./adventure.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -47,6 +49,12 @@ async function readJson(req: IncomingMessage, maxBytes = 2 * 1024 * 1024): Promi
   for await (const ch of req) { const b = Buffer.isBuffer(ch) ? ch : Buffer.from(ch); size += b.length; if (size > maxBytes) throw new HttpError(413, "请求体过大"); chunks.push(b); }
   if (!chunks.length) return {};
   try { const v = JSON.parse(Buffer.concat(chunks).toString("utf8")); return isObj(v) ? v : {}; } catch { throw new HttpError(400, "请求体不是合法 JSON"); }
+}
+
+async function readRawBody(req: IncomingMessage, maxBytes = 2 * 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const ch of req) { const b = Buffer.isBuffer(ch) ? ch : Buffer.from(ch); size += b.length; if (size > maxBytes) throw new HttpError(413, "请求体过大"); chunks.push(b); }
+  return Buffer.concat(chunks);
 }
 
 // 封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；空串表示清除；其它一律拒绝。
@@ -160,7 +168,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const newScriptId = "script-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
         const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : "未命名剧本";
         repo.createScript({
-          meta: { id: newScriptId, title, premise: "", intro: "", cover: "", style: "", narratorTone: "第三人称", rules: [] },
+          meta: { id: newScriptId, title, premise: "", intro: "", cover: "", mode: "director", style: "", narratorTone: "第三人称", rules: [] },
           characters: [], locations: [{ id: "loc-main", name: "主要地点", description: "", exits: [], conditions: [] }],
           chapters: [{ id: "c1", scriptId: newScriptId, title: "第一章", goal: "", synopsis: "", state: "open", summary: "" }],
           scenes: [{ id: "s1", scriptId: newScriptId, chapterId: "c1", title: "第一场", locationId: "loc-main", time: "", mood: "", goal: "", entryCondition: "", exitCondition: "", cast: [], ensemble: [], state: "open", summary: "", order: 0 }],
@@ -182,8 +190,16 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         if (!repo.getScript(seg[2]!)) throw new HttpError(404, "剧本不存在：" + seg[2]);
         if (body.playerCharacterId !== "" && !repo.listCharacters(seg[2]!).some(c => c.id === body.playerCharacterId)) throw new HttpError(400, "我的角色不存在：" + body.playerCharacterId);
       }
+      if (body.mode !== undefined && body.mode !== "director" && body.mode !== "immersive") throw new HttpError(400, "mode 只能是 director 或 immersive");
       const meta = repo.updateScriptMeta(seg[2]!, body);
       sendJson(res, 200, { script: meta }); return;
+    }
+    if (seg[1] === "scripts" && seg[2] === "import" && seg[3] === "package" && method === "POST") {
+      const raw = await readRawBody(req, 32 * 1024 * 1024);
+      if (!raw.length) throw new HttpError(400, "缺少剧本包数据");
+      try { const r = importScriptPackage(repo, new Uint8Array(raw)); sendJson(res, 201, r); }
+      catch (e) { throw new HttpError(400, "导入剧本包失败：" + String((e as Error).message || e)); }
+      return;
     }
     if (seg[1] !== "scripts" || !seg[2]) throw new HttpError(404, "未知接口");
     const scriptId = seg[2];
@@ -449,10 +465,20 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       sendJson(res, 201, { loreCount: lore.length, loreIds: lore.map(l => l.id) }); return;
     }
 
-    // ---- 剧本包导出 ----
+    // ---- M2-4 私有剧本包导出（.lspkg zip：多 JSON + assets；整本剧本，不做旧单文件兼容） ----
     if (seg[3] === "export" && seg.length === 4 && method === "GET") {
-      const snap = buildSnapshot(repo, scriptId, branch.id); const events = repo.listEvents(branch.id);
-      sendJson(res, 200, { format: "living-stage-script", version: 1, exportedAt: new Date().toISOString(), ...snap, events }); return;
+      const zip = exportScriptPackage(repo, scriptId);
+      res.writeHead(200, { "Content-Type": "application/zip", "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(script.title + ".lspkg"), "Cache-Control": "no-store" });
+      res.end(Buffer.from(zip)); return;
+    }
+    // ---- M2-4 冒险书导出（Markdown / 自包含 HTML；按当前分支） ----
+    if (seg[3] === "adventure" && seg.length === 4 && method === "GET") {
+      const fmt = (url.searchParams.get("format") || "md").toLowerCase();
+      if (fmt !== "md" && fmt !== "html") throw new HttpError(400, "format 只能是 md 或 html");
+      const book = buildAdventureBook(repo, scriptId, branch.id);
+      const ext = fmt === "html" ? "html" : "md";
+      res.writeHead(200, { "Content-Type": fmt === "html" ? "text/html; charset=utf-8" : "text/markdown; charset=utf-8", "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(book.title + "-adventure." + ext), "Cache-Control": "no-store" });
+      res.end(fmt === "html" ? book.html : book.markdown); return;
     }
 
     // ---- CRUD：章 ----

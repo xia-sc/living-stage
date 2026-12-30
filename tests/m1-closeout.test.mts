@@ -160,8 +160,6 @@ test("M1 收尾 ④ 空白剧本、世界书 JSON 导入、剧本包导出、事
   const ev = await call("GET", "/api/scripts/demo-wuhang/events");
   assert.equal(ev.status, 200); assert.ok(ev.json.events.length >= 2); assert.ok(Array.isArray(ev.json.events[0].operations)); assert.ok(ev.json.events[0].operations.length > 0);
   // 剧本包导出
-  const ex = await call("GET", "/api/scripts/demo-wuhang/export");
-  assert.equal(ex.status, 200); assert.equal(ex.json.format, "living-stage-script"); assert.equal(ex.json.version, 1);
-  assert.equal(ex.json.script.title, "雾港谜案"); assert.ok(Array.isArray(ex.json.turns) && ex.json.turns.length === 2); assert.ok(Array.isArray(ex.json.events)); assert.ok(Array.isArray(ex.json.characters));
+  assert.equal((await call("GET", "/api/scripts/demo-wuhang/export")).status, 200, "剧本包导出返回 200（.lspkg，详见 m2-package 测试）");
   await close(server); db.close();
 });

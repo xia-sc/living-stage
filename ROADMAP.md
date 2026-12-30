@@ -1,6 +1,6 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：**M1 已完成；M2 进行中，M2-1、M2-2、M2-3 已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
+> 更新：2026-12-30。当前：**M1 已完成；M2 已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
 
 ## 状态速览
 
@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | M0 骨架 | engine 纯函数 + SQLite 仓储 + 假 LLM 流水线 + 验收 | **已完成**（提交 `d35e8b8`） |
 | M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 + 首页剧本库 | **已完成（核心闭环 + 收尾批 + 首页/介绍）；分支/正文编辑/swipe/token 流式移入 M2** |
-| M2 长程记忆与可玩性补齐 | M2-1 摘要/FTS/压缩/模型档位（已完成）→ M2-2 回放/分支/回合编辑（已完成）→ M2-3 流式与成本（已完成）→ M2-4 `mode`/多 JSON 剧本包/导入导出/冒险书 | **M2-1、M2-2、M2-3 已完成；M2-4 下一项** |
-| M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式、沉浸感与玩家视角（1→2→3→4/5→7→10）、**动态章节导演（原候选 A）** | 计划 |
+| M2 长程记忆与可玩性补齐 | M2-1 摘要/FTS/压缩/模型档位（已完成）→ M2-2 回放/分支/回合编辑（已完成）→ M2-3 流式与成本（已完成）→ M2-4 `mode`/多 JSON 剧本包/导入导出/冒险书 | **M2 已完成（M2-1、M2-2、M2-3、M2-4）** |
+| M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式、沉浸感与玩家视角（1→2→3→4/5→7→10）、**动态章节导演（原候选 A）** | 下一项 |
 | M4 后置 | **剧本工坊（原候选 B）**、**防技术型剧透后置项（产品稳定后；后端视角过滤/隐藏检查器等）**、桌面壳、原生供应商、扩展、语音图像地图、联机 | 后置 |
 
 范围门禁：每一阶段过不了验收不进入下一阶段；不把 M1 做成第二个 ST。
@@ -70,7 +70,7 @@
 
 ## M2 长程记忆与可玩性补齐（M1 验收后；2026-12-30 开工）
 
-**排期顺序（2026-12-30 定）**：M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包。每项过验收再进下一项。
+**排期顺序（2026-12-30 定）**：M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包。每项过验收再进下一项。**M2-4 已于 2026-12-30 验收，M2 完成。**
 
 ### M2-1 长程记忆核心（已完成，2026-12-30）
 - [x] 场末摘要 / 章末摘要生成：`summaryModel` 档位；摘要存 `summaries`（带起止 turn id、起止事件 seq、model、createdAt），final 写回 `scenes.summary` / `chapters.summary` 并进 FTS；`POST .../scenes/:sceneId/summary` 与 `.../chapters/:chapterId/summary` 可重生成；`POST .../scenes/:sceneId/end` 自动 best-effort 生成场摘要，同章全部场次结束再生成章摘要（失败只回传 `summaryErrors`，不阻断结束）；快照 / 导出带 `summaryMeta`。
@@ -95,10 +95,13 @@
 - [x] **usage**：OpenAI 适配器非流式与流式响应捕获 `prompt_tokens / completion_tokens / total_tokens`（流式若供应商在 chunk 返回 usage），写入回合 `manifest.usage.stage / .scribe`（摘要 response 也带 usage 字段，未持久化）；无 usage 不报错。
 - **验证**：新增 `tests/m2-stream.test.mts` 4 项（草稿提取、`buildChatBody` + settings 存取与归一、mock OpenAI SSE 跨 chunk 解析 + usage + 非流式回退、回合 SSE 顺序 `stage-preview → status → result` 与 manifest.usage）；全量 45 项测试通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie 实测：SSE HTTP 200、事件 106 个（status / stage-preview / result）、103 次草稿更新（首个约 4.99s，总约 11.2s）、草稿可读无 JSON 语法、`status: ok`、usage 主演出 1274 / 场记 2041 tokens；设置弹层读 `2048 / low` → 改 `4096 / medium` 保存（API 确认）；第二轮 231 次 preview、`status: ok`、usage 1645 / 1978 tokens；UI 截到实时草稿框（输入保留、底栏「主演出流式生成中…」）与成本设置弹层；控制台 0 错误。截图 `m2-stream-preview-1440.png`、`m2-settings-cost-1440.png`。
 - **边界**：流式只用于主演出正文草稿展示（场记仍非流式）；草稿不落库、不参与校验 / 撤销 / diff（最终以 `result` 的整段舞台块为准）；usage 依赖供应商返回（Magpie/OpenKodo 实测有）；`reasoning_effort` / `max_tokens` 为 OpenAI 兼容通用字段，个别供应商不支持 `reasoning_effort` 时需留默认（界面有提示）；主演出 / 场记 / 摘要共用同一组限制。
-### M2-4 剧本类型与私有剧本包（下一项）
-- [ ] `ScriptMeta.mode`：导演剧本 / 沉浸剧本（缺省 `director`；剧本库展示与筛选）。
-- [ ] 私有剧本包（多 JSON + assets，如 `.lspkg`）：替换旧单文件 `.script.json`（1.0 前不做旧格式兼容）；剧本包导出 / 导入。
-- [ ] 整本剧本的冒险书 Markdown / HTML 导出。
+### M2-4 剧本类型与私有剧本包（已完成，2026-12-30）
+- [x] **剧本类型**：`ScriptMeta.mode`（`director` 缺省 / `immersive`）；`PATCH /api/scripts/:id` 校验并保存（非法值 400），列表 / 快照 / `.lspkg` manifest 返回；演示种子与新建空白剧本为 director。剧本资料「剧本信息」新增剧本类型选择；首页卡片与介绍页显示类型标签；剧本库按「全部 / 导演剧本 / 沉浸剧本」筛选（无匹配显示空态）。当前类型只作元数据标记；沉浸的「我的视角」界面隐藏、提示词约束、切导演视角确认与动态章节导演按排期在 M3，未改动游玩与校验流程。
+- [x] **私有剧本包 `.lspkg`**（ZIP，多 JSON + assets；替换旧单文件 `.script.json`，1.0 前不做旧格式兼容）：`package.ts` 导出 `manifest.json`（format `living-stage-package`、version 1、mode、cover 路径、counts、各文件 sha256）+ `script.json / initial-state.json / branches.json / characters.json / locations.json / chapters.json / scenes.json / lore.json / threads.json / facts.json / turns.json / events.json / summaries.json` + `assets/cover.*`（封面从 data URL 改为二进制资产）；`GET /api/scripts/:id/export` 返回 zip；`POST /api/scripts/import/package`（原始字节，≤32MB）校验 ZIP / manifest / 版本 / 逐文件 sha256 / JSON / 封面并**始终新建剧本**：新 id、重建分支与回合 id、事件按新自增 seq 插入并建立 seqMap（重写 fromSeq / stateResult.eventSeq / diff.seq）、按分支 baseState 重放快照、摘要 / 事实 / 线索还原、封面回到 `script.cover`、`rebuildSearchIndex` 重建 FTS；全程事务，失败回滚不产生半成品。前端首页「导入剧本包」上传、侧栏「导出剧本包 .lspkg」；「从剧本包读取封面」改为用 fflate 解 `.lspkg` 取 `assets/cover.*`。
+- [x] **冒险书导出**：`adventure.ts` 生成 Markdown 与自包含 HTML（正文全部转义、无 `<script>`）；`GET /api/scripts/:id/adventure?format=md|html` 按当前分支（`X-Branch-Id`）输出；含剧本介绍、类型 / 当前分支、人物、地点、章节 / 场次（含场与章摘要）、回合正文与对白、设定与线索附录；侧栏「冒险书 Markdown」「冒险书 HTML」下载。
+- **验证**：新增 `tests/m2-package.test.mts` 4 项（mode 校验与展示；导出→导入往返：包内容 / 哈希 / 新 id 还原状态·分支·回合·摘要·封面·FTS 并可继续游玩，序号按映射比对；损坏 / 篡改 / format 不符被拒且不产生半成品；冒险书 MD / HTML 内容、转义、无脚本、非法 format 400）；全量测试通过、`tsc`、`build:web`。真实 UI + OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie 实测：首页类型标签与筛选、资料弹层改沉浸类型并保存生效、导出 `.lspkg`（14 JSON，sha256 全匹配）、冒险书 MD / HTML 下载、导入生成新剧本并还原封面、导入的剧本继续完成真实回合（`status: ok`、usage 记录、事件追加）、无封面剧本从 `.lspkg` 读取封面预览 / 保存；浏览器控制台 0 错误。
+- **边界**：`.lspkg` 为私有格式（不追求 ST 兼容）；导入只新建、不覆盖 / 合并已有剧本；`events.seq` 为全库共享自增，导入后事件序号整体重映射，状态内的 `lastChangedSeq` 随重放映射到新序号；包内资产目前只有封面（角色卡 / PNG / CHARX 属 M3）；无跨版本迁移（1.0 前可破坏性变更）；冒险书只读、不导出事件操作日志；`mode` 暂不接入视角过滤或提示词软锁。
+- **截图**：`design/prototype/shots/m2-library-mode-1440.png`（首页类型标签 / 筛选 / 导入入口）、`m2-script-mode-1440.png`（剧本资料类型字段）、`m2-imported-library-1440.png`（导入后 3 本沉浸剧本与封面还原）
 
 ## M3 生态与打磨（M2 验收后）
 

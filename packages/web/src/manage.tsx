@@ -1,6 +1,7 @@
 // M1 收尾的管理类弹层：新增人物、结束本场人物确认、重生成上回合、事件日志、剧本库。
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
+import { unzipSync, strFromU8 } from "fflate";
 import { api } from "./api.ts";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot } from "./types.ts";
 
@@ -327,17 +328,24 @@ async function fileToCover(file: File): Promise<string> {
   return out;
 }
 
-/** 从导出的剧本包（.script.json）里读取封面：script.cover（也兼容顶层 cover 或 {dataUrl}）。 */
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = ""; const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...Array.from(bytes.subarray(i, i + chunk)));
+  return btoa(bin);
+}
+/** 从私有剧本包（.lspkg = ZIP）里读取封面 assets/cover.* 并转成 data URL。 */
 async function coverFromPackageFile(file: File): Promise<string> {
-  if (file.size > 64 * 1024 * 1024) throw new Error("文件过大，不像剧本包");
-  let data: unknown;
-  try { data = JSON.parse(await file.text()); } catch { throw new Error("不是合法的剧本包 JSON"); }
-  const root = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  const script = (root.script && typeof root.script === "object" ? root.script : {}) as Record<string, unknown>;
-  let raw: unknown = script.cover || root.cover;
-  if (raw && typeof raw === "object") raw = (raw as Record<string, unknown>).dataUrl;
-  if (typeof raw !== "string" || !raw) throw new Error("剧本包里没有封面图片（script.cover）");
-  if (!/^data:image\/(png|jpeg|webp|gif);base64,/.test(raw)) throw new Error("剧本包里的封面格式不受支持");
+  if (file.size > 32 * 1024 * 1024) throw new Error("文件过大（超过 32MB）");
+  let files: Record<string, Uint8Array>;
+  try { files = unzipSync(new Uint8Array(await file.arrayBuffer())); } catch { throw new Error("不是合法的 .lspkg 剧本包（ZIP 读取失败）"); }
+  let rel = "";
+  const mf = files["manifest.json"];
+  if (mf) { try { const man = JSON.parse(strFromU8(mf)) as { cover?: string }; if (typeof man.cover === "string") rel = man.cover; } catch { /* 损坏的 manifest 回退查找 assets/cover */ } }
+  if (!/^assets\/cover\.(png|jpg|jpeg|webp|gif)$/i.test(rel)) rel = Object.keys(files).find(n => /^assets\/cover\.(png|jpg|jpeg|webp|gif)$/i.test(n)) || "";
+  if (!rel) throw new Error("剧本包里没有封面图片（assets/cover）");
+  const bytes = files[rel]; if (!bytes) throw new Error("剧本包里缺少封面资产：" + rel);
+  const ext = rel.split(".").pop()!.toLowerCase(); const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/" + ext;
+  const raw = "data:" + mime + ";base64," + bytesToBase64(bytes);
   if (coverBytes(raw) > 2 * 1024 * 1024) throw new Error("剧本包里的封面超过 2MB 上限");
   return raw;
 }
@@ -359,7 +367,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   }
   function saveScript(row: HTMLElement | null) {
     const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
-    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover, playerCharacterId: rv(row, "playerCharacterId") }), "剧本信息已保存");
+    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), mode: rv(row, "mode"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover, playerCharacterId: rv(row, "playerCharacterId") }), "剧本信息已保存");
   }
   function sceneCastFromRow(row: HTMLElement | null): string[] {
     const out: string[] = []; row?.querySelectorAll("input[data-cast]").forEach(el => { if ((el as HTMLInputElement).checked) out.push((el as HTMLInputElement).getAttribute("data-cast") || ""); });
@@ -390,13 +398,15 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <div className={"cover-set-preview" + (cover ? " has-image" : "")}>{cover ? <img src={cover} alt="首页封面预览" /> : <span>渐变色块（默认）</span>}</div>
             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
               <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-cover-file style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await fileToCover(f); setCover(d); showToast("已选封面，点「保存剧本信息」生效"); } catch (er) { showToast("封面加载失败：" + (er as Error).message); } inputEl.value = ""; })(); }} />选择本机图片…</label>
-              <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".json,application/json" data-cover-package style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await coverFromPackageFile(f); setCover(d); showToast("已从剧本包读取封面，点「保存剧本信息」生效"); } catch (er) { showToast("读取封面失败：" + (er as Error).message); } inputEl.value = ""; })(); }} />从剧本包读取封面…</label>
+              <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".lspkg,application/zip" data-cover-package style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await coverFromPackageFile(f); setCover(d); showToast("已从剧本包读取封面，点「保存剧本信息」生效"); } catch (er) { showToast("读取封面失败：" + (er as Error).message); } inputEl.value = ""; })(); }} />从剧本包读取封面…</label>
               {cover ? <button className="btn sm ghost" type="button" onClick={() => { setCover(""); showToast("已移除封面，点「保存剧本信息」生效"); }}>移除封面</button> : null}
-              <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>本机图片会压缩为 JPEG（≤2MB）；剧本包读取导出的 .script.json 中的 script.cover</span>
+              <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>本机图片会压缩为 JPEG（≤2MB）；也可从 .lspkg 剧本包读取 assets/cover 作为封面</span>
             </div>
           </div>
           <label>文风<input name="style" defaultValue={snap.script.style} /></label>
           <label>旁白口吻<input name="narratorTone" defaultValue={snap.script.narratorTone} /></label>
+          <label className="mf-full">剧本类型<select name="mode" defaultValue={snap.script.mode === "immersive" ? "immersive" : "director"}><option value="director">导演剧本（全知视角）</option><option value="immersive">沉浸剧本（以我的角色为中心）</option></select></label>
+          <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>剧本类型用于剧本库标记与筛选（导演 / 沉浸）。沉浸的「我的视角」信息隐藏、提示词约束与动态章节导演排在 M3，当前不改动游玩与校验流程；沉浸剧本建议同时设置「我的角色」。</div>
           <label className="mf-full">我的角色（只有你能扮演；AI 不会替 ta 说话或做决定）<select name="playerCharacterId" defaultValue={snap.script.playerCharacterId || ""}><option value="">不设置（只当导演或旁观）</option>{snap.characters.map(c => <option key={c.id} value={c.id}>{c.name}{c.tier === "bit" ? "（场次人物）" : ""}</option>)}</select></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>选中后，说者行会显示「我 · 角色名」；该人物需在当前场出场才能发言（可在右栏人物表召回或加入本场）。主演出与场记不会替 ta 发言或决定 ta 的行动；历史回合不受影响。</div>
           <label className="mf-full">硬规则（每行一条）<textarea name="rules" defaultValue={snap.script.rules.join("\n")}></textarea></label>

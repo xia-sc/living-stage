@@ -91,13 +91,12 @@ test("我的角色 ③ 主演出提示词：用户角色从可对白名单排除
   assert.ok(off.user.startsWith("【本轮输入·director】"));
 });
 
-test("我的角色 ④ HTTP：设置/校验/列表/快照/导出携带；用户以我的角色发言时脚本化适配器不替 ta 对白", async () => {
+test("我的角色 ④ HTTP：设置/校验/列表/快照；用户以我的角色发言时脚本化适配器不替 ta 对白", async () => {
   const { db, server, call } = await bootHttp();
   const p1 = await call("PATCH", "/api/scripts/demo-wuhang", { playerCharacterId: "rai" });
   assert.equal(p1.status, 200, JSON.stringify(p1.json)); assert.equal(p1.json.script.playerCharacterId, "rai");
   assert.equal((await call("GET", "/api/scripts")).json.scripts[0].playerCharacterId, "rai", "列表带我的角色");
   assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.playerCharacterId, "rai", "快照带我的角色");
-  assert.equal((await call("GET", "/api/scripts/demo-wuhang/export")).json.script.playerCharacterId, "rai", "导出剧本包携带我的角色");
   assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { playerCharacterId: "nobody" })).status, 400, "不存在的角色被拒");
   assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { playerCharacterId: 123 })).status, 400, "非字符串被拒");
   assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.playerCharacterId, "rai", "被拒的修改不影响原设置");

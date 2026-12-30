@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { api, downloadScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
+import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
 import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, Tier, TurnSnapshot } from "./types.ts";
@@ -235,6 +235,8 @@ export function App() {
   const [introId, setIntroId] = useState("");
   const [homeCreating, setHomeCreating] = useState(false);
   const [homeTitle, setHomeTitle] = useState("");
+  const [homeModeFilter, setHomeModeFilter] = useState<"all" | "director" | "immersive">("all");
+  const [homeImporting, setHomeImporting] = useState(false);
   const cardClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [showAddChar, setShowAddChar] = useState(false);
@@ -270,6 +272,14 @@ export function App() {
   async function createScriptFromHome(template: "blank" | "demo") {
     try { const title = homeTitle.trim() || (template === "blank" ? "未命名剧本" : "演示剧本"); const r = await api.createScript(title, template); await reloadScripts(); setHomeCreating(false); setHomeTitle(""); showToast(template === "blank" ? "已新建空白剧本" : "已新建演示剧本"); enterStage(r.scriptId); }
     catch (e) { showToast("新建失败：" + (e as Error).message); }
+  }
+  async function importScriptFromHome(file: File | null, input?: HTMLInputElement) {
+    if (!file) return;
+    setHomeImporting(true);
+    try {
+      const r = await importScriptPackage(file); await reloadScripts(); setHomeModeFilter("all"); showToast("已导入剧本包：" + r.title);
+    } catch (e) { showToast("导入失败：" + (e as Error).message); }
+    finally { setHomeImporting(false); if (input) input.value = ""; }
   }
   function showToast(msg: string) {
     setToast(msg);
@@ -494,6 +504,9 @@ export function App() {
     if (railOpen && narrow) setRailOpen(false);
   }
 
+  const modeOf = (s: { mode?: "director" | "immersive" }) => s.mode === "immersive" ? "immersive" : "director";
+  const homeShownScripts = scripts.filter(s => homeModeFilter === "all" || modeOf(s) === homeModeFilter);
+
   if (view !== "stage") {
     const showingIntro = view === "intro" && !!introItem;
     const crumb = showingIntro && introItem ? "剧本库 / " + introItem.title : "剧本库";
@@ -508,7 +521,7 @@ export function App() {
                 <div className="intro-kicker">剧本介绍 · SCRIPT INTRODUCTION</div>
                 <h1 className="intro-title">{introItem.title}</h1>
                 <div className="intro-meta">
-                  <span className="pill plain">{introItem.chapterCount} 章</span><span className="pill plain">{introItem.sceneCount} 场</span><span className="pill plain">{introItem.characterCount ?? 0} 位人物</span>
+                  <span className={"pill " + (modeOf(introItem) === "immersive" ? "gold" : "plain")}>{modeOf(introItem) === "immersive" ? "沉浸剧本" : "导演剧本"}</span><span className="pill plain">{introItem.chapterCount} 章</span><span className="pill plain">{introItem.sceneCount} 场</span><span className="pill plain">{introItem.characterCount ?? 0} 位人物</span>
                   {introItem.premise ? <span className="pill gold">{introItem.premise}</span> : null}
                 </div>
                 <div className="intro-actions">
@@ -527,7 +540,19 @@ export function App() {
                   <h1 className="home-title">你的剧本</h1>
                   <p className="home-sub">单击剧本查看介绍，双击直接进入演出。每一本剧本都包含自己的章、场、人物表、地点、设定、线索与事实。</p>
                 </div>
-                <div className="home-actions"><button className="btn primary" type="button" onClick={() => setHomeCreating(v => !v)}>＋ 新建剧本</button></div>
+                <div className="home-actions">
+                  <label className="btn ghost" style={{ cursor: "pointer", position: "relative", display: "inline-flex", alignItems: "center" }} title="导入 .lspkg 私有剧本包">
+                    <input type="file" accept=".lspkg,application/zip" aria-label="导入剧本包" disabled={homeImporting} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const inp = e.currentTarget; void importScriptFromHome(inp.files && inp.files[0] ? inp.files[0] : null, inp); }} />
+                    <Icon name="upload" sm />{homeImporting ? "导入中…" : "导入剧本包"}
+                  </label>
+                  <button className="btn primary" type="button" onClick={() => setHomeCreating(v => !v)}>＋ 新建剧本</button>
+                </div>
+              </div>
+              <div className="home-filter" role="group" aria-label="按剧本类型筛选">
+                {([["all", "全部"], ["director", "导演剧本"], ["immersive", "沉浸剧本"]] as const).map(([v, label]) => (
+                  <button key={v} type="button" className={"btn sm " + (homeModeFilter === v ? "primary" : "ghost")} aria-pressed={homeModeFilter === v} onClick={() => setHomeModeFilter(v)}>{label}</button>
+                ))}
+                <span className="home-filter-count">共 {scripts.length} 本 · 当前显示 {homeShownScripts.length} 本</span>
               </div>
               {homeCreating ? (
                 <div className="home-create">
@@ -538,22 +563,24 @@ export function App() {
                 </div>
               ) : null}
               {scripts.length === 0 ? (
-                <div className="home-empty"><div className="home-empty-title">还没有剧本</div><p>点击右上角「＋ 新建剧本」，创建一本空白剧本开始搭建世界；也可以先建一本演示剧本看看示例。</p></div>
+                <div className="home-empty"><div className="home-empty-title">还没有剧本</div><p>点击右上角「＋ 新建剧本」，创建一本空白剧本开始搭建世界；也可以先建一本演示剧本看看示例，或导入 .lspkg 私有剧本包。</p></div>
+              ) : homeShownScripts.length === 0 ? (
+                <div className="home-empty"><div className="home-empty-title">没有该类型的剧本</div><p>当前筛选为「{homeModeFilter === "immersive" ? "沉浸剧本" : "导演剧本"}」；可在剧本资料的「剧本信息」里切换类型，或切回「全部」。</p></div>
               ) : (
                 <div className="script-grid">
-                  {scripts.map((s, idx) => (
+                  {homeShownScripts.map((s, idx) => (
                     <button className={"script-card cover-" + (idx % 5)} key={s.id} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={"剧本「" + s.title + "」：单击查看介绍，双击直接进入"} title="单击查看介绍 · 双击直接进入">
                       <div className={"script-cover" + (s.cover ? " has-image" : "")}>{s.cover ? <img className="cover-bg" src={s.cover} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">剧本 · SCRIPT</span><span className="cover-title">{s.title}</span></div>
                       <div className="script-body">
                         <div className="script-premise">{s.premise || "（还没有简介）"}</div>
-                        <div className="script-meta-row"><span className="pill plain">{s.chapterCount} 章</span><span className="pill plain">{s.sceneCount} 场</span><span className="pill plain">{s.characterCount ?? 0} 位人物</span></div>
+                        <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? "沉浸剧本" : "导演剧本"}</span><span className="pill plain">{s.chapterCount} 章</span><span className="pill plain">{s.sceneCount} 场</span><span className="pill plain">{s.characterCount ?? 0} 位人物</span></div>
                         <div className="script-enter-hint"><span>单击查看介绍</span><span>双击直接进入 →</span></div>
                       </div>
                     </button>
                   ))}
                 </div>
               )}
-              <p className="home-foot">封面与介绍可在剧本内「编辑剧本资料 → 剧本信息」设置：封面可用本机图片或剧本包里的图片，都没有时显示渐变色块；介绍可直接编辑或载入 Markdown 文件。</p>
+              <p className="home-foot">封面与介绍可在剧本内「编辑剧本资料 → 剧本信息」设置：封面可用本机图片或 .lspkg 剧本包里的图片，都没有时显示渐变色块；介绍可直接编辑或载入 Markdown 文件。剧本包以 .lspkg 导出 / 导入，冒险书可导出 Markdown / HTML。</p>
             </main>
           )}
         </div>
@@ -650,10 +677,12 @@ export function App() {
             <div className="sidebar-foot">
               <div className="side-nav">
                 <button type="button" onClick={() => setShowEditor(true)}><Icon name="edit" sm />编辑剧本资料</button>
-                <button type="button" onClick={() => { void downloadScriptPackage(scriptId, snap.script.title).then(() => showToast("剧本包已开始下载")).catch((e: Error) => showToast("导出失败：" + e.message)); }}><Icon name="upload" sm />导出剧本包</button>
+                <button type="button" onClick={() => { void downloadScriptPackage(scriptId, snap.script.title).then(() => showToast("剧本包 (.lspkg) 已开始下载")).catch((e: Error) => showToast("导出失败：" + e.message)); }}><Icon name="upload" sm />导出剧本包 .lspkg</button>
+                <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast("冒险书 Markdown 已开始下载")).catch((e: Error) => showToast("导出冒险书失败：" + e.message)); }}><Icon name="book" sm />冒险书 Markdown</button>
+                <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast("冒险书 HTML 已开始下载")).catch((e: Error) => showToast("导出冒险书失败：" + e.message)); }}><Icon name="book" sm />冒险书 HTML</button>
                 <button type="button" onClick={() => setDialog("settings")}><Icon name="sliders" sm />模型与网关</button>
               </div>
-              <div className="sidebar-note">M1 · 数据存本机 SQLite；模型密钥只存本机。顶栏「上下文」可查看每轮注入。</div>
+              <div className="sidebar-note">M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。</div>
             </div>
           </aside>
 

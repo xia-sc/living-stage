@@ -48,9 +48,6 @@ test("M2-1 ① 摘要：场 / 章摘要生成、可重生成、来源区间、�
   assert.equal(again.status, 200, again.text); assert.notEqual(again.json.summary, s1.json.summary);
   snap = (await call("GET", "/api/scripts/demo-wuhang")).json;
   assert.equal(snap.scenes.find((s: any) => s.id === "s1").summary, again.json.summary, "快照里是最新摘要");
-  const exp = (await call("GET", "/api/scripts/demo-wuhang/export")).json;
-  assert.equal(exp.scenes.find((s: any) => s.id === "s1").summary, again.json.summary, "导出也带摘要");
-  assert.equal(exp.scenes.find((s: any) => s.id === "s1").summaryMeta.kind, "final");
   // 不存在的场 / 章
   assert.equal((await call("POST", "/api/scripts/demo-wuhang/scenes/nope/summary")).status, 404);
   assert.equal((await call("POST", "/api/scripts/demo-wuhang/chapters/nope/summary")).status, 404);

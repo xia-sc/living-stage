@@ -628,3 +628,7 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .stage-stream { margin: 10px 0 4px; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--bg-2); }
 .stage-stream-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-bottom: 6px; }
 .stage-stream-text { white-space: pre-wrap; font-family: var(--font-serif); font-size: 14px; line-height: 1.8; margin: 0; color: var(--text-2); }
+
+/* M2-4 剧本类型筛选 */
+.home-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+.home-filter-count { font-size: 11px; color: var(--text-muted); margin-left: 4px; }

@@ -6,3 +6,5 @@ export * from "./settings.ts";
 export * from "./demo.ts";
 export * from "./server.ts";
 export * from "./summaries.ts";
+export * from "./package.ts";
+export * from "./adventure.ts";

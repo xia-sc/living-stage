@@ -93,12 +93,30 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
   return result;
 }
 
-/** 下载剧本包 JSON（浏览器内触发下载）。 */
+/** 下载私有剧本包 .lspkg（ZIP：多 JSON + assets；整本剧本）。 */
 export async function downloadScriptPackage(id: string, title: string): Promise<void> {
   const headers: Record<string, string> = {}; if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/export", { headers });
   if (!res.ok) throw new ApiError("导出失败 HTTP " + res.status, res.status);
   const blob = await res.blob(); const url = URL.createObjectURL(blob);
-  const a = document.createElement("a"); a.href = url; a.download = (title || "script") + ".script.json";
+  const a = document.createElement("a"); a.href = url; a.download = (title || "script") + ".lspkg";
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** 下载冒险书（Markdown / 自包含 HTML；按当前分支）。 */
+export async function downloadAdventure(id: string, title: string, format: "md" | "html"): Promise<void> {
+  const headers: Record<string, string> = {}; if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
+  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/adventure?format=" + format, { headers });
+  if (!res.ok) throw new ApiError("导出冒险书失败 HTTP " + res.status, res.status);
+  const blob = await res.blob(); const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = (title || "script") + "-adventure." + format;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** 导入私有剧本包（.lspkg）：服务端校验 manifest / 文件 sha256 并整本建为新剧本。 */
+export async function importScriptPackage(file: File): Promise<{ scriptId: string; title: string }> {
+  const res = await fetch("/api/scripts/import/package", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  const text = await res.text(); let data: any = null; try { data = text ? JSON.parse(text) : null; } catch { /* 非 JSON */ }
+  if (!res.ok) throw new ApiError((data && data.error) || ("HTTP " + res.status), res.status);
+  return data as { scriptId: string; title: string };
 }

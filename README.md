@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1 已完成；M2 进行中，M2-1 长程记忆核心、M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本已完成
+## 当前状态：M1 已完成；M2 已完成（M2-1 长程记忆核心、M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本、M2-4 剧本类型与私有剧本包）；下一项 M3
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -33,12 +33,13 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
   - 真实链路已实测：`deepseek/deepseek-flash` 经 Magpie 跑通「主演出 → 场记 → 校验 → 落库 → diff」；主演出与场记失败各自动重试一次；场记提示词已按结构化 schema 收紧。
 - **M1 收尾批（已完成）**：模型当场引入场次人物（场次级 / 证据 / 唯一名 / 每场上限 3 / 自动加入在场）；场末人物确认弹层（提升为章节人物 / 归档，可改选建议）与结束本场（之后不能再发回合）；「回退上一回合」+ 可逆撤销补全（新增事实/线索/地点等）；事件日志抽屉；重生成上回合（可改输入与说者，旧回合标记 replaced）；剧本库/新建空白剧本；章/场/地点/设定/线索/事实的 CRUD 与「编辑剧本资料」弹层；世界书 JSON 导入；剧本包导出；右栏新增人物。
 - **首页 · 剧本库（已完成）**：应用启动先进入剧本库首页，不再直接进舞台。卡片展示封面、简介与章/场/人物计数（`GET /api/scripts` 返回真实 `chapterCount` / `sceneCount` / `characterCount`）；**单击卡片查看介绍页，双击卡片直接进入舞台**；首页可内联新建空白或演示剧本。`ScriptMeta.intro` 是新增的 **Markdown 剧本介绍**字段：在「编辑剧本资料 → 剧本信息」里直接编辑，或点「载入 Markdown 文件…」选取本机 `.md`（只读取文本填入文本框，不修改原文件），点保存后首页介绍页立即生效；介绍页用 `marked` + `DOMPurify` 渲染 Markdown，空介绍有兜底提示。「进入剧本」进舞台，「← 返回剧本库」或顶栏品牌回首页。
-- **首页封面背景图**：`ScriptMeta.cover` 保存卡片封面图（png/jpeg/webp/gif 的 base64 data URL，服务端校验 ≤2MB，空串清除）。「编辑剧本资料 → 剧本信息」的「首页封面图片」可选本机图片（最长边压缩到 1600px 并转 JPEG）、或「从剧本包读取封面…」（解析导出的 `.script.json` 里的 `script.cover`），也可移除封面；点保存后首页生效。卡片有图时用图片铺满封面并盖暗色渐变遮罩（标题仍可读），无图时使用原来的渐变色块；导出的剧本包内嵌 `script.cover`。
+- **首页封面背景图**：`ScriptMeta.cover` 保存卡片封面图（png/jpeg/webp/gif 的 base64 data URL，服务端校验 ≤2MB，空串清除）。「编辑剧本资料 → 剧本信息」的「首页封面图片」可选本机图片（最长边压缩到 1600px 并转 JPEG）、或「从剧本包读取封面…」（读取本地 `.lspkg` 剧本包里的 `assets/cover.*`），也可移除封面；点保存后首页生效。卡片有图时用图片铺满封面并盖暗色渐变遮罩（标题仍可读），无图时使用原来的渐变色块；导出的剧本包把封面存入 `assets/cover.*`（`manifest.cover` 引用，`script.json` 不内嵌）。
 - **我的角色（仅用户扮演）**：可在右栏人物卡点「设为我的角色 / 取消我的角色」，或在「编辑剧本资料 → 剧本信息」的「我的角色」下拉指定（`ScriptMeta.playerCharacterId`，可取消，随剧本包导出）。设置后「本轮说者」里该角色显示金色「我 · 雷伊」并排在最前，选中后输入框提示「以 雷伊 的身份说话或行动……」；主演出提示词把该角色从 AI 可对白名单移除，并禁止代 ta 发言、行动或做决定；`validateStageBlocks` 硬性拒绝 AI 生成该角色的对白（`user-only-speaker`），脚本化适配器也跳过该角色；场记提示只记录客观后果。角色需在当前场出场才能发言（不在场时说者行会提示）；历史回合不受影响。
 - **M2-1 长程记忆核心（已完成）**：场末 / 章末摘要（`summaryModel` 档位，带起止回合与事件序号、模型来源；`POST /api/scripts/:id/scenes/:sceneId/summary`、`.../chapters/:chapterId/summary` 可重生成；结束本场时自动 best-effort 生成场摘要、同章全部结束时生成章摘要，失败不阻断；快照 / 导出带 `summaryMeta`；「编辑剧本资料」章 / 场行有「生成 / 重生成摘要」按钮）。FTS5 检索：设定与摘要进 `search_fts`（应用层中文单字 + 二元组、拉丁整词；bm25 排序；`retrieveLore` 优先 FTS + constant 兜底，失败回退旧启发式；设定增改删与摘要保存同步索引）。自动压缩：本场未覆盖回合超过 12 条时，把超出最近 8 条的旧回合增量压成前情摘要（`summaries` kind=memory，带来源区间），上下文只带前情摘要 + 最近原文；状态卡与事件流不压缩；压缩失败回退旧裁剪。
 - **M2-2 回放 / 分支 / 回合编辑（已完成）**：schema v5 新增 `branches.parent_branch_id` 与 `turns.swipes_json`；API 客户端 `setActiveBranch` 后所有请求（SSE / 导出）自动带 `X-Branch-Id`，服务端按分支解析快照 / 回合 / 事件 / 回退 / 摘要（默认主线，`?branch=` 可选）；`GET /api/scripts/:id/branches`、`POST .../branches {name, fromSeq}` 从当前分支指定序号分叉（基线状态 = 该序号投影，之后事件 / 回合独立；分支互不影响）；前端「分支与回放」弹层：分支切换 / 新建、事件时间线、点击事件调用 `GET .../replay?seq=N` 预览该序号状态、`POST .../rollback {seq}` 追加 system 逆操作回退、从选中序号建分支；每条回合新增「编辑正文」弹层：`PATCH .../turns/:turnId {blocks}` 手动改舞台块（校验结构 / 对白 / 在场 / 用户角色禁演，只改正文不改状态）、`POST .../turns/:turnId/swipe` 生成并保存 swipe 备选（复用原上下文，不改状态，`.../swipe/apply {index}` 采用交换）、`POST .../turns/:turnId/recompute` 仅最新回合且本场未结束时可独立重算状态（先校验正文与场记整批操作，通过后才回滚旧事件、追加新事件与 diff；失败不污染状态）。边界：章节 / 场次等静态资料、人物表元数据与场次结束状态仍为剧本级共享；新分支不复制源分支回合 / 事件，只继承基线状态（+ 剧本级摘要）。
 - **M2-3 流式与成本（已完成）**：主演出 OpenAI 适配器带 `stream: true` 调 `/chat/completions`（SSE delta 解析；非 SSE 响应自动回退 JSON）；`TurnRunner` 通过 `extractStagePreview` 把流式中的舞台块 JSON 提取为可读草稿，服务端 SSE 顺序为 `status → stage-preview* → status(场记校验中…) → result`；前端 `postTurnStream` 接收 `stage-preview`，在 `#feed` 内显示「主演出流式草稿 · 整段 JSON 校验通过前不入库」，结束后清除并刷新最终回合（草稿不落库、不参与校验 / 撤销）；设置新增「成本与输出限制」：`maxTokens`（`max_tokens`，0 不传）与 `reasoning`（`reasoning_effort`：low/medium/high，留空不传），settings > 环境变量 `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` > 默认，统一作用于主演出 / 场记 / 摘要；OpenAI 响应 usage 写入回合 `manifest.usage.stage / .scribe`（如供应商返回）。
-**M2 余下**：M2-4 剧本类型（导演 / 沉浸）与多 JSON 私有剧本包 / 导入导出 / 冒险书导出；M3：PNG/CHARX 等。
+- **M2-4 剧本类型与私有剧本包（已完成）**：`ScriptMeta.mode`（`director` 缺省 / `immersive`），`PATCH /api/scripts/:id` 校验保存，列表 / 快照 / 导出携带；剧本资料「剧本信息」可选类型，首页卡片 / 介绍页显示类型标签，剧本库按「全部 / 导演剧本 / 沉浸剧本」筛选（类型目前只是元数据；沉浸的「我的视角」隐藏、提示词约束、导演视角确认与动态章节导演排在 M3）。私有剧本包升级为 **`.lspkg`**（ZIP，fflate；`manifest.json` 含 format / version / mode / cover / 各文件 sha256 + 14 个部分 JSON + `assets/cover.*`）；`GET /api/scripts/:id/export` 下载 `.lspkg`；首页「导入剧本包」上传 → `POST /api/scripts/import/package` 校验大小 / ZIP / manifest / 版本 / 哈希 / 封面并**始终新建剧本**（新 id、事件按新自增序号映射并重写 fromSeq / eventSeq / diff.seq、重建分支快照 / 摘要 / FTS / 封面还原）；旧单文件 `.script.json` 不保留兼容；「从剧本包读取封面」改为解 `.lspkg` 取 `assets/cover.*`（浏览器校验 ≤32MB / ≤2MB）。冒险书：`adventure.ts` 按当前分支生成 Markdown / 自包含 HTML（正文全部转义、无脚本；含人物 / 地点 / 章节与场次摘要 / 回合对白 / 设定与线索附录），侧栏「冒险书 Markdown」「冒险书 HTML」下载。
+**下一项**：M3 生态与打磨（PNG/CHARX 等）、沉浸感与玩家视角、动态章节导演；状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -83,7 +84,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
-packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts demo.ts server.ts index.ts
+packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts
 packages/web/src/       main.tsx App.tsx manage.tsx api.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
@@ -96,7 +97,7 @@ tests/                  engine.test.mts server.test.mts server-http.test.mts m1-
 scripts/m0-acceptance.mts
 ```
 
-## 下一步（M2 余下）
+## 下一步（M3）
 
-- M2-1 长程记忆核心、M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本已完成；
-- 下一项：M2-4 剧本类型与私有剧本包；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- M2-1 长程记忆核心、M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本、M2-4 剧本类型与私有剧本包均已完成；
+- 下一项：M3 生态与打磨（PNG/CHARX 等）、沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）、动态章节导演；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。

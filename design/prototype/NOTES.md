@@ -170,3 +170,9 @@
 
 - `shots/m2-stream-preview-1440.png` 主演出流式草稿实时画面（虚线框「主演出流式草稿 · 整段 JSON 校验通过前不入库」，输入保留、底栏「主演出流式生成中…」）
 - `shots/m2-settings-cost-1440.png` 模型与网关弹层：三档 OpenKodo 1214 + 成本与输出限制（max_tokens 4096 / reasoning medium）
+
+### 10.7 M2-4 剧本类型与私有剧本包（2026-12-30；真实 OpenKodo 1214 + Magpie）
+
+- `shots/m2-library-mode-1440.png` 首页剧本库：卡片「导演剧本」类型标签、全部 / 导演剧本 / 沉浸剧本筛选与「导入剧本包」入口
+- `shots/m2-script-mode-1440.png` 编辑剧本资料 → 剧本信息：剧本类型选「沉浸剧本（以我的角色为中心）」，说明与 .lspkg 封面读取入口
+- `shots/m2-imported-library-1440.png` 从 .lspkg 导入后的剧本库（共 3 本 · 全部为沉浸剧本）：原剧本与导入副本的封面还原（封面图 / 渐变色块），底部「已导入剧本包：雾港谜案」

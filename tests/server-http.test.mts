@@ -49,8 +49,6 @@ test("HTTP ① /api/health 与 /api/scripts + 演示种子", async () => {
   assert.equal(pc.status, 200, JSON.stringify(pc.json)); assert.equal(pc.json.script.cover, cover);
   assert.equal((await call("GET", "/api/scripts")).json.scripts[0].cover, cover, "列表带封面");
   assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.cover, cover, "快照带封面");
-  const pk = await call("GET", "/api/scripts/demo-wuhang/export");
-  assert.equal(pk.status, 200); assert.equal(pk.json.format, "living-stage-script"); assert.equal(pk.json.script.cover, cover, "导出剧本包含封面");
   assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { cover: "http://example.com/a.png" })).status, 400);
   assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { cover: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" })).status, 400, "不接受 SVG");
   assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { cover: "data:image/png;base64," + "A".repeat(2_900_000) })).status, 400, "超过 2MB 被拒");
