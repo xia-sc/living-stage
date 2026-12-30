@@ -880,13 +880,19 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .ws-modal { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; width: min(560px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
 .ws-modal h2 { font-family: var(--font-serif); font-size: 19px; margin: 0; }
 .ws-draw-modal { align-items: stretch; }
-.ws-draw-phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
-.ws-draw-phases li { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
-.ws-draw-phases li span { width: 20px; height: 20px; border-radius: 999px; border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
-.ws-draw-phases li.on { color: var(--accent-2); font-weight: 700; }
-.ws-draw-phases li.on span { border-color: var(--accent-2); background: var(--accent-2); color: var(--accent-ink); }
+.ws-draw-activity { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--accent-2); font-weight: 600; }
+.ws-draw-phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.ws-draw-phases li { display: flex; align-items: flex-start; gap: 10px; color: var(--text-muted); }
+.ws-draw-phases .ws-draw-step-no { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 999px; border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+.ws-draw-phases li.on { color: var(--accent-2); }
+.ws-draw-phases li.on .ws-draw-step-no { border-color: var(--accent-2); background: var(--accent-2); color: var(--accent-ink); }
 .ws-draw-phases li.done { color: var(--success); }
-.ws-draw-phases li.done span { border-color: var(--success); color: var(--success); }
+.ws-draw-phases li.done .ws-draw-step-no { border-color: var(--success); color: var(--success); }
+.ws-draw-step-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.ws-draw-step-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; color: inherit; }
+.ws-draw-step-state { flex: none; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; opacity: .85; }
+.ws-draw-step-desc { font-size: 11px; line-height: 1.55; color: var(--text-muted); font-weight: 400; }
+.ws-draw-phases li.on .ws-draw-step-desc { color: var(--text-2); }
 .ws-progress { height: 6px; border-radius: 999px; background: var(--surface); overflow: hidden; border: 1px solid var(--border); }
 .ws-progress i { display: block; height: 100%; background: var(--accent-2); transition: width .25s var(--ease); }
 .ws-drawing-chip { position: fixed; right: 16px; bottom: 76px; z-index: 60; background: var(--card); border: 1px solid var(--border-strong); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; box-shadow: var(--shadow); }

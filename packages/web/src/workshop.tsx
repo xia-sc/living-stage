@@ -581,6 +581,18 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
   ];
   const effectivePhaseIdx = drawing ? (drawing.phase === "understand" ? 0 : drawing.phase === "premise" ? 1 : drawing.phase === "cast" || drawing.phase === "scene" ? 2 : 3) : 0;
   const phaseLabels = [__t("读灵感种子"), __t("写公开引子与人物公开简介"), __t("搭第一场"), __t("分离隐藏真相")];
+  const phaseDescs = [
+    __t("理解你的题材、基调、分级与输出语言。"),
+    __t("写标题、一句话前提、公开介绍、文风与 3–5 位人物的公开简介。"),
+    __t("安排第一场的地点、时间、氛围、目的与初始在场人物。"),
+    __t("生成隐藏事实、线索真相、人物秘密与揭晓节奏，并校验不泄露到公开引子。"),
+  ];
+  const phaseActivity = !drawing ? "" : drawing.phase === "understand" ? __t("正在整理你的灵感种子…")
+    : drawing.phase === "premise" ? __t("正在生成公开引子与人物公开简介（第 1 次调用）…")
+      : drawing.phase === "truth" ? __t("正在分离隐藏真相（第 2 次调用）…")
+        : drawing.phase === "validate" ? __t("正在校验公开引子与隐藏真相的隔离与引用，必要时自动重试一次…")
+          : __t("正在收尾整理草案…");
+  const phaseStateLabel = (i: number) => i < effectivePhaseIdx ? __t("已完成") : i === effectivePhaseIdx ? __t("进行中") : __t("等待中");
   const stepLabels = [__t("灵感种子"), __t("抽卡结果"), __t("我的角色"), __t("草案预览"), __t("进入第一场")];
 
   return (
@@ -885,8 +897,17 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
             <div className="ws-eyebrow">{__t("SEED CARD · DRAFTING")}</div>
             <h2>{__t("正在为你抽一张故事种子卡…")}</h2>
             <p className="ws-hint">{__t("一般 10–30 秒，约 1–2 次摘要档位模型调用。可以取消并保留输入。")}</p>
+            <p className="ws-draw-activity" role="status" aria-live="polite">{phaseActivity}</p>
             <ol className="ws-draw-phases">
-              {phaseLabels.map((label, i) => <li key={label} className={i < effectivePhaseIdx ? "done" : i === effectivePhaseIdx ? "on" : ""}><span>{i < effectivePhaseIdx ? "✓" : String(i + 1)}</span>{label}</li>)}
+              {phaseLabels.map((label, i) => (
+                <li key={label} className={i < effectivePhaseIdx ? "done" : i === effectivePhaseIdx ? "on" : ""}>
+                  <span className="ws-draw-step-no" aria-hidden="true">{i < effectivePhaseIdx ? "✓" : String(i + 1)}</span>
+                  <div className="ws-draw-step-body">
+                    <div className="ws-draw-step-title"><span>{label}</span><span className="ws-draw-step-state">{phaseStateLabel(i)}</span></div>
+                    <div className="ws-draw-step-desc">{phaseDescs[i]}</div>
+                  </div>
+                </li>
+              ))}
             </ol>
             <div className="ws-progress" aria-hidden="true"><i style={{ width: Math.min(100, Math.round(((Math.min(effectivePhaseIdx, 3) + 1) / 4) * 100)) + "%" }}></i></div>
             <div className="ws-actions">
