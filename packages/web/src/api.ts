@@ -50,6 +50,7 @@ export const api = {
   retryTurn: (id: string, turnId: string, patch: { input?: string; speaker?: string; view?: "player" | "director" }) => request<RunTurnResult>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/retry", patch),
   importWorldbook: (id: string, data: unknown) => request<{ loreCount: number; loreIds: string[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/import/worldbook", { data }),
   addCharacter: (id: string, payload: Record<string, unknown>) => request<{ character: any; state: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters", payload),
+  updateCharacter: (id: string, characterId: string, payload: Record<string, unknown>) => request<{ character: any }>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(characterId), payload),
   addChapter: (id: string, payload: Record<string, unknown>) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/chapters", payload),
   updateChapter: (id: string, chapterId: string, payload: Record<string, unknown>) => request<any>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/chapters/" + encodeURIComponent(chapterId), payload),
   deleteChapter: (id: string, chapterId: string) => request<any>("DELETE", "/api/scripts/" + encodeURIComponent(id) + "/chapters/" + encodeURIComponent(chapterId)),

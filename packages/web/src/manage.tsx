@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { unzipSync, strFromU8 } from "fflate";
 import { api } from "./api.ts";
+import { AMBIENT_PRESETS, BACKGROUND_PRESETS, backgroundImageFor } from "./atmosphere.ts";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot, UserPersona } from "./types.ts";
 
 function Ico({ name, sm }: { name: string; sm?: boolean }) {
@@ -397,12 +398,22 @@ export function PersonaModal({ onClose, showToast }: { onClose: () => void; show
   );
 }
 export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
-  const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "locations" | "lore" | "threads" | "facts">("script");
+  const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "characters" | "locations" | "lore" | "threads" | "facts">("script");
   const [cover, setCover] = useState(snap.script.cover || "");
   const chapters = snap.chapters; const scenes = snap.scenes; const characters = snap.characters; const locations = snap.locations;
   const recapPlayerReady = !!snap.script.playerCharacterId && characters.some(c => c.id === snap.script.playerCharacterId);
   async function act(fn: () => Promise<unknown>, okMsg: string) {
     try { await fn(); await onReload(); showToast(okMsg); } catch (e) { showToast("操作失败：" + (e as Error).message); }
+  }
+  async function uploadAtmo(kind: "chapter" | "scene" | "character", id: string, file: File, input?: HTMLInputElement) {
+    try {
+      const dataUrl = await fileToCover(file);
+      if (kind === "chapter") await api.updateChapter(scriptId, id, { background: dataUrl });
+      else if (kind === "scene") await api.updateScene(scriptId, id, { background: dataUrl });
+      else await api.updateCharacter(scriptId, id, { avatar: dataUrl });
+      await onReload(); showToast(kind === "character" ? "头像已更新" : "背景已更新");
+    } catch (e) { showToast("上传失败：" + (e as Error).message); }
+    finally { if (input) input.value = ""; }
   }
   function saveScript(row: HTMLElement | null) {
     const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
@@ -425,7 +436,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   const tabBtn = (id: typeof tab, label: string) => <button key={id} className="rail-tab" type="button" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>;
   return (
     <Dlg wide title="剧本资料" sub="增删改章、场、地点、设定、线索、事实与剧本信息；所有修改即时落本机 SQLite。" onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>关闭</button>}>
-      <div className="manage-tabs" role="tablist" aria-label="剧本资料分区">{tabBtn("script", "剧本信息")}{tabBtn("chapters", "章")}{tabBtn("scenes", "场")}{tabBtn("locations", "地点")}{tabBtn("lore", "设定")}{tabBtn("threads", "线索")}{tabBtn("facts", "事实")}</div>
+      <div className="manage-tabs" role="tablist" aria-label="剧本资料分区">{tabBtn("script", "剧本信息")}{tabBtn("chapters", "章")}{tabBtn("scenes", "场")}{tabBtn("characters", "人物")}{tabBtn("locations", "地点")}{tabBtn("lore", "设定")}{tabBtn("threads", "线索")}{tabBtn("facts", "事实")}</div>
 
       {tab === "script" ? (
         <div className="manage-row" data-row><div className="manage-fields">
@@ -453,6 +464,22 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         </div></div>
       ) : null}
 
+      {tab === "characters" ? (<div>
+        {characters.map(c => (
+          <div className="manage-row" key={c.id}><div className="manage-fields">
+            <div className="mf-full" style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <span className="char-avatar" aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>
+              <strong style={{ color: "var(--text)" }}>{c.name}</strong>
+              <span className="lore-meta">{c.tier}</span>
+              <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", position: "relative", flexDirection: "row" }}>上传头像 / 立绘
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label={"上传头像：" + c.name} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files && e.target.files[0]; const inp = e.currentTarget; if (f) void uploadAtmo("character", c.id, f, inp); }} />
+              </label>
+              {c.avatar ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateCharacter(scriptId, c.id, { avatar: "" }), "头像已移除")}>移除头像</button> : null}
+              <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>png/jpeg/webp/gif，本机压缩为 JPEG（≤2MB）；显示在角色卡、对白头像与在场角色处。</span>
+            </div>
+          </div></div>
+        ))}
+      </div>) : null}
       {tab === "chapters" ? (<div>
         {chapters.map(ch => {
           const chapterScenes = scenes.filter(s => s.chapterId === ch.id);
@@ -462,6 +489,20 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <label>章标题<input name="title" defaultValue={ch.title} /></label>
             <label>目标<input name="goal" defaultValue={ch.goal} /></label>
             <label className="mf-full">梗概<textarea name="synopsis" defaultValue={ch.synopsis}></textarea></label>
+            <div className="mf-full atmo-field" data-atmo="chapter" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span>章幕背景（可选：内置素材或本机图片，≤2MB；无素材时保持现样式）</span>
+              <div className="atmo-row">
+                <div className={"atmo-preview" + (backgroundImageFor(ch.background) ? " has-image" : "")} style={backgroundImageFor(ch.background) ? { backgroundImage: backgroundImageFor(ch.background) } : undefined}>{!backgroundImageFor(ch.background) ? <span>默认</span> : null}</div>
+                <select aria-label="章幕背景预设" value={ch.background && ch.background.startsWith("preset:") ? ch.background : ""} onChange={(e) => { const v = e.target.value; void act(() => api.updateChapter(scriptId, ch.id, { background: v }), v ? "章幕背景已设置" : "章幕背景已移除"); }}>
+                  <option value="">无背景 / 默认样式</option>
+                  {BACKGROUND_PRESETS.map(p => <option key={p.id} value={p.value}>{p.label}</option>)}
+                </select>
+                <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", position: "relative", flexDirection: "row" }}>上传图片
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="上传章幕背景图片" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files && e.target.files[0]; const inp = e.currentTarget; if (f) void uploadAtmo("chapter", ch.id, f, inp); }} />
+                </label>
+                {ch.background ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateChapter(scriptId, ch.id, { background: "" }), "章幕背景已移除")}>移除背景</button> : null}
+              </div>
+            </div>
             <div className="mf-full recap-block" data-recap="chapter" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
               <span>第一人称回顾（你的角色视角，仅我的视角可见）{ch.recapMeta ? " · 来源事件 #" + (ch.recapMeta.fromSeq ?? "?") + "–#" + (ch.recapMeta.toSeq ?? "?") : ""}</span>
               {ch.recap ? <textarea key={"recap-" + ch.recap} name="recap" defaultValue={ch.recap} aria-label="章末第一人称回顾内容"></textarea> : <span style={{ color: "var(--text-muted)" }}>{!recapPlayerReady ? "（先在「剧本信息」设置「我的角色」）" : chapterEnded ? "（尚未生成；点「生成章末回顾」）" : "（章结束后可生成）"}</span>}
@@ -493,6 +534,26 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <label className="mf-full">目的<input name="goal" defaultValue={sc.goal} /></label>
             <div className="mf-full"><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>初始在场角色</span><div className="cast-checks">{characters.map(c => <label key={c.id}><input type="checkbox" data-cast={c.id} defaultChecked={sc.cast.includes(c.id)} />{c.name}</label>)}</div></div>
             <label className="mf-full">群像（非角色，每行一条）<textarea name="ensemble" defaultValue={(sc.ensemble || []).join("\n")}></textarea></label>
+            <div className="mf-full atmo-field" data-atmo="scene" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span>场头背景（可选：内置素材或本机图片，≤2MB；无素材时保持现样式）</span>
+              <div className="atmo-row">
+                <div className={"atmo-preview" + (backgroundImageFor(sc.background) ? " has-image" : "")} style={backgroundImageFor(sc.background) ? { backgroundImage: backgroundImageFor(sc.background) } : undefined}>{!backgroundImageFor(sc.background) ? <span>默认</span> : null}</div>
+                <select aria-label="场头背景预设" value={sc.background && sc.background.startsWith("preset:") ? sc.background : ""} onChange={(e) => { const v = e.target.value; void act(() => api.updateScene(scriptId, sc.id, { background: v }), v ? "场头背景已设置" : "场头背景已移除"); }}>
+                  <option value="">无背景 / 默认样式</option>
+                  {BACKGROUND_PRESETS.map(p => <option key={p.id} value={p.value}>{p.label}</option>)}
+                </select>
+                <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", position: "relative", flexDirection: "row" }}>上传图片
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="上传场头背景图片" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files && e.target.files[0]; const inp = e.currentTarget; if (f) void uploadAtmo("scene", sc.id, f, inp); }} />
+                </label>
+                {sc.background ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateScene(scriptId, sc.id, { background: "" }), "场头背景已移除")}>移除背景</button> : null}
+              </div>
+              <label style={{ margin: 0, flexDirection: "row", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>环境音（内置合成，无外链，默认关，一键静音）
+                <select aria-label="场次环境音" value={sc.ambient || ""} onChange={(e) => { const v = e.target.value; void act(() => api.updateScene(scriptId, sc.id, { ambient: v }), v ? "环境音已设置" : "环境音已关闭"); }}>
+                  <option value="">无环境音（默认关）</option>
+                  {AMBIENT_PRESETS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </label>
+            </div>
             <div className="mf-full recap-block" data-recap="scene" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
               <span>第一人称回顾（你的角色视角，仅我的视角可见）{sc.recapMeta ? " · 来源事件 #" + (sc.recapMeta.fromSeq ?? "?") + "–#" + (sc.recapMeta.toSeq ?? "?") : ""}</span>
               {sc.recap ? <textarea key={"recap-" + sc.recap} name="recap" defaultValue={sc.recap} aria-label="场末第一人称回顾内容"></textarea> : <span style={{ color: "var(--text-muted)" }}>{!recapPlayerReady ? "（先在「剧本信息」设置「我的角色」）" : sceneEnded ? "（尚未生成；点「生成场末回顾」）" : "（本场结束后可生成）"}</span>}

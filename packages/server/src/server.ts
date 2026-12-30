@@ -70,6 +70,16 @@ function normalizeCover(v: unknown): string | null {
   return v;
 }
 
+const BACKGROUND_PRESET_RE = /^preset:[a-z0-9-]{1,24}$/;
+const AMBIENT_IDS = ["", "fog", "rain", "drone"];
+/** M3-10：背景接受空串 / 内置预设 preset:<id> / 图片 data URL（png/jpeg/webp/gif ≤2MB）；其余返回 null。 */
+function normalizeBackground(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  if (v === "") return "";
+  if (BACKGROUND_PRESET_RE.test(v)) return v;
+  return normalizeCover(v);
+}
+
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json" };
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse, distDir: string): Promise<boolean> {
@@ -291,6 +301,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (body.lifecycle !== undefined && !["planned", "active", "archived"].includes(String(body.lifecycle))) throw new HttpError(400, "非法 lifecycle");
       const patch: Record<string, unknown> = {};
       for (const k of ["name", "profile", "tier", "scope", "scopeRef", "lifecycle", "aliases", "purpose", "relatedThreads"]) if (body[k] !== undefined) patch[k] = body[k];
+      if (body.avatar !== undefined) { const av = normalizeCover(body.avatar); if (av === null) throw new HttpError(400, "头像需为 png/jpeg/webp/gif 的 data URL，且不超过 2MB"); patch.avatar = av; }
       if (isObj(patch.profile) && body.role !== undefined) patch.profile = { ...patch.profile, role: String(body.role) };
       const c = repo.updateCharacterMeta(scriptId, id, patch); sendJson(res, 200, { character: c }); return;
     }
@@ -596,7 +607,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       sendJson(res, 201, { chapter: repo.addChapter(scriptId, { title, goal: String(body.goal || ""), synopsis: String(body.synopsis || "") }) }); return;
     }
     if (seg[3] === "chapters" && seg.length === 5) {
-      if (method === "PATCH") { sendJson(res, 200, { chapter: repo.updateChapter(scriptId, seg[4]!, await readJson(req)) }); return; }
+      if (method === "PATCH") { const body = await readJson(req); if (body.background !== undefined) { const bg = normalizeBackground(body.background); if (bg === null) throw new HttpError(400, "章幕背景需为预设（preset:…）或 png/jpeg/webp/gif 的 data URL（≤2MB）"); body.background = bg; } sendJson(res, 200, { chapter: repo.updateChapter(scriptId, seg[4]!, body) }); return; }
       if (method === "DELETE") { try { repo.deleteChapter(scriptId, seg[4]!); sendJson(res, 200, { ok: true }); } catch (e) { throw new HttpError(400, String((e as Error).message)); } return; }
     }
     // ---- CRUD：场 ----
@@ -606,7 +617,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       sendJson(res, 201, { scene: repo.addScene(scriptId, { chapterId, title, locationId: String(body.locationId || repo.listLocations(scriptId)[0]?.id || ""), time: String(body.time || ""), mood: String(body.mood || ""), goal: String(body.goal || ""), cast: Array.isArray(body.cast) ? body.cast.map(String) : [], ensemble: Array.isArray(body.ensemble) ? body.ensemble.map(String) : [] }) }); return;
     }
     if (seg[3] === "scenes" && seg.length === 5) {
-      if (method === "PATCH") { sendJson(res, 200, { scene: repo.updateScene(scriptId, seg[4]!, await readJson(req)) }); return; }
+      if (method === "PATCH") { const body = await readJson(req); if (body.background !== undefined) { const bg = normalizeBackground(body.background); if (bg === null) throw new HttpError(400, "场头背景需为预设（preset:…）或 png/jpeg/webp/gif 的 data URL（≤2MB）"); body.background = bg; } if (body.ambient !== undefined) { if (typeof body.ambient !== "string" || !AMBIENT_IDS.includes(body.ambient)) throw new HttpError(400, "环境音只能是 fog / rain / drone 或空"); } sendJson(res, 200, { scene: repo.updateScene(scriptId, seg[4]!, body) }); return; }
       if (method === "DELETE") { try { repo.deleteScene(scriptId, seg[4]!); sendJson(res, 200, { ok: true }); } catch (e) { throw new HttpError(400, String((e as Error).message)); } return; }
     }
     // ---- CRUD：地点 ----

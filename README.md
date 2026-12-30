@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动、M3-4/5 建议 4/5 用户 persona 与内心独白、M3-7 建议 7 章末第一人称回顾已完成）；下一项 M3 建议 10
+## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动、M3-4/5 建议 4/5 用户 persona 与内心独白、M3-7 建议 7 章末第一人称回顾、M3-10 建议 10 场景氛围层已完成；沉浸感建议 1–10 全部完成）；下一项 M3 动态章节导演与生态与打磨
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -45,7 +45,8 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
 - **M3-4 用户 persona（已完成，建议 4）**：本地全局用户档案（`GET/PUT /api/settings/persona`，存 settings 表；称呼 / 名字 / 代词 / 口头禅 / 雷点 / 扮演偏好，独立于剧本里的「我的角色」、跨剧本共用；合并式保存 + 长度上限）。`buildContext` 在规则预算内注入【用户档案】（预算不足则 dropped，不设置 / 空档案时上下文完全不变），并说明 NPC 可用设定称呼称呼用户。`PersonaModal`（首页 / 舞台顶栏 / 侧栏「用户档案（persona）」）可编辑；`导出剧本包时携带用户档案` 复选（localStorage，默认关）决定 `GET /export?includePersona=1` 是否写入 `persona.json`（默认不带；导入带档案的包恢复本机 persona 并响应 `personaImported`）。真实 OpenKodo 实测：保存「称呼 小岚 / 名字 阿岚 / 代词 ta / 口头禅 慢慢来，别急 / 雷点 / 扮演偏好」后回合 `manifest.systemText` 含全部字段，米拉对白实际说出「小岚，慢慢来，别急。…」。
 - **M3-5 内心独白（已完成，建议 5）**：schema v6 新表 `inner_monologues` + `GET/POST/DELETE /api/scripts/:id/monologues`（仅当前分支 + 当前我的角色；无我的角色 GET 空、POST 400；保存不写回合 / 事件 / 状态）；输入区新增「心声 / 独白」模式（我的角色存在时可用；切模式后显示「本轮心声 · 我 · 角色名（仅你可见）」与专属 placeholder，保存调 `submitMonologue`）；右栏新增「心声」Tab（仅我的视角 + 我的角色可见；显示场次 / 时间 / 正文 / 删除；切导演视角自动隐藏并回角色 Tab）。「我的视角」公开回合把当前场最近 3 条心声作为私密【你的心声（仅你可见，其他角色不可知）】注入主演出 `manifest.systemText`（`manifest.privateNoteCount`），不进入公开 blocks / 场记 / 事件 / stateResult，非我的视角不读取。真实 OpenKodo 实测：记录心声后 turns/events 不变、feed 无心声；公开回合 `privateNoteCount: 1`、systemText 含心声、公开正文不含心声原句；UI 回看 / 删除成功。
 - **M3-7 章末第一人称回顾（已完成，建议 7）**：复用 `summaries` 表（`kind = "recap:<角色id>"`、scope chapter/scene、来源区间与 M2 摘要同源），不写回章/场摘要、不进 FTS。`POST /api/scripts/:id/chapters/:chapterId/recap` / `.../scenes/:sceneId/recap`（仅在场 / 章结束后生成 / 重生成；我的角色有效）、`PATCH` 同路径 `{ text }` 编辑（保留来源区间与 model）。素材只用公开回合正文 + 玩家可知信息（`knows` 事实、未结线索标题、自己的目标 / 携带 / 关系），不含未公开事实、线索备注、他人状态或第三方摘要；`buildSummaryPrompt(kind:"recap")` 要求第二人称「你」、不是中立的第三方摘要、不得泄漏未给出的隐藏事实。快照按当前我的角色返回章/场 `recap / recapMeta`；编辑器「章 / 场」行新增「第一人称回顾（你的角色视角）」生成 / 重生成 / 保存按钮，我的视角舞台显示「章末回顾 · 你的视角」卡片（导演视角隐藏）。新增 4 项测试；真实 OpenKodo UI 实测：结束第一场（M2 场/章摘要生成）→ 生成章末回顾（以「你」叙述、无隐藏事实、区间 #1–#2 与章摘要一致）→ 编辑保存 → 重生成（新文本、区间保持、textarea 刷新）→ 我的视角舞台卡片显示 / 导演视角隐藏。
-**下一项**：M3 建议 10 场景氛围层；M3 还含动态章节导演与生态与打磨；状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M3-10 场景氛围层（已完成，建议 10）**：schema v7 新列 `chapters.background`、`scenes.background` / `scenes.ambient`、`characters.avatar`（快照 / `.lspkg` 往返保留）；PATCH 校验背景（空 / `preset:…` / png·jpeg·webp·gif data URL ≤2MB）、环境音（"" / fog / rain / drone）、头像（图片 data URL ≤2MB，空串清除）。`atmosphere.ts`：4 个内置 SVG 背景预设（海雾码头 / 夜雨窗灯 / 炉火余温 / 雪原远山，全本地 data URL 无外链）+ 3 个环境音预设；`ambient.ts`：WebAudio 本地合成环境音（海雾风 / 夜雨 / 钟楼低鸣），默认关、必须点击才播放、无外链，`stop()` 渐隐。舞台场头背景（无素材保持原样式）、进入 / 切场次的 `.scene-transition` 转场动画（章名 / 场名 / 地点·时间，优先章幕背景，1.6s 自动消失，`prefers-reduced-motion` 隐藏）、`♪ 环境音：开/关` 一键开启 / 静音（离场自动停止；切换带环境音场次自动换音色）。角色头像显示于在场 chip / 对白 / 角色卡；编辑器新增「人物」Tab（头像上传 / 移除）与章 / 场行氛围背景（预设 / 上传 / 移除；场行加环境音下拉）。新增 3 项测试；真实 UI 实测背景、转场、环境音开与静音（toast「环境音已开启：夜雨」/「环境音已静音」）、头像显示、390px 移动端无横向溢出，控制台 0 错误。
+**下一项**：M3 动态章节导演与生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）；沉浸感建议 1–10 已全部完成；状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -91,7 +92,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
 packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts
-packages/web/src/       main.tsx App.tsx manage.tsx api.ts view.ts types.ts sprite.ts styles.css（React + Vite）
+packages/web/src/       main.tsx App.tsx manage.tsx api.ts view.ts atmosphere.ts ambient.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
@@ -105,5 +106,5 @@ scripts/m0-acceptance.mts
 
 ## 下一步（M3 余下）
 
-- M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）、建议 7（章末第一人称回顾）已完成；
-- 下一项：M3 建议 10 场景氛围层，以及动态章节导演与生态与打磨；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）、建议 7（章末第一人称回顾）、建议 10（场景氛围层）已完成——沉浸感与玩家视角建议 1–10 全部完成；
+- 下一项：M3 动态章节导演与生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。

@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -74,6 +74,11 @@ export function migrate(db: Db): void {
     ensureColumn(db, "scenes", "ensemble_json", "TEXT NOT NULL DEFAULT '[]'");
     ensureColumn(db, "branches", "parent_branch_id", "TEXT");
     ensureColumn(db, "turns", "swipes_json", "TEXT NOT NULL DEFAULT '[]'");
+    // v7（M3-10 场景氛围层）：章 / 场背景、场环境音、角色头像。
+    ensureColumn(db, "chapters", "background", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "scenes", "background", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "scenes", "ambient", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "characters", "avatar", "TEXT NOT NULL DEFAULT ''");
     if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }

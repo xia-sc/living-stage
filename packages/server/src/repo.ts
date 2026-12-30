@@ -112,7 +112,7 @@ export class Repo {
       lifecycle: ((r.lifecycle as string) || "active") as CharacterLifecycle,
       aliases: JSON.parse((r.aliases_json as string) || "[]") as string[], purpose: (r.purpose as string) || "",
       relatedThreads: JSON.parse((r.related_threads_json as string) || "[]") as string[],
-      firstSeenSeq: r.first_seen_seq == null ? null : Number(r.first_seen_seq), lastSeenSeq: r.last_seen_seq == null ? null : Number(r.last_seen_seq),
+      firstSeenSeq: r.first_seen_seq == null ? null : Number(r.first_seen_seq), lastSeenSeq: r.last_seen_seq == null ? null : Number(r.last_seen_seq), avatar: (r.avatar as string) || "",
     }));
   }
   getCharacter(scriptId: string, characterId: string): CharacterMeta | null {
@@ -125,13 +125,13 @@ export class Repo {
   }
   listChapters(scriptId: string): ChapterMeta[] {
     return (this.db.prepare("SELECT * FROM chapters WHERE script_id = ? ORDER BY ord").all(scriptId) as Record<string, string>[]).map(r => ({
-      id: r.id!, scriptId, title: r.title!, goal: r.goal || "", synopsis: r.synopsis || "", state: (r.state === "done" ? "done" : "open"), summary: r.summary || "",
+      id: r.id!, scriptId, title: r.title!, goal: r.goal || "", synopsis: r.synopsis || "", state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", background: (r.background as string) || "",
     }));
   }
   listScenes(scriptId: string): SceneMeta[] {
     return (this.db.prepare("SELECT * FROM scenes WHERE script_id = ? ORDER BY ord").all(scriptId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId, chapterId: r.chapter_id!, title: r.title!, locationId: r.location_id || "", time: r.time || "", mood: r.mood || "", goal: r.goal || "",
-      entryCondition: r.entry_condition || "", exitCondition: r.exit_condition || "", cast: JSON.parse(r.cast_json || "[]"), ensemble: JSON.parse(r.ensemble_json || "[]"), state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", order: Number(r.ord) || 0,
+      entryCondition: r.entry_condition || "", exitCondition: r.exit_condition || "", cast: JSON.parse(r.cast_json || "[]"), ensemble: JSON.parse(r.ensemble_json || "[]"), state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", background: (r.background as string) || "", ambient: (r.ambient as string) || "", order: Number(r.ord) || 0,
     }));
   }
   getScene(scriptId: string, sceneId: string): SceneMeta | null { return this.listScenes(scriptId).find(s => s.id === sceneId) || null; }
@@ -297,6 +297,7 @@ export class Repo {
     if (patch.aliases !== undefined) put("aliases_json", JSON.stringify(patch.aliases));
     if (patch.purpose !== undefined) put("purpose", String(patch.purpose || ""));
     if (patch.relatedThreads !== undefined) put("related_threads_json", JSON.stringify(patch.relatedThreads));
+    if (typeof patch.avatar === "string") put("avatar", patch.avatar);
     if (sets.length) { vals.push(scriptId, characterId); this.db.prepare("UPDATE characters SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
     return this.getCharacter(scriptId, characterId)!;
   }
@@ -381,6 +382,7 @@ export class Repo {
     if (typeof patch.synopsis === "string") put("synopsis", patch.synopsis);
     if (patch.state === "open" || patch.state === "done") put("state", patch.state);
     if (typeof patch.summary === "string") put("summary", patch.summary);
+    if (typeof patch.background === "string") put("background", patch.background);
     if (sets.length) { vals.push(scriptId, chapterId); this.db.prepare("UPDATE chapters SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
     const ch = this.listChapters(scriptId).find(c => c.id === chapterId); if (!ch) throw new Error("章不存在：" + chapterId); return ch;
   }
@@ -401,7 +403,7 @@ export class Repo {
   updateScene(scriptId: string, sceneId: string, patch: Record<string, unknown>): SceneMeta {
     const sets: string[] = []; const vals: unknown[] = [];
     const put = (col: string, v: unknown) => { sets.push(col + " = ?"); vals.push(v); };
-    const map: [string, string][] = [["chapterId", "chapter_id"], ["title", "title"], ["locationId", "location_id"], ["time", "time"], ["mood", "mood"], ["goal", "goal"], ["entryCondition", "entry_condition"], ["exitCondition", "exit_condition"], ["state", "state"], ["summary", "summary"], ["order", "ord"]];
+    const map: [string, string][] = [["chapterId", "chapter_id"], ["title", "title"], ["locationId", "location_id"], ["time", "time"], ["mood", "mood"], ["goal", "goal"], ["entryCondition", "entry_condition"], ["exitCondition", "exit_condition"], ["state", "state"], ["summary", "summary"], ["order", "ord"], ["background", "background"], ["ambient", "ambient"]];
     for (const [k, col] of map) if (patch[k] !== undefined) put(col, patch[k]);
     if (Array.isArray(patch.cast)) put("cast_json", JSON.stringify(patch.cast.map(String)));
     if (Array.isArray(patch.ensemble)) put("ensemble_json", JSON.stringify(patch.ensemble.map(String)));

@@ -6,6 +6,8 @@ import DOMPurify from "dompurify";
 import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
 import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
 import type { ViewMode } from "./view.ts";
+import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.ts";
+import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
 import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot } from "./types.ts";
@@ -234,6 +236,8 @@ export function App() {
   const [suggestionsOn, setSuggestionsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-suggestions") !== "off"; } catch { return true; } });
   const [composerMode, setComposerMode] = useState<"act" | "monologue">("act");
   const [monologues, setMonologues] = useState<InnerMonologue[]>([]);
+  const [ambientOn, setAmbientOn] = useState(false);
+  const [sceneTransition, setSceneTransition] = useState(0);
   const [error, setError] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -257,12 +261,15 @@ export function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const suggestionSeq = useRef(0);
+  const ambientRef = useRef<{ stop: () => void } | null>(null);
+  const ambientSceneKeyRef = useRef("");
 
   async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError("加载剧本列表失败：" + (e as Error).message); } }
   function enterStage(id: string) {
     const same = id === scriptId;
     viewInitRef.current = "";
     resetSuggestions();
+    stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setComposerMode("act"); setMonologues([]);
     if (!same) { setSnap(null); setSceneId(""); }
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
@@ -271,6 +278,7 @@ export function App() {
   }
   function goHome() {
     resetSuggestions();
+    stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setView("home"); setIntroId(""); setDrawer(null); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
     if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
@@ -399,6 +407,10 @@ export function App() {
   ];
   const introItem = scripts.find(s => s.id === introId) || null;
   const sceneDone = scene?.state === "done";
+  const sceneBgImage = backgroundImageFor(scene?.background);
+  const chapterBgImage = backgroundImageFor(chapter?.background);
+  const stageAmbient = isAmbientPreset(scene?.ambient) ? scene!.ambient! : "";
+  const ambientActive = ambientOn && view === "stage" && !!stageAmbient;
   const showScrim = !!drawer || mobileNav || (railOpen && narrow);
   const latestTurnOk = !!latestTurn && ((latestTurn.stateResult?.status || "ok") === "ok");
   const canSuggest = suggestionsOn && !!myCharacter && !!playerId && playerInCast && !sceneDone && latestTurnOk;
@@ -411,6 +423,20 @@ export function App() {
     return () => { alive = false; };
   }, [scriptId, branchId, myCharacter?.id, isPlayerView]);
   useEffect(() => { if (railTab === "inner" && !(isPlayerView && myCharacter)) setRailTab("roles"); }, [railTab, isPlayerView, myCharacter?.id]);
+  useEffect(() => {
+    if (view !== "stage" || !sceneId) return;
+    setSceneTransition(v => v + 1);
+    const t = setTimeout(() => setSceneTransition(0), 1700);
+    return () => clearTimeout(t);
+  }, [view, scriptId, sceneId]);
+  useEffect(() => {
+    if (view !== "stage" || !ambientOn) return;
+    const key = (scene?.id || "") + "|" + (scene?.ambient || "");
+    if (ambientSceneKeyRef.current === key) return;
+    ambientSceneKeyRef.current = key;
+    stopAmbientPlayback();
+    if (stageAmbient) { const h = startAmbient(stageAmbient); if (h) ambientRef.current = h; }
+  }, [ambientOn, view, scene?.id, scene?.ambient]);
 
   useEffect(() => {
     if (speaker !== "director" && speaker !== "narrator" && !cast.includes(speaker)) setSpeaker("director");
@@ -489,6 +515,18 @@ export function App() {
     if (!playerId || busy || sceneDone) return;
     setComposerMode("act"); setSpeaker(playerId); setInput(opt.text);
     void submitTurn({ text: opt.text, speaker: playerId });
+  }
+  function stopAmbientPlayback() {
+    const h = ambientRef.current; ambientRef.current = null; if (h) { try { h.stop(); } catch { /* ignore */ } }
+  }
+  function toggleAmbient() {
+    if (ambientOn) { stopAmbientPlayback(); ambientSceneKeyRef.current = ""; setAmbientOn(false); showToast("环境音已静音"); return; }
+    if (!scene || !stageAmbient) { showToast("本场未设置环境音（在「编辑剧本资料 → 场」的「环境音」里选择）"); return; }
+    const key = scene.id + "|" + (scene.ambient || "");
+    stopAmbientPlayback();
+    const h = startAmbient(stageAmbient);
+    if (!h) { showToast("当前浏览器不支持环境音播放"); return; }
+    ambientRef.current = h; ambientSceneKeyRef.current = key; setAmbientOn(true); showToast("环境音已开启：" + ambientLabel(stageAmbient));
   }
   function toggleComposerMode() {
     if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声"); return; }
@@ -800,7 +838,14 @@ export function App() {
           <section className="stage-col" aria-label="舞台">
             <div className="stage-scroll" id="stageScroll">
               <div className="stage-inner">
-                <header className="stage-head">
+                {sceneTransition > 0 && scene ? (
+                  <div key={sceneTransition} className="scene-transition" aria-hidden="true" style={(chapterBgImage || sceneBgImage) ? { backgroundImage: "linear-gradient(120deg, rgba(7,8,16,.9), rgba(7,8,16,.72)), " + (chapterBgImage || sceneBgImage) } : undefined}>
+                    <span className="scene-transition-kicker">{chapter?.title || ""}</span>
+                    <strong className="scene-transition-title">{scene.title}</strong>
+                    <span className="scene-transition-meta">{[locationMap.get(scene.locationId), scene.time].filter(Boolean).join(" · ")}</span>
+                  </div>
+                ) : null}
+                <header className={"stage-head" + (sceneBgImage ? " has-bg" : "")} style={sceneBgImage ? { backgroundImage: "linear-gradient(180deg, rgba(7,8,16,.82), rgba(7,8,16,.5)), " + sceneBgImage } : undefined}>
                   <div className="stage-kicker"><span>{chapter?.title || ""}</span><span aria-hidden="true">·</span><span className="k-gold">第 {sceneOrdinal} 场</span><span className="pill gold"><span className="dot gold"></span>{scene?.state === "done" ? "已结束" : "进行中"}</span></div>
                   <div className="stage-title-row">
                     <h1 className="stage-title">{scene?.title || "未选择场次"}</h1>
@@ -808,6 +853,7 @@ export function App() {
                       <button className="btn sm ghost" type="button" onClick={() => setDialog("branches")} aria-label="分支与回放"><Icon name="branch" sm />分支</button>
                       <button className="btn sm ghost" type="button" onClick={() => void rollbackLatest()}><Icon name="undo" sm />回退</button>
                       <button className="btn sm" type="button" disabled={sceneDone || !scene} onClick={() => { if (sceneDone) showToast("本场已结束"); else if (scene) setEndSceneOpen(true); }}><Icon name="flag" sm />{sceneDone ? "本场已结束" : "结束本场"}</button>
+                      <button className={"btn sm ghost ambient-toggle" + (ambientActive ? " on" : "")} type="button" aria-pressed={ambientActive} aria-label={ambientActive ? "环境音已开启，点击一键静音" : stageAmbient ? "环境音已关闭，点击开启" : "本场未设置环境音"} disabled={!stageAmbient} title={stageAmbient ? "内置合成环境音（" + ambientLabel(stageAmbient) + "，无外链，默认关闭）" : "本场未设置环境音（在编辑剧本资料 → 场 里选择）"} onClick={toggleAmbient}><span aria-hidden="true">♪</span> 环境音：{ambientActive ? "开" : "关"}</button>
                     </div>
                   </div>
                   <div className="stage-meta">
@@ -820,7 +866,7 @@ export function App() {
                   {scene?.goal ? <div className="stage-goal"><span className="label">本场目的</span><span>{scene.goal}</span></div> : null}
                   <div className="cast-row"><span className="label">在场</span>
                     {onstage.map(c => { const st = c.state; const statusKey = st?.aliveStatus || "alive"; const cls = ALIVE_CLASS[statusKey] || "ok"; return (
-                      <span className={"cast-chip" + (c.tier === "lead" ? " lead" : "")} key={c.id}><span className="avatar" aria-hidden="true">{c.name.slice(0, 1)}</span>{c.name}<span className={"dot " + cls} title={ALIVE_LABEL[statusKey] || "正常"}></span></span>
+                      <span className={"cast-chip" + (c.tier === "lead" ? " lead" : "")} key={c.id}><span className="avatar" aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>{c.name}<span className={"dot " + cls} title={ALIVE_LABEL[statusKey] || "正常"}></span></span>
                     ); })}
                     {onstage.length === 0 ? <span className="pill plain">本场未登记在场角色</span> : null}
                   </div>
@@ -858,7 +904,7 @@ export function App() {
                             const role = isPlayerView && b.characterId !== playerId ? "" : String((c?.profile as Record<string, unknown> | undefined)?.role || "");
                             return (
                               <div key={i} className={"dialogue" + (c?.tier === "lead" ? " lead" : "")}>
-                                <span className="avatar" aria-hidden="true">{(c?.name || "?").slice(0, 1)}</span>
+                                <span className="avatar" aria-hidden="true">{c?.avatar ? <img src={c.avatar} alt="" /> : (c?.name || "?").slice(0, 1)}</span>
                                 <div><div className="speaker"><span className="name">{c?.name || b.characterId}</span>{role ? <span className="sub">{role}</span> : null}</div>
                                   <p className="line">“{b.text}”</p></div>
                               </div>
@@ -960,7 +1006,7 @@ export function App() {
                   const knows = (st?.knows || []).map(id => factMap.get(id) || id);
                   return (
                     <div className="char-card" key={c.id}>
-                      <div className="char-top"><span className={"char-avatar" + (c.tier === "lead" ? " gold" : "")} aria-hidden="true">{c.name.slice(0, 1)}</span>
+                      <div className="char-top"><span className={"char-avatar" + (c.tier === "lead" ? " gold" : "")} aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>
                         <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{masked ? "在场" : <>{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span></>}{isMine ? <span className="mine-tag">我的角色</span> : null}</div></div>
                         <span className={"char-status " + statusCls}><span className={"dot " + statusCls}></span>{ALIVE_LABEL[statusKey] || statusKey}</span></div>
                       <div className="char-fields">
