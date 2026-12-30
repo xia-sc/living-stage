@@ -141,3 +141,9 @@
 - `shots/m1-intro-1440.png` 剧本介绍页（由本机 `.md` 载入并保存的 Markdown 渲染：h1/h2/列表/引用）
 - `shots/m1-editor-intro-1440.png` 编辑剧本资料 → 剧本信息（Markdown 介绍文本域与「载入 Markdown 文件…」）
 - `shots/m1-home-mobile-390.png` / `shots/m1-intro-mobile-390.png` 390 宽移动端首页与介绍页（无横向溢出）
+
+### 10.2 首页封面背景图（2026-12-30 再追加）
+
+- `shots/m1-home-cover-1440.png` 首页卡片使用本机图片封面（图片铺满 + 暗色遮罩保证标题可读；无封面时仍为渐变色块）
+- `shots/m1-editor-cover-1440.png` 编辑剧本资料 → 剧本信息 的「首页封面图片」设置（预览、选择本机图片、从剧本包读取封面、移除封面）
+- `shots/m1-home-cover-mobile-390.png` 390 宽首页有封面卡片（无横向溢出）

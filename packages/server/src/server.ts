@@ -39,11 +39,23 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(body);
 }
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, maxBytes = 2 * 1024 * 1024): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []; let size = 0;
-  for await (const ch of req) { const b = Buffer.isBuffer(ch) ? ch : Buffer.from(ch); size += b.length; if (size > 2 * 1024 * 1024) throw new HttpError(413, "请求体过大"); chunks.push(b); }
+  for await (const ch of req) { const b = Buffer.isBuffer(ch) ? ch : Buffer.from(ch); size += b.length; if (size > maxBytes) throw new HttpError(413, "请求体过大"); chunks.push(b); }
   if (!chunks.length) return {};
   try { const v = JSON.parse(Buffer.concat(chunks).toString("utf8")); return isObj(v) ? v : {}; } catch { throw new HttpError(400, "请求体不是合法 JSON"); }
+}
+
+// 封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；空串表示清除；其它一律拒绝。
+const COVER_DATA_URL_RE = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
+const MAX_COVER_BYTES = 2 * 1024 * 1024;
+function normalizeCover(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  if (v === "") return "";
+  const m = COVER_DATA_URL_RE.exec(v);
+  if (!m) return null;
+  if (Buffer.from(m[2]!, "base64").length > MAX_COVER_BYTES) return null;
+  return v;
 }
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json" };
@@ -126,7 +138,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const newScriptId = "script-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
         const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : "未命名剧本";
         repo.createScript({
-          meta: { id: newScriptId, title, premise: "", intro: "", style: "", narratorTone: "第三人称", rules: [] },
+          meta: { id: newScriptId, title, premise: "", intro: "", cover: "", style: "", narratorTone: "第三人称", rules: [] },
           characters: [], locations: [{ id: "loc-main", name: "主要地点", description: "", exits: [], conditions: [] }],
           chapters: [{ id: "c1", scriptId: newScriptId, title: "第一章", goal: "", synopsis: "", state: "open", summary: "" }],
           scenes: [{ id: "s1", scriptId: newScriptId, chapterId: "c1", title: "第一场", locationId: "loc-main", time: "", mood: "", goal: "", entryCondition: "", exitCondition: "", cast: [], ensemble: [], state: "open", summary: "", order: 0 }],
@@ -137,7 +149,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       sendJson(res, 201, { scriptId }); return;
     }
     if (seg[1] === "scripts" && seg.length === 3 && method === "PATCH") {
-      const body = await readJson(req); const meta = repo.updateScriptMeta(seg[2]!, body);
+      const body = await readJson(req, 6 * 1024 * 1024);
+      if (body.cover !== undefined) {
+        const cover = normalizeCover(body.cover);
+        if (cover === null) throw new HttpError(400, "封面图片需为 png/jpeg/webp/gif 的 data URL，且不超过 2MB");
+        body.cover = cover;
+      }
+      const meta = repo.updateScriptMeta(seg[2]!, body);
       sendJson(res, 200, { script: meta }); return;
     }
     if (seg[1] !== "scripts" || !seg[2]) throw new HttpError(404, "未知接口");

@@ -43,6 +43,22 @@ test("HTTP ① /api/health 与 /api/scripts + 演示种子", async () => {
   assert.equal(pt.json.script.intro, md);
   assert.equal((await call("GET", "/api/scripts")).json.scripts[0].intro, md);
   assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.intro, md);
+  // 首页封面图：合法 data URL 可保存、列表与快照同步、导出包携带；空串清除；非法格式/超限被拒
+  const cover = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const pc = await call("PATCH", "/api/scripts/demo-wuhang", { cover });
+  assert.equal(pc.status, 200, JSON.stringify(pc.json)); assert.equal(pc.json.script.cover, cover);
+  assert.equal((await call("GET", "/api/scripts")).json.scripts[0].cover, cover, "列表带封面");
+  assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.cover, cover, "快照带封面");
+  const pk = await call("GET", "/api/scripts/demo-wuhang/export");
+  assert.equal(pk.status, 200); assert.equal(pk.json.format, "living-stage-script"); assert.equal(pk.json.script.cover, cover, "导出剧本包含封面");
+  assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { cover: "http://example.com/a.png" })).status, 400);
+  assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { cover: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" })).status, 400, "不接受 SVG");
+  assert.equal((await call("PATCH", "/api/scripts/demo-wuhang", { cover: "data:image/png;base64," + "A".repeat(2_900_000) })).status, 400, "超过 2MB 被拒");
+  assert.equal((await call("GET", "/api/scripts")).json.scripts[0].cover, cover, "被拒的修改不影响原封面");
+  const pclear = await call("PATCH", "/api/scripts/demo-wuhang", { cover: "" });
+  assert.equal(pclear.status, 200); assert.equal(pclear.json.script.cover, undefined, "空串清除封面");
+  assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.cover, undefined);
+  assert.ok((await call("GET", "/api/scripts/demo-wuhang")).json.script.title, "清除封面不影响其它字段");
   assert.equal(snap.status, 200);
   assert.equal(snap.json.turns.length, 2, "演示种子应有 2 回合");
   assert.equal(snap.json.characters.length, 6);

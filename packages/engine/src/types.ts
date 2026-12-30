@@ -25,7 +25,7 @@ export interface CharacterMeta {
   aliases: string[]; purpose: string; relatedThreads: string[];
   firstSeenSeq: number | null; lastSeenSeq: number | null;
 }
-export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; style: string; narratorTone: string; rules: string[] }
+export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string; style: string; narratorTone: string; rules: string[] }
 export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
 export interface SceneMeta {
   id: string; scriptId: string; chapterId: string; title: string; locationId: string;

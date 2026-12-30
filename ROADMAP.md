@@ -44,6 +44,14 @@
 - [x] **编辑器载入 Markdown**：「编辑剧本资料 → 剧本信息」新增「剧本介绍（Markdown）」文本域与「载入 Markdown 文件…」按钮（接受 `.md/.markdown`，`file.text()` 填入文本域，保存后才写库）；演示 intro 与页脚指引。
 - [x] UI 实测：首页卡片 6 位人物、单击进介绍页、介绍页进入舞台、双击直接进舞台、编辑器载入 `intro-test.md` 保存后首页介绍更新（h1/h2/列表/引用）、新建空白剧本兜底介绍、1440 与 390 宽度截图（`design/prototype/shots/m1-home-*.png` / `m1-intro-*.png` / `m1-editor-intro-1440.png`）、控制台 0 错误。
 
+### 首页封面背景图（2026-12-30 追加，已完成）
+
+- [x] **封面字段**：`ScriptMeta.cover?`（png/jpeg/webp/gif 的 base64 data URL，≤2MB；空串清除）；`Repo.updateScriptMeta` 支持写入/删除；`PATCH /api/scripts/:id` 用 `normalizeCover` 校验（拒绝 http URL、SVG、超 2MB；PATCH 请求体上限放宽到 6MB）。
+- [x] **首页卡片**：有 `cover` 时渲染 `img.cover-bg`（`object-fit: cover` 铺满 + 暗色渐变遮罩 + 标题阴影，保持可读），无封面时保留原来的 5 色渐变色块（`cover-0..4`）。
+- [x] **编辑器设置**：「编辑剧本资料 → 剧本信息」新增「首页封面图片」：预览、`选择本机图片…`（FileReader → canvas 最长边 1600px → JPEG 0.85，逐档降质保证 ≤2MB）、`从剧本包读取封面…`（读取本地 `.script.json` 的 `script.cover`，兼容顶层 `cover` 与 `{dataUrl}`）、`移除封面`；点「保存剧本信息」才落库。
+- [x] **剧本包**：导出包内嵌 `script.cover`；无封面剧本包读取时提示「剧本包里没有封面图片（script.cover）」且不覆盖当前预览。
+- [x] **测试与实测**：HTTP ① 断言封面保存 / 列表 / 快照 / 导出携带 / 非法拒绝（URL、SVG、超 2MB）/ 空串清除（总计 27 项全绿）；Playwright 实测上传本机图 → 首页图片封面 → 导出包（含 28,239 字 JPEG）→ 移除封面回渐变 → 从包读取恢复 → 无封面包提示，1440 与 390 截图、控制台 0 错误。
+
 **移入 M2 / M3（不在 M1）**：
 - [ ] 路线分支切换（`Repo.createBranch` 已有；前端按钮仍提示 M2）。
 - [ ] 回合正文手动编辑 / swipe 备选 / 独立「重算状态」（当前可改输入后重生成）。

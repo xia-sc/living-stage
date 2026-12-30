@@ -500,7 +500,7 @@ export function App() {
                 <div className="script-grid">
                   {scripts.map((s, idx) => (
                     <button className={"script-card cover-" + (idx % 5)} key={s.id} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={"剧本「" + s.title + "」：单击查看介绍，双击直接进入"} title="单击查看介绍 · 双击直接进入">
-                      <div className="script-cover"><span className="cover-mark">剧本 · SCRIPT</span><span className="cover-title">{s.title}</span></div>
+                      <div className={"script-cover" + (s.cover ? " has-image" : "")}>{s.cover ? <img className="cover-bg" src={s.cover} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">剧本 · SCRIPT</span><span className="cover-title">{s.title}</span></div>
                       <div className="script-body">
                         <div className="script-premise">{s.premise || "（还没有简介）"}</div>
                         <div className="script-meta-row"><span className="pill plain">{s.chapterCount} 章</span><span className="pill plain">{s.sceneCount} 场</span><span className="pill plain">{s.characterCount ?? 0} 位人物</span></div>
@@ -510,7 +510,7 @@ export function App() {
                   ))}
                 </div>
               )}
-              <p className="home-foot">介绍可在剧本内「编辑剧本资料 → 剧本信息」直接编辑，或载入本机 Markdown 文件作为剧本介绍。</p>
+              <p className="home-foot">封面与介绍可在剧本内「编辑剧本资料 → 剧本信息」设置：封面可用本机图片或剧本包里的图片，都没有时显示渐变色块；介绍可直接编辑或载入 Markdown 文件。</p>
             </main>
           )}
         </div>
@@ -872,7 +872,7 @@ export function App() {
         </header>
         <div className="drawer-body"><EventsPanel scriptId={scriptId} /></div>
       </aside>
-      {showEditor ? <ScriptEditorModal scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
+      {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}

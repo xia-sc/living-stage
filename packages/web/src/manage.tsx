@@ -146,6 +146,41 @@ export function ScriptsModal({ scripts, currentId, onSelect, onCreated, onClose,
   );
 }
 
+function coverBytes(dataUrl: string): number { const i = dataUrl.indexOf(","); return i < 0 ? 0 : Math.floor((dataUrl.length - i - 1) * 3 / 4); }
+
+/** 本机图片 → 封面 data URL：最长边压到 1600px，铺深色底转 JPEG（默认 0.85，超大时逐档降质）。 */
+async function fileToCover(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("只支持 PNG / JPEG / WebP / GIF 图片");
+  if (file.size > 20 * 1024 * 1024) throw new Error("图片过大（超过 20MB）");
+  const dataUrl = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(new Error("读取图片失败")); fr.readAsDataURL(file); });
+  const img = await new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("图片无法解码")); im.src = dataUrl; });
+  const maxSide = 1600;
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+  const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("浏览器不支持图片处理");
+  ctx.fillStyle = "#14121f"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+  let out = canvas.toDataURL("image/jpeg", 0.85);
+  for (const q of [0.72, 0.6, 0.5, 0.4]) { if (coverBytes(out) <= 1.9 * 1024 * 1024) break; out = canvas.toDataURL("image/jpeg", q); }
+  if (coverBytes(out) > 2 * 1024 * 1024) throw new Error("图片压缩后仍超过 2MB，请换一张更小的图片");
+  return out;
+}
+
+/** 从导出的剧本包（.script.json）里读取封面：script.cover（也兼容顶层 cover 或 {dataUrl}）。 */
+async function coverFromPackageFile(file: File): Promise<string> {
+  if (file.size > 64 * 1024 * 1024) throw new Error("文件过大，不像剧本包");
+  let data: unknown;
+  try { data = JSON.parse(await file.text()); } catch { throw new Error("不是合法的剧本包 JSON"); }
+  const root = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const script = (root.script && typeof root.script === "object" ? root.script : {}) as Record<string, unknown>;
+  let raw: unknown = script.cover || root.cover;
+  if (raw && typeof raw === "object") raw = (raw as Record<string, unknown>).dataUrl;
+  if (typeof raw !== "string" || !raw) throw new Error("剧本包里没有封面图片（script.cover）");
+  if (!/^data:image\/(png|jpeg|webp|gif);base64,/.test(raw)) throw new Error("剧本包里的封面格式不受支持");
+  if (coverBytes(raw) > 2 * 1024 * 1024) throw new Error("剧本包里的封面超过 2MB 上限");
+  return raw;
+}
 function rv(row: HTMLElement | null, name: string): string {
   if (!row) return ""; const el = row.querySelector("[name=" + name + "]") as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
   return el ? String(el.value) : "";
@@ -157,13 +192,14 @@ function clearRow(row: HTMLElement | null) { row?.querySelectorAll("input, texta
 
 export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
   const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "locations" | "lore" | "threads" | "facts">("script");
+  const [cover, setCover] = useState(snap.script.cover || "");
   const chapters = snap.chapters; const scenes = snap.scenes; const characters = snap.characters; const locations = snap.locations;
   async function act(fn: () => Promise<unknown>, okMsg: string) {
     try { await fn(); await onReload(); showToast(okMsg); } catch (e) { showToast("操作失败：" + (e as Error).message); }
   }
   function saveScript(row: HTMLElement | null) {
     const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
-    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules }), "剧本信息已保存");
+    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover }), "剧本信息已保存");
   }
   function sceneCastFromRow(row: HTMLElement | null): string[] {
     const out: string[] = []; row?.querySelectorAll("input[data-cast]").forEach(el => { if ((el as HTMLInputElement).checked) out.push((el as HTMLInputElement).getAttribute("data-cast") || ""); });
@@ -189,6 +225,16 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           <label className="mf-full">标题<input name="title" defaultValue={snap.script.title} /></label>
           <label className="mf-full">简介（卡片预览一句话）<input name="premise" defaultValue={snap.script.premise} /></label>
           <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "4px" }}><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>剧本介绍（Markdown）</span><textarea name="intro" defaultValue={snap.script.intro || ""} style={{ minHeight: "160px" }}></textarea><div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".md,.markdown,text/markdown,text/plain" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { const text = await f.text(); const row = inputEl.closest(".manage-row") as HTMLElement | null; const ta = row ? row.querySelector("textarea[name=intro]") as HTMLTextAreaElement | null : null; if (ta) ta.value = text; showToast("已载入 " + f.name + "，点「保存剧本信息」生效"); })(); }} />载入 Markdown 文件…</label><span style={{ fontSize: "10px", color: "var(--text-muted)" }}>载入后显示在剧本首页介绍页；也支持直接粘贴/编辑</span></div></div>
+          <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            <span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>首页封面图片（优先用图片，未设置则用渐变色块）</span>
+            <div className={"cover-set-preview" + (cover ? " has-image" : "")}>{cover ? <img src={cover} alt="首页封面预览" /> : <span>渐变色块（默认）</span>}</div>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+              <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-cover-file style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await fileToCover(f); setCover(d); showToast("已选封面，点「保存剧本信息」生效"); } catch (er) { showToast("封面加载失败：" + (er as Error).message); } inputEl.value = ""; })(); }} />选择本机图片…</label>
+              <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".json,application/json" data-cover-package style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await coverFromPackageFile(f); setCover(d); showToast("已从剧本包读取封面，点「保存剧本信息」生效"); } catch (er) { showToast("读取封面失败：" + (er as Error).message); } inputEl.value = ""; })(); }} />从剧本包读取封面…</label>
+              {cover ? <button className="btn sm ghost" type="button" onClick={() => { setCover(""); showToast("已移除封面，点「保存剧本信息」生效"); }}>移除封面</button> : null}
+              <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>本机图片会压缩为 JPEG（≤2MB）；剧本包读取导出的 .script.json 中的 script.cover</span>
+            </div>
+          </div>
           <label>文风<input name="style" defaultValue={snap.script.style} /></label>
           <label>旁白口吻<input name="narratorTone" defaultValue={snap.script.narratorTone} /></label>
           <label className="mf-full">硬规则（每行一条）<textarea name="rules" defaultValue={snap.script.rules.join("\n")}></textarea></label>
