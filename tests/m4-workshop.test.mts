@@ -76,6 +76,13 @@ test("M4 ① 纯函数：seed / 公开区 / 隐藏区归一化与长度截断、
   assert.equal(normalizeHiddenDraft({ facts: [], threads: [] }), null, "至少 1 条隐藏事实");
   const trimmed = normalizeHiddenDraft({ facts: [{ ref: "f1", content: "z".repeat(400), certainty: 2, knownByRefs: ["c2"] }], threads: [], secrets: [], revealPlan: [] })!;
   assert.equal(trimmed.facts[0]!.content.length, 300); assert.equal(trimmed.facts[0]!.certainty, 1);
+  // 同一集合内模型重复 ref（如两条都写 f1）自动去重；公开区 duplicate cast ref 触发重试
+  const dupHidden = normalizeHiddenDraft({ ...hiddenRaw, facts: [{ ref: "f1", content: "甲", knownByRefs: ["c2"] }, { ref: "f1", content: "乙", knownByRefs: ["c3"] }], threads: [hiddenRaw.threads[0], hiddenRaw.threads[0]], secrets: [] })!;
+  assert.deepEqual(dupHidden.facts.map(f => f.ref), ["f1", "f2"]);
+  assert.deepEqual(dupHidden.threads.map(t => t.ref), ["t1", "t2"]);
+  const dupPubFacts = normalizePublicDraft({ ...pubRaw, starterFacts: [{ ref: "f1", content: "公开甲" }, { ref: "f1", content: "公开乙" }] })!;
+  assert.deepEqual(dupPubFacts.starterFacts.map(f => f.ref), ["f1", "f2"]);
+  assert.equal(normalizePublicDraft({ ...pubRaw, cast: [pubRaw.cast[0], { ...pubRaw.cast[1], ref: pubRaw.cast[0].ref }, pubRaw.cast[2]] }), null);
 });
 
 test("M4 ② 校验与隔离：引用 / 数量 / 长度 / playable 约束；人名地名与公开事实 mask 不误报；真实泄露被拒", () => {
@@ -328,4 +335,37 @@ test("M4 ⑦ .lspkg 往返保留 source / tags / workshop；0 回合导入后可
   assert.equal(snap.script.workshop.draftId, "wd-pkg-1"); assert.equal(snap.turns.length, 0); assert.equal(snap.events.length, 0);
   assert.equal(snap.characters.length, 3); assert.equal(snap.facts.length, 3); assert.equal(snap.locations.length, 2); assert.equal(snap.lore.length, 1); assert.equal(snap.threads.length, 1);
   assert.equal(snap.scenes.length, 1); assert.equal(snap.chapters.length, 1);
+});
+
+test("M4 ⑧ ref 命名空间：公开事实 / 隐藏事实 / 线索 / 秘密同名 ref 不误报，发布映射互不覆盖；同集合内重复仍拒绝", async (t) => {
+  const { db, server, call } = await boot(); cleanup(t, server, db as never);
+  const draft = fixtureDraft("wd-ref-collision");
+  draft.public.starterFacts[0]!.ref = "f1";   // 与隐藏事实 f1 同名
+  draft.hidden.threads[0]!.ref = "f1";        // 与事实集合同名
+  draft.hidden.secrets[0]!.ref = "f2";        // 与隐藏事实 f2 同名
+  const v = validateWorkshopDraft(draft, { myCharacterRef: "c1", mode: "immersive" });
+  assert.equal(v.ok, true, v.errors.join("；"));
+  // 同一集合内重复 ref 仍被拒绝
+  const dupCast = cloneWorkshopDraft(draft); dupCast.public.cast[1]!.ref = "c1";
+  assert.equal(validateWorkshopDraft(dupCast, {}).ok, false);
+  const dupFact = cloneWorkshopDraft(draft); dupFact.hidden.facts[1]!.ref = "f1";
+  const dv = validateWorkshopDraft(dupFact, {});
+  assert.equal(dv.ok, false); assert.ok(dv.errors.some(e => e.includes("重复的隐藏事实 ref")));
+  // 发布：三类同名 ref 各自映射成不同正式 id，knows / 线索 / 秘密 body 不串
+  const pub = await call("POST", "/api/workshop/publish", { draft, myCharacterRef: "c1", mode: "immersive" });
+  assert.equal(pub.status, 201, pub.text);
+  const snap = (await call("GET", "/api/scripts/" + pub.json.scriptId)).json;
+  assert.equal(snap.facts.length, 3); assert.equal(new Set(snap.facts.map((f: any) => f.id)).size, 3);
+  const f0 = snap.facts.find((f: any) => f.content.includes("潮水退去后"));
+  const f1 = snap.facts.find((f: any) => f.content.includes("账簿被藏在"));
+  const f2 = snap.facts.find((f: any) => f.content.includes("地基下埋着"));
+  assert.ok(f0 && f1 && f2); assert.notEqual(f0.id, f1.id); assert.notEqual(f1.id, f2.id);
+  const my = snap.characters.find((c: any) => c.id === snap.script.playerCharacterId);
+  const npc = snap.characters.find((c: any) => c.name === "白禾");
+  assert.ok(my.state.knows.includes(f0.id) && !my.state.knows.includes(f1.id) && !my.state.knows.includes(f2.id), "玩家只知公开事实（同名 ref 不串到隐藏事实）");
+  assert.ok(npc.state.knows.includes(f0.id) && npc.state.knows.includes(f1.id) && !npc.state.knows.includes(f2.id));
+  assert.ok(String(npc.profile.privateNotes || "").includes("白禾知道账簿的下落"));
+  assert.equal(snap.threads.length, 1); assert.ok(snap.threads[0].title.includes("失踪的账簿"));
+  assert.equal(new Set(snap.characters.map((c: any) => c.id)).size, 3);
+  assert.ok(snap.scenes[0].cast.includes(my.id) && snap.scenes[0].cast.includes(npc.id));
 });

@@ -165,6 +165,21 @@ function normalizePublicFact(raw: unknown): WorkshopPublicFactDraft | null {
   return { ref: r.ref, content, certainty: clamp01(r.certainty, 0.9) };
 }
 
+/** 对不作为引用目标的集合（事实 / 线索 / 秘密 / 设定）自动去重 ref：模型常把多条都写成 f1；仅在集合内部唯一即可。 */
+function dedupeItemRefs<T extends { ref: string }>(items: T[], prefix: string): T[] {
+  const used = new Set<string>();
+  return items.map((it, i) => {
+    let ref = it.ref;
+    if (!ref || used.has(ref)) {
+      let n = i + 1; let cand = prefix + n;
+      while (used.has(cand)) { n++; cand = prefix + n; }
+      ref = cand;
+    }
+    used.add(ref);
+    return { ...it, ref };
+  });
+}
+
 /** 归一化并截断模型生成的公开区（schema 见 docs/M4-WORKSHOP.md §7.2）。结构性缺项返回 null（触发重试）。 */
 export function normalizePublicDraft(raw: unknown): WorkshopPublicDraft | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -177,9 +192,11 @@ export function normalizePublicDraft(raw: unknown): WorkshopPublicDraft | null {
   const locations: WorkshopLocationDraft[] = [];
   for (const x of src.locations.slice(0, WORKSHOP_LIMITS.locationsMax)) { const n = normalizeLocation(x); if (n) locations.push(n); }
   if (locations.length < WORKSHOP_LIMITS.locationsMin || locations.length > WORKSHOP_LIMITS.locationsMax) return null;
+  if (new Set(locations.map(l => l.ref)).size !== locations.length) return null;
   const cast: WorkshopCastDraft[] = [];
   for (const x of src.cast.slice(0, WORKSHOP_LIMITS.castMax)) { const n = normalizeCast(x); if (n) cast.push(n); }
   if (cast.length < WORKSHOP_LIMITS.castMin || cast.length > WORKSHOP_LIMITS.castMax) return null;
+  if (new Set(cast.map(c => c.ref)).size !== cast.length) return null;
   const scene = normalizeScene(src.openingScene);
   if (!scene || !scene.title) return null;
   if (!scene.locationRef && locations[0]) scene.locationRef = locations[0].ref;
@@ -191,6 +208,8 @@ export function normalizePublicDraft(raw: unknown): WorkshopPublicDraft | null {
   if (Array.isArray(src.starterLore)) for (const x of src.starterLore.slice(0, WORKSHOP_LIMITS.starterLoreMax)) { const n = normalizeLore(x); if (n) starterLore.push(n); }
   const starterFacts: WorkshopPublicFactDraft[] = [];
   if (Array.isArray(src.starterFacts)) for (const x of src.starterFacts.slice(0, WORKSHOP_LIMITS.starterFactsMax)) { const n = normalizePublicFact(x); if (n) starterFacts.push(n); }
+  const loreDeduped = dedupeItemRefs(starterLore, "lore");
+  const factsDeduped = dedupeItemRefs(starterFacts, "f");
   return {
     title, premise,
     intro: str(src.intro, WORKSHOP_LIMITS.intro),
@@ -198,7 +217,7 @@ export function normalizePublicDraft(raw: unknown): WorkshopPublicDraft | null {
     style: str(src.style, WORKSHOP_LIMITS.style),
     narratorTone: str(src.narratorTone, WORKSHOP_LIMITS.narratorTone),
     rules: strArray(src.rules, WORKSHOP_LIMITS.rules, 200),
-    locations, cast, openingScene: scene, starterLore, starterFacts,
+    locations, cast, openingScene: scene, starterLore: loreDeduped, starterFacts: factsDeduped,
   };
 }
 
@@ -254,7 +273,9 @@ export function normalizeHiddenDraft(raw: unknown): WorkshopHiddenDraft | null {
   if (Array.isArray(src.secrets)) for (const x of src.secrets.slice(0, WORKSHOP_LIMITS.secretsMax)) { const n = normalizeSecret(x); if (n) secrets.push(n); }
   const revealPlan: WorkshopRevealDraft[] = [];
   if (Array.isArray(src.revealPlan)) for (const x of src.revealPlan.slice(0, WORKSHOP_LIMITS.revealMax)) { const n = normalizeReveal(x); if (n) revealPlan.push(n); }
-  return { facts, threads, secrets, revealPlan };
+  return {
+    facts: dedupeItemRefs(facts, "f"), threads: dedupeItemRefs(threads, "t"), secrets: dedupeItemRefs(secrets, "s"), revealPlan,
+  };
 }
 
 /** 深度克隆（草案全是 JSON 数据）。 */
@@ -359,24 +380,26 @@ export function validateWorkshopDraft(input: unknown, opts: ValidateWorkshopOpti
   if (errors.length) return { ok: false, errors, warnings, publicLeak: false, checks };
 
   const locations = p.locations; const cast = p.cast; const facts = h.facts; const threads = h.threads; const secrets = h.secrets; const reveal = h.revealPlan;
-  const refs = new Set<string>();
-  const addRef = (kind: string, ref: unknown) => {
+  // ref 只在各自集合内唯一：公开事实与隐藏事实 / 线索 / 秘密 / 设定各自独立命名空间（模型常把公开事实与隐藏事实都编成 f1/f2）。
+  const refsByScope = new Map<string, Set<string>>();
+  const addRef = (scope: string, kind: string, ref: unknown) => {
     if (!isWorkshopRef(ref)) { fail(kind + " ref 不合法：" + String(ref), "references"); return; }
-    if (refs.has(ref)) { fail("重复的 ref：" + ref, "references"); return; }
-    refs.add(ref);
+    let set = refsByScope.get(scope);
+    if (!set) { set = new Set<string>(); refsByScope.set(scope, set); }
+    if (set.has(ref)) { fail("重复的" + kind + " ref：" + ref, "references"); return; }
+    set.add(ref);
   };
-  for (const l of locations) { addRef("地点", l.ref); if (!l.name?.trim()) fail("地点缺少名称", "references"); }
-  for (const c of cast) { addRef("人物", c.ref); if (!c.name?.trim()) fail("人物缺少姓名", "cast"); else if (c.name.length > WORKSHOP_LIMITS.castName) fail("人物名过长：" + c.name, "cast"); if (c.publicBio && c.publicBio.length > WORKSHOP_LIMITS.publicBio) fail("人物公开简介过长：" + c.name, "cast"); if (!["lead", "recurring", "arc", "bit"].includes(c.tier)) fail("人物层级不合法：" + c.name, "cast"); }
-  for (const lo of p.starterLore || []) addRef("设定", lo.ref);
-  for (const f of p.starterFacts || []) addRef("公开事实", f.ref);
-  for (const f of facts) addRef("隐藏事实", f.ref);
-  for (const t of threads) addRef("线索", t.ref);
-  for (const s of secrets) addRef("秘密", s.ref);
+  for (const l of locations) { addRef("location", "地点", l.ref); if (!l.name?.trim()) fail("地点缺少名称", "references"); }
+  for (const c of cast) { addRef("cast", "人物", c.ref); if (!c.name?.trim()) fail("人物缺少姓名", "cast"); else if (c.name.length > WORKSHOP_LIMITS.castName) fail("人物名过长：" + c.name, "cast"); if (c.publicBio && c.publicBio.length > WORKSHOP_LIMITS.publicBio) fail("人物公开简介过长：" + c.name, "cast"); if (!["lead", "recurring", "arc", "bit"].includes(c.tier)) fail("人物层级不合法：" + c.name, "cast"); }
+  for (const lo of p.starterLore || []) addRef("lore", "设定", lo.ref);
+  for (const f of p.starterFacts || []) addRef("starterFact", "公开事实", f.ref);
+  for (const f of facts) addRef("hiddenFact", "隐藏事实", f.ref);
+  for (const t of threads) addRef("thread", "线索", t.ref);
+  for (const s of secrets) addRef("secret", "秘密", s.ref);
   // 人物姓名唯一
   const names = new Set<string>();
   for (const c of cast) { const n = String(c.name || "").trim().toLowerCase(); if (n && names.has(n)) fail("人物姓名重复：" + c.name, "cast"); names.add(n); }
   const castRefs = new Set(cast.map(c => c.ref)); const locRefs = new Set(locations.map(l => l.ref));
-  const starterFactRefs = new Set((p.starterFacts || []).map(f => f.ref));
   const checkCastRef = (label: string, ref: unknown) => { if (typeof ref !== "string" || !castRefs.has(ref)) fail(label + " 引用了不存在的人物：" + String(ref), "references"); };
   const checkLocRef = (label: string, ref: unknown) => { if (typeof ref !== "string" || !locRefs.has(ref)) fail(label + " 引用了不存在的地点：" + String(ref), "references"); };
   for (const c of cast) {
@@ -417,7 +440,6 @@ export function validateWorkshopDraft(input: unknown, opts: ValidateWorkshopOpti
     if (!sf.content?.trim()) fail("公开事实缺少内容：" + sf.ref, "knowledge");
     if (Array.isArray(sf.content) || String(sf.content || "").length > WORKSHOP_LIMITS.starterFactContent) fail("公开事实过长：" + sf.ref, "knowledge");
   }
-  for (const sf of p.starterFacts || []) { if (sf.ref && !starterFactRefs.has(sf.ref)) fail("公开事实 ref 引用不一致：" + sf.ref, "knowledge"); }
   // playable 约束
   const hiddenKnowers = new Set<string>();
   for (const f of facts) for (const r of f.knownByRefs || []) hiddenKnowers.add(r);

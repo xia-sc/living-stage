@@ -220,18 +220,24 @@ export function publishWorkshopDraft(repo: Repo, input: { draft: unknown; myChar
     return { status: 200, result: { scriptId: existing.id, branchId: branch.id, firstChapterId: ch ? ch.id : "", firstSceneId: sc ? sc.id : "", warnings: v.warnings } };
   }
   const scriptId = shortId("script");
-  const refToId = new Map<string, string>();
-  for (const c of draft.public.cast) refToId.set(c.ref, shortId("ws-c"));
-  for (const l of draft.public.locations) refToId.set(l.ref, shortId("ws-l"));
-  for (const f of draft.public.starterFacts) refToId.set(f.ref, shortId("ws-f"));
-  for (const f of draft.hidden.facts) refToId.set(f.ref, shortId("ws-f"));
-  for (const t of draft.hidden.threads) refToId.set(t.ref, shortId("ws-t"));
-  for (const s of draft.hidden.secrets) refToId.set(s.ref, shortId("ws-s"));
-  for (const lo of draft.public.starterLore) refToId.set(lo.ref, shortId("ws-lore"));
-  const idOf = (ref: string) => refToId.get(ref) || "";
+  // 各集合 ref 独立命名空间（公开事实与隐藏事实可能都用 f1/f2，不能共用一个 Map 互相覆盖）。
+  const castIds = new Map<string, string>();
+  const locIds = new Map<string, string>();
+  const starterFactIdsByRef = new Map<string, string>();
+  const hiddenFactIdsByRef = new Map<string, string>();
+  const threadIdsByRef = new Map<string, string>();
+  const loreIdsByRef = new Map<string, string>();
+  for (const c of draft.public.cast) castIds.set(c.ref, shortId("ws-c"));
+  for (const l of draft.public.locations) locIds.set(l.ref, shortId("ws-l"));
+  for (const f of draft.public.starterFacts) starterFactIdsByRef.set(f.ref, shortId("ws-f"));
+  for (const f of draft.hidden.facts) hiddenFactIdsByRef.set(f.ref, shortId("ws-f"));
+  for (const t of draft.hidden.threads) threadIdsByRef.set(t.ref, shortId("ws-t"));
+  for (const lo of draft.public.starterLore) loreIdsByRef.set(lo.ref, shortId("ws-lore"));
+  const castId = (ref: string) => castIds.get(ref) || "";
+  const locId = (ref: string) => locIds.get(ref) || "";
   const chapterId = shortId("ws-ch"); const sceneId = shortId("ws-sc");
-  const starterFactIds = draft.public.starterFacts.map(f => idOf(f.ref));
-  const hiddenFacts = draft.hidden.facts.map(f => ({ id: idOf(f.ref), content: f.content, certainty: Math.max(0, Math.min(1, f.certainty)), knownByRefs: f.knownByRefs || [] }));
+  const starterFactIds = draft.public.starterFacts.map(f => starterFactIdsByRef.get(f.ref) || "");
+  const hiddenFacts = draft.hidden.facts.map(f => ({ id: hiddenFactIdsByRef.get(f.ref) || "", content: f.content, certainty: Math.max(0, Math.min(1, f.certainty)), knownByRefs: f.knownByRefs || [] }));
   const secretsBySubject = new Map<string, string[]>();
   for (const s of draft.hidden.secrets) { const arr = secretsBySubject.get(s.subjectRef) || []; arr.push(s.text); secretsBySubject.set(s.subjectRef, arr); }
   const cast = draft.public.cast;
@@ -243,34 +249,34 @@ export function publishWorkshopDraft(repo: Repo, input: { draft: unknown; myChar
     const notes = secretsBySubject.get(c.ref);
     if (notes && notes.length) profile.privateNotes = notes.join("\n");
     return {
-      id: idOf(c.ref), name: c.name, profile,
+      id: castId(c.ref), name: c.name, profile,
       tier: c.tier, scope: c.tier === "arc" ? "chapter" : c.tier === "bit" ? "scene" : "script", scopeRef: c.tier === "arc" ? chapterId : c.tier === "bit" ? sceneId : null,
       lifecycle: "active",
-      state: { locationId: idOf(c.initialLocationRef) || idOf(draft.public.locations[0]?.ref || ""), mood: c.mood || "", goals: c.goals || [], inventory: c.inventory || [], knows: [...starterFactIds, ...owns] },
+      state: { locationId: locId(c.initialLocationRef) || locId(draft.public.locations[0]?.ref || ""), mood: c.mood || "", goals: c.goals || [], inventory: c.inventory || [], knows: [...starterFactIds, ...owns] },
     };
   });
-  const locations = draft.public.locations.map(l => ({ id: idOf(l.ref), name: l.name, description: l.description || "", exits: [] as string[], conditions: [] as string[] }));
+  const locations = draft.public.locations.map(l => ({ id: locId(l.ref), name: l.name, description: l.description || "", exits: [] as string[], conditions: [] as string[] }));
   const title = draft.public.title.trim();
   const chapterTitle = ("第一章 · " + title).slice(0, 80);
   const now = new Date().toISOString();
   const meta: ScriptMeta = {
     id: scriptId, title, premise: draft.public.premise, intro: draft.public.intro || "", mode,
-    ...(myRef ? { playerCharacterId: idOf(myRef) } : {}),
+    ...(myRef ? { playerCharacterId: castId(myRef) } : {}),
     style: draft.public.style || "", narratorTone: draft.public.narratorTone || "", rules: draft.public.rules || [],
     source: "workshop", tags: draft.public.tags || [],
     workshop: { draftVersion: 1, draftId: draft.draftId, seed: draft.seed, ...(input.model ? { model: input.model } : {}), generatedAt: now, edited: false },
   };
   const chapters = [{ id: chapterId, scriptId, title: chapterTitle, goal: draft.public.openingScene.goal || "", synopsis: draft.public.premise || "", state: "open" as const, summary: "" }];
   const scenes = [{
-    id: sceneId, scriptId, chapterId, title: draft.public.openingScene.title, locationId: idOf(draft.public.openingScene.locationRef),
+    id: sceneId, scriptId, chapterId, title: draft.public.openingScene.title, locationId: locId(draft.public.openingScene.locationRef),
     time: draft.public.openingScene.time || "", mood: draft.public.openingScene.mood || "", goal: draft.public.openingScene.goal || "",
     entryCondition: draft.public.openingScene.entryCondition || "", exitCondition: draft.public.openingScene.exitCondition || "",
-    cast: draft.public.openingScene.onstageRefs.map(idOf), ensemble: draft.public.openingScene.ensemble || [], state: "open" as const, summary: "", order: 0,
+    cast: draft.public.openingScene.onstageRefs.map(castId), ensemble: draft.public.openingScene.ensemble || [], state: "open" as const, summary: "", order: 0,
   }];
-  const lore = draft.public.starterLore.map(lo => ({ id: idOf(lo.ref), scriptId, title: lo.title, content: lo.content || "", keys: lo.keys || [], constant: !!lo.constant }));
-  const threads = draft.hidden.threads.map(t => ({ id: idOf(t.ref), scriptId, title: t.title, status: t.status || "open", note: t.note || "", relatedCharacters: (t.relatedRefs || []).map(idOf).filter(Boolean) }));
+  const lore = draft.public.starterLore.map(lo => ({ id: loreIdsByRef.get(lo.ref) || "", scriptId, title: lo.title, content: lo.content || "", keys: lo.keys || [], constant: !!lo.constant }));
+  const threads = draft.hidden.threads.map(t => ({ id: threadIdsByRef.get(t.ref) || "", scriptId, title: t.title, status: t.status || "open", note: t.note || "", relatedCharacters: (t.relatedRefs || []).map(castId).filter(Boolean) }));
   const facts = [
-    ...draft.public.starterFacts.map(f => ({ id: idOf(f.ref), scriptId, content: f.content, certainty: Math.max(0, Math.min(1, f.certainty)), sourceTurnId: null })),
+    ...draft.public.starterFacts.map(f => ({ id: starterFactIdsByRef.get(f.ref) || "", scriptId, content: f.content, certainty: Math.max(0, Math.min(1, f.certainty)), sourceTurnId: null })),
     ...hiddenFacts.map(f => ({ id: f.id, scriptId, content: f.content, certainty: f.certainty, sourceTurnId: null })),
   ];
   const { scriptId: createdId, branchId } = repo.createScript({ meta, characters, locations, chapters, scenes, lore, threads, facts });
