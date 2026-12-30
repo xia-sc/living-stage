@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1286 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1289 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1296,3 +1296,6 @@
 | 1286 | 将永久删除该剧本的全部内容：章、场、人物、地点、设定、线索、事实、分支、回合、事件、摘要与工坊来源信息；此操作不可撤销。 | This permanently deletes everything in the script: chapters, scenes, characters, locations, lore, threads, facts, branches, turns, events, summaries, and workshop source info. This cannot be undone. |
 | 1287 | 删除中… | Deleting… |
 | 1288 | 确认删除 | Confirm delete |
+| 1289 | 重抽方向（可选） | Redraw direction (optional) |
+| 1290 | 告诉模型想在哪方面微调，例如：更克制、少对白、加强悬念… | Tell the model how to fine-tune, e.g. more restrained, less dialogue, stronger suspense… |
+| 1291 | 仅本次重抽使用；不会覆盖上面的隔离与引用规则。 | Used for this redraw only; it does not override the isolation and reference rules above. |

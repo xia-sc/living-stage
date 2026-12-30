@@ -118,9 +118,9 @@ export async function workshopDrawStream(seed: WorkshopSeed, onPhase: (phase: st
   if (!result) throw new ApiError(__t("服务器未返回草案"), 500);
   return result;
 }
-/** M4 剧本工坊：单区 / 整卡重抽（locks 为已编辑字段路径，服务端保留；model 可选）。 */
-export async function workshopRedraw(draft: WorkshopDraft, section: WorkshopSection, locks: string[], opts?: { signal?: AbortSignal; model?: string }): Promise<WorkshopDrawResult> {
-  return request<WorkshopDrawResult>("POST", "/api/workshop/redraw", { draft, section, locks, ...(opts?.model ? { model: opts.model } : {}) }, opts ? { signal: opts.signal } : undefined);
+/** M4 剧本工坊：单区 / 整卡重抽（locks 为已编辑字段路径，服务端保留；model / direction 可选）。 */
+export async function workshopRedraw(draft: WorkshopDraft, section: WorkshopSection, locks: string[], opts?: { signal?: AbortSignal; model?: string; direction?: string }): Promise<WorkshopDrawResult> {
+  return request<WorkshopDrawResult>("POST", "/api/workshop/redraw", { draft, section, locks, ...(opts?.model ? { model: opts.model } : {}), ...(opts?.direction ? { direction: opts.direction } : {}) }, opts ? { signal: opts.signal } : undefined);
 }
 /** M4 剧本工坊：校验（发布前检查；不写库）。 */
 export async function workshopValidate(draft: WorkshopDraft, myCharacterRef?: string | null, mode?: "immersive" | "director", opts?: { signal?: AbortSignal }): Promise<WorkshopValidationResult> {

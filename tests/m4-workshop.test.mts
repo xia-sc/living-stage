@@ -182,6 +182,11 @@ test("M4 ③ playable 确定性兜底与公开预览", () => {
   const tp = buildWorkshopTruthPrompt({ seed, publicDraft: d.public, currentHidden: d.hidden, section: "hidden" });
   assert.ok(tp.system.includes("subjectRef 是秘密关于谁") && tp.system.includes("不得包含任何 playable=true") && tp.system.includes("knownByRefs") && tp.system.includes("English"));
   assert.ok(tp.user.includes(d.public.title) && tp.user.includes("现有隐藏草案"));
+  // 重抽方向输入：作为写作方向提示进入提示词，但不改变隔离 / 引用 / 格式规则
+  const pd = buildWorkshopPremisePrompt({ seed, currentPublic: d.public, section: "public", direction: "更克制，少一些对白" });
+  assert.ok(pd.system.includes("【用户微调方向】更克制，少一些对白") && pd.system.includes("仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离与引用规则"));
+  const td = buildWorkshopTruthPrompt({ seed, publicDraft: d.public, currentHidden: d.hidden, section: "hidden", direction: "加强悬念" });
+  assert.ok(td.system.includes("【用户微调方向】加强悬念") && td.system.includes("不得改变输出结构"));
 });
 
 test("M4 ④ HTTP 抽卡（JSON + SSE）、重试、校验失败不落库；缺适配器 501", async (t) => {
@@ -279,6 +284,19 @@ test("M4 ⑤ 重抽：单区替换、已编辑字段（locks）保留、隐藏�
   const r5 = await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [], model: "custom/redraw-model" });
   assert.equal(r5.status, 200, r5.text);
   assert.equal(premiseCalls[0]!.model, "custom/redraw-model");
+  // 重抽方向（可选）：公开区 → premise 请求；隐藏区 → truth 请求；空 / 超长 / 非字符串校验
+  premiseCalls.length = 0; truthCalls.length = 0;
+  const r6 = await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [], direction: "  更克制，少对白  " });
+  assert.equal(r6.status, 200, r6.text);
+  assert.equal(premiseCalls[0]!.direction, "更克制，少对白");
+  const r7 = await call("POST", "/api/workshop/redraw", { draft: base, section: "hidden", locks: [], direction: "加强悬念" });
+  assert.equal(r7.status, 200, r7.text);
+  assert.equal(truthCalls[0]!.direction, "加强悬念");
+  assert.equal((await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [], direction: 123 })).status, 400);
+  assert.equal((await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [], direction: "x".repeat(301) })).status, 400);
+  premiseCalls.length = 0;
+  const r8 = await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [], direction: "   " });
+  assert.equal(r8.status, 200, r8.text); assert.equal(premiseCalls[0]!.direction, undefined);
 });
 
 test("M4 ⑥ 校验端点 + 发布事务：1 章 1 场、knows / privateNotes / 来源 / 0 回合 0 事件；幂等；失败不落库", async (t) => {

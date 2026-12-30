@@ -1287,4 +1287,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "将永久删除该剧本的全部内容：章、场、人物、地点、设定、线索、事实、分支、回合、事件、摘要与工坊来源信息；此操作不可撤销。": "This permanently deletes everything in the script: chapters, scenes, characters, locations, lore, threads, facts, branches, turns, events, summaries, and workshop source info. This cannot be undone.",
   "删除中…": "Deleting…",
   "确认删除": "Confirm delete",
+  "重抽方向（可选）": "Redraw direction (optional)",
+  "告诉模型想在哪方面微调，例如：更克制、少对白、加强悬念…": "Tell the model how to fine-tune, e.g. more restrained, less dialogue, stronger suspense…",
+  "仅本次重抽使用；不会覆盖上面的隔离与引用规则。": "Used for this redraw only; it does not override the isolation and reference rules above.",
 };

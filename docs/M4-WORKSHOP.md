@@ -111,7 +111,7 @@
 
 - 主栏 · 公开引子卡（`PUBLIC PREMISE`，金描边）：徽章「公开引子 · 会出现在首页与剧本介绍」；可编辑标题（大号衬线）、一句话前提、公开介绍（设计图用纯文本编辑示意；实现用现有 `marked + DOMPurify` 渲染 Markdown）、题材 / 基调标签 + 校验徽章「公开引子 · 0 处隐藏真相泄露」、文风、旁白口吻、规则 / 写作边界 chips（含 + 添加）；右上「重抽公开引子」。下方第一场摘要卡：`第一章 · 退潮之后 / 第一场 · 潮汐钟楼`、地点、时间 / 氛围、本场目的、在场人物，徽章「第一场 · 已生成」。
 - 人物候选（4 位，2×2）：公开简介可逐字编辑；姓名、层级建议（lead / recurring / arc）、身份、公开简介、初始位置 / 目标 / 情绪；沈砚标记「主演 · 可扮演」，其余 3 位为 NPC（是否在场开关、增删与上限 5 等在实现时补齐）。右上「重抽人物」。
-- 隐藏真相（**全宽**，密封虚线面板，默认展开可收起；`PRIVATE · 仅作者与导演视角可见`）：设计图为三栏：
+- 隐藏真相（**全宽**，密封虚线面板，**默认折叠**；点「展开隐藏真相」先弹出二次确认（提示包含剧透），确认后才展开；「收起隐藏真相」无需确认；`PRIVATE · 仅作者与导演视角可见`）：设计图为三栏：
   - 左栏「世界真相 · 隐藏事实（3）」：内容可编辑、确定度提示、「谁知道」角色 chips（`hidden` 小标签区分）；事实归属到角色。
   - 中栏「线索真相（2）」：每条标题 / 状态 / 真相 note 与关联角色；下方「我的视角只显示」公开钩子胶囊（如「钟楼停在零点，没有人来修」）。
   - 右栏「人物秘密（2）」+「揭晓节奏」：每个角色 1 句不公开的秘密 / 隐瞒点及谁知道；揭晓节奏写第一场 → 中段 → 终局的节奏（对应 §7.2 `hidden.secrets` / `revealPlan`）。
@@ -242,6 +242,7 @@
   2. `performWorkshopTruth`：输入公开区 + seed（+ 可选已编辑的公开区摘要）→ 输出 `hidden.facts / threads / secrets / revealPlan` + `knownByRefs`（引用已有 ref）、每人物 `playable` 标记（至少 1 位 true）；可另给 `suggestedPlayerRef` 建议，但以确定校验为准；SSE 阶段 `truth`。
   - 备选单次调用输出完整 `public + hidden`（省 1 次、JSON 复杂、失败率高、重抽要全重写）；MVP 建议 2 次，失败只重试失败阶段；重抽公开区时隐藏区重新校验或要求同步重生成（防公开与隐藏不一致）。
 - SSE 事件（建议）：`phase`（understand / premise / cast / truth / validate / done）、`preview`（可选）、`draft`（完整草案）、`error`（可重试 / 不可重试）；`POST /api/workshop/draw` 可返回 SSE 或非流式 JSON（与现有 `turns` / `auto-run` 风格一致）；取消为协作式（客户端断开 / cancel 标记）。重抽单区用 `POST /api/workshop/redraw`。
+- **重抽方向（direction，可选）**：`POST /api/workshop/redraw` 接受 `direction?: string`（trim 后 ≤300 字符，否则 400）；作为「【用户微调方向】…」附在对应阶段提示词（public / cast / scene → premise 提示词；hidden → truth 提示词）并明确仅作写作方向、仍须遵守 JSON 结构 / 数量 / 长度 / 公开隐藏隔离 / 引用 / playable 规则；`WorkshopPremiseRequest / WorkshopTruthRequest` 增 `direction?`；前端 Step 2 工具栏下新增「重抽方向（可选）」输入框（300 字限制、重抽中禁用），对该步所有单区 / 整卡重抽生效。
 - 成本提示（UI）：`约 1–2 次摘要档位调用（推荐分阶段 2 次）· 10–30 秒`；重抽单区约 1 次调用。记录 `workshop` 元数据（model / generatedAt）但不暴露密钥。
 - **指定模型（可选）**：Step 1 增「生成模型（可选）」输入框（带当前 settings 的 summary / stage / scribe 模型 datalist 建议，`localStorage["lsp-workshop-model"]` 记住）；`POST /api/workshop/draw` / `/redraw` / `/publish` 接受可选 `model`（trim 后 1–200 字符，仅允许 `[A-Za-z0-9._:/@+-]`，否则 400）；适配器用 `req.model || summaryModel || scribeModel || stageModel`；发布记入 `ScriptMeta.workshop.model`；留空沿用模型设置的摘要档位模型。
 
@@ -279,7 +280,7 @@
 | 方法 / 路径 | 用途 | 请求 | 响应 |
 | --- | --- | --- | --- |
 | `POST /api/workshop/draw` | 抽卡（SSE 或 JSON） | `{ seed, model?, locks?, draftId? }` | SSE：`phase` / `draft` / `error`；或 `{ draft, warnings? }` |
-| `POST /api/workshop/redraw` | 单区 / 整卡重抽 | `{ draftId?, draft, section: public\|cast\|scene\|hidden\|all, locks?, seed, model? }` | 更新后的 `draft` / `{ draft, warnings? }`；已编辑区默认保留（`locks`） |
+| `POST /api/workshop/redraw` | 单区 / 整卡重抽 | `{ draftId?, draft, section: public\|cast\|scene\|hidden\|all, locks?, seed, model?, direction? }` | 更新后的 `draft` / `{ draft, warnings? }`；已编辑区默认保留（`locks`）；`direction` 为本次微调方向（≤300 字符） |
 | `POST /api/workshop/validate`（可选） | 编辑后的实时校验 | `{ draft, myCharacterRef?, mode? }` | `{ ok, errors[], warnings[], publicLeak: bool }` |
 | `POST /api/workshop/publish` | 确认创建剧本 | `{ draft, myCharacterRef?: string\|null, mode: immersive\|director, model? }` | 201（新建）/ 200（同 `draftId` 幂等返回已有）`{ scriptId, branchId, firstChapterId, firstSceneId, warnings? }`；400/409/422 错误 JSON |
 | `GET /api/workshop/drafts`（可选） | 本地 / 服务端恢复草稿 | — | 草稿列表（后续服务端会话；MVP 前端 localStorage 可不需要） |
@@ -378,4 +379,5 @@
 - **实现**：`packages/engine/src/workshop.ts`（归一化 / 校验 / 隔离 / playable 兜底 / 公开预览）、`packages/server/src/workshop.ts`（抽卡 / 重抽合并 / 发布事务与幂等）、`packages/server/src/llm.ts`（`performWorkshopPremise? / performWorkshopTruth?` + 提示词 + 脚本化草案）、`packages/server/src/server.ts`（`/api/workshop/draw|redraw|validate|publish`）、`packages/web/src/workshop.tsx` + `styles.css`（五步流程、本地草稿、离开确认、四语言文案 `__t` / `i18n-en.ts` / glossary）、`manage.tsx`（剧本 `tags`、人物 `privateNotes`）、`App.tsx`（第 4 视图 `workshop` 与首页入口）、`types.ts`（`ScriptMeta.source / tags / workshop`）、`repo.ts`（`updateScriptMeta` 合并新字段）、`package.ts`（`SCRIPT_FIELDS` / manifest / 往返保留）。
 - **自动化**：`tests/m4-workshop.test.mts`（7 组：纯函数归一化；校验 / 隔离 / 引用 / playable / 可达性 warning；playable 兜底与预览、提示词；HTTP 抽卡 JSON + SSE + 重试 + 失败不落库 + 适配器缺失 501；重抽单区 + locks 保留 + 隐藏项锁 + 非法草案 400；校验端点 + 发布事务 / 幂等 / 方向校验 / 标签 PATCH；`.lspkg` 往返保留 source / tags / workshop）。`npm test`、`npm run typecheck`、`npm run build:web` 通过。
 - **真实模型实测与修正（2026-12-30）**：对 3 个 seed 直接调用真实模型两阶段生成，实测失败类型为：① 公开事实与隐藏事实同名 ref（已改为按集合命名空间判重 + 发布分集合 id 映射）；② 隐藏备注自然复用公开介绍短句（如「报房价一分不多收」）导致隔离误报（已改为最长连续公共子串 ≥6 字且覆盖隐藏文本 ≥60% 才判泄露；3 个 seed 重测 3/3 通过，约 47–50 秒/次）；③ 模型把地点 ref `l1` 写进 `relatedRefs / knownByRefs`（生成后 `sanitizeWorkshopHiddenRefs` 过滤为仅保留 cast ref，提示词明确 relatedRefs 只能填人物）；④ 公开区引用错误仅重试公开区（`workshopPublicRefErrors`）。另增「生成模型（可选）」输入与接口 `model?` 透传。
+- **追加（2026-12-30 新反馈）**：所有重抽（公开引子 / 人物 / 第一场 / 隐藏真相 / 整张）共用 Step 2 的「重抽方向（可选）」输入框，填写后随 `direction` 传给对应阶段模型作为本次微调写作方向（≤300 字符，校验失败 400），不改变隔离 / 引用 / 数量 / 锁定规则；重抽期间输入与按钮一起禁用。提示词测试与 HTTP 透传测试已覆盖。
 - **边界**：MVP 只做一章一场 + 0 回合 0 事件；不生成封面 / 开场回合；不防技术型读取（体验层软锁）；草稿只在本机 localStorage；真实模型冒烟（固定 3 个 seed + 人工复核）按 §11.2 另开任务执行。

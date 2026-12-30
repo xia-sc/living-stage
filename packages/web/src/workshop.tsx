@@ -269,7 +269,9 @@ function SceneEditor({ draft, mutate }: SecProps) {
 }
 
 function HiddenEditor({ draft, mutate, toggleLock }: SecProps & { toggleLock: (path: string) => void }) {
-  const [open, setOpen] = useState(true);
+  // 默认折叠：展开隐藏真相会剧透，需二次确认；收起无需确认。
+  const [open, setOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const p = draft.public; const h = draft.hidden;
   const cast = p.cast;
   return (
@@ -277,9 +279,22 @@ function HiddenEditor({ draft, mutate, toggleLock }: SecProps & { toggleLock: (p
       <div className="ws-card-head">
         <h2>{__t("隐藏真相")}</h2>
         <span className="ws-badge danger">{__t("PRIVATE · 仅作者与导演视角可见")}</span>
-        <button className="btn sm ghost" type="button" aria-expanded={open} aria-controls="ws-hidden-panel" onClick={() => setOpen(v => !v)}>{open ? __t("收起隐藏真相") : __t("展开隐藏真相")}</button>
+        <button className="btn sm ghost" type="button" aria-expanded={open} aria-controls="ws-hidden-panel" onClick={() => { if (open) setOpen(false); else setConfirmOpen(true); }}>{open ? __t("收起隐藏真相") : __t("展开隐藏真相")}</button>
       </div>
       <p className="ws-hint">{__t("隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏不会进入公开引子与首页；我的视角只显示线索标题与公开钩子。当前阶段不防技术型读取（快照与开发者工具仍全量）。")}</p>
+      {!open ? <p className="ws-hint">{__t("默认折叠以防剧透；展开前会再次确认。")}</p> : null}
+      {confirmOpen ? (
+        <div className="ws-overlay" role="dialog" aria-modal="true" aria-label={__t("展开隐藏真相确认")}>
+          <div className="ws-modal">
+            <h2>{__t("隐藏真相包含剧透")}</h2>
+            <p className="ws-hint">{__t("展开后将显示隐藏事实、线索真相、人物秘密与揭晓节奏；如果你正在以「我的视角」游玩，请确认你想提前看到答案。")}</p>
+            <div className="ws-actions">
+              <button className="btn ghost" type="button" onClick={() => setConfirmOpen(false)}>{__t("取消")}</button>
+              <button className="btn primary" type="button" onClick={() => { setConfirmOpen(false); setOpen(true); }}>{__t("确认展开")}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {open ? (
         <div id="ws-hidden-panel">
           <div className="ws-subcard">
@@ -371,6 +386,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
   const [drawingHidden, setDrawingHidden] = useState(false);
   const drawAbortRef = useRef<AbortController | null>(null);
   const [redrawing, setRedrawing] = useState<WorkshopSection | null>(null);
+  const [redrawDirection, setRedrawDirection] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [errorText, setErrorText] = useState("");
   const [notice, setNotice] = useState("");
@@ -506,7 +522,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     const useLocks = Array.from(new Set([...computeLocks(draft, baseline), ...lockedExtra]));
     setRedrawing(section); setErrorText(""); setNotice("");
     try {
-      const r = await workshopRedraw(draft, section, useLocks, { model: chosenModel });
+      const r = await workshopRedraw(draft, section, useLocks, { model: chosenModel, direction: redrawDirection.trim() || undefined });
       const nb = clone(r.draft);
       for (const p of useLocks) { const v = getPath(baseline, p); if (v !== undefined) setPath(nb, p, clone(v)); }
       setPrevious(prev => [{ draft: prevDraft, baseline: prevBaseline }, ...prev].slice(0, MAX_PREVIOUS));
@@ -725,6 +741,13 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                 <button className="btn sm" type="button" disabled={!!redrawing} onClick={() => void doRedraw("hidden")}>{redrawing === "hidden" ? __t("重抽中…") : __t("重抽隐藏真相")}</button>
                 <button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={() => void doRedraw("all")}>{redrawing === "all" ? __t("重抽中…") : __t("重抽整张")}</button>
               </div>
+            </div>
+            <div className="ws-redraw-bar">
+              <label className="ws-field ws-redraw-field">
+                <span>{__t("重抽方向（可选）")}</span>
+                <input value={redrawDirection} disabled={!!redrawing} maxLength={300} placeholder={__t("告诉模型想在哪方面微调，例如：更克制、少对白、加强悬念…")} aria-label={__t("重抽方向（可选）")} onChange={(e) => setRedrawDirection(e.target.value)} />
+              </label>
+              <span className="ws-hint">{__t("仅本次重抽使用；不会覆盖上面的隔离与引用规则。")}</span>
             </div>
             {locks.length ? <div className="ws-alert info" role="status">{__t("已编辑字段 {0} 处（重抽时保留）：{1}", [locks.length, locks.slice(0, 8).join("、") + (locks.length > 8 ? "…" : "")])}</div> : null}
             {previous.length ? <div className="ws-inline"><button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={restorePrevious}>{__t("恢复上一版")}</button><span className="ws-hint">{__t("可恢复的上一版：{0} 份", [previous.length])}</span></div> : null}

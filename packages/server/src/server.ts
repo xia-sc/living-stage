@@ -401,7 +401,14 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const body = await readJson(req);
         if (typeof body.section !== "string") throw new HttpError(400, "需要 section");
         const model = optWorkshopModel(body.model);
-        try { const r = await redrawWorkshopDraft(repo, llmFor(), { draft: body.draft, section: body.section as WorkshopSection, locks: body.locks, model }); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
+        let direction: string | undefined;
+        if (body.direction !== undefined) {
+          if (typeof body.direction !== "string") throw new HttpError(400, "direction 需为字符串");
+          const d = body.direction.trim();
+          if (d.length > 300) throw new HttpError(400, "direction 过长（最多 300 字符）");
+          direction = d || undefined;
+        }
+        try { const r = await redrawWorkshopDraft(repo, llmFor(), { draft: body.draft, section: body.section as WorkshopSection, locks: body.locks, model, direction }); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
         return;
       }
       if (seg.length === 3 && seg[2] === "validate" && method === "POST") {

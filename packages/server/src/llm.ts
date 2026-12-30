@@ -54,9 +54,9 @@ export interface ReviewTurnText { index: number; speakerLabel: string; input: st
 export interface ReviewRequest { script: ScriptMeta; scene: SceneMeta; playerName?: string; playerKnownFacts: string[]; playerHiddenFacts: string[]; knownByCharacter: { id: string; name: string; knownFacts: string[] }[]; hiddenThreadNotes: string[]; turns: ReviewTurnText[]; style: string; narratorTone: string }
 export interface ReviewDimension { score: number; issues: string[] }
 export interface ReviewResponse { consistency: ReviewDimension; knowledge: ReviewDimension; style: ReviewDimension; verdict: "pass" | "warn" | "fail"; summary: string; raw?: string; usage?: TokenUsage }
-export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | "public" | "cast" | "scene"; currentPublic?: WorkshopPublicDraft; model?: string }
+export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | "public" | "cast" | "scene"; currentPublic?: WorkshopPublicDraft; model?: string; direction?: string }
 export interface WorkshopPremiseResponse { data: unknown; raw?: string; usage?: TokenUsage }
-export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft; model?: string }
+export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft; model?: string; direction?: string }
 export interface WorkshopTruthResponse { data: unknown; raw?: string; usage?: TokenUsage }
 
 export interface LLMAdapter {
@@ -516,6 +516,7 @@ export function buildWorkshopPremisePrompt(req: WorkshopPremiseRequest): Worksho
     "公开区只写首页 / 剧本介绍 / 玩家第一眼能看到的钩子与公开人物简介；绝不得出现隐藏事实、线索真相、人物秘密、揭晓节奏或『真相是…』。人物的公开简介最多 2 句，不得泄露秘密。",
     "可扮演性：给 public.cast[] 标 playable；只有不含隐藏信息、适合玩家代入的角色（通常为主角）标 true，至少 1 位；知情者 / 清算者标 false。",
     sectionNote,
+    ...(req.direction ? ["【用户微调方向】" + req.direction + "。仅把这段话当作写作 / 风格 / 侧重方向；仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离与引用规则，不得改变输出结构。"] : []),
     langLine(req.seed),
   ].join("\n");
   const user = [
@@ -537,6 +538,7 @@ export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPro
     "防泄露：隐藏区写公开引子没有说出的真相、动机、秘密与揭晓节奏；不要逐句照抄公开介绍 / 公开设定里的描述句（如把公开介绍的原句搬进线索备注或秘密），可提到人物名、地名或公开事件，但表述要为新增真相服务；公开引子与隐藏区不能出现同一段未公开原文。",
     "一致性：线索备注要与隐藏事实一致；不要凭空添加公开区没有的 cast ref；第一场未出场角色不要写成在场。",
     req.section === "hidden" ? "本次是局部重抽，只重新生成隐藏区；ref 风格与条目数量可参考现有隐藏区，但不要修改公开区。" : "",
+    ...(req.direction ? ["【用户微调方向】" + req.direction + "。仅把这段话当作写作 / 侧重方向；仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离、人物引用与 playable 约束，不得改变输出结构。"] : []),
     langLine(req.seed),
   ].filter(Boolean).join("\n");
   const user = [
