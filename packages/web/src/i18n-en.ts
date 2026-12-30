@@ -1256,4 +1256,11 @@ export const EN_MESSAGES: Record<string, string> = {
   "中段": "Midpoint",
   "反转": "Twist",
   "整张故事卡": "Whole card",
+  "删除自定义选项：{0}": "Remove custom option: {0}",
+  "添加": "Add",
+  "题材最多选 2 个；自定义题材已添加到可选列表。": "You can pick up to 2 genres; the custom genre was added to the available list.",
+  "自定义题材已达上限（{0} 个）。": "Custom genre limit reached ({0}).",
+  "自定义基调已达上限（{0} 个）。": "Custom tone limit reached ({0}).",
+  "自定义题材": "Custom genre",
+  "自定义基调": "Custom tone",
 };

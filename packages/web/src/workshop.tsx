@@ -9,8 +9,21 @@ import type {
 } from "./types.ts";
 
 const DRAFTS_KEY = "lsp-workshop-drafts";
+const CUSTOM_GENRES_KEY = "lsp-workshop-custom-genres";
+const CUSTOM_TONES_KEY = "lsp-workshop-custom-tones";
 const MAX_SAVED = 3;
 const MAX_PREVIOUS = 3;
+const MAX_CUSTOM_OPTIONS = 12;
+function loadCustomOptions(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key); if (!raw) return [];
+    const arr = JSON.parse(raw); if (!Array.isArray(arr)) return [];
+    const out: string[] = [];
+    for (const x of arr) { if (typeof x !== "string") continue; const s = x.trim().slice(0, 30); if (s && !out.includes(s)) out.push(s); if (out.length >= MAX_CUSTOM_OPTIONS) break; }
+    return out;
+  } catch { return []; }
+}
+function saveCustomOptions(key: string, list: string[]): void { try { localStorage.setItem(key, JSON.stringify(list.slice(0, MAX_CUSTOM_OPTIONS))); } catch { /* ignore quota */ } }
 
 const GENRES = ["海港悬疑", "民国奇谭", "山野志怪", "都市怪谈", "学院推理", "旅途群像"];
 const TONES = ["冷峻克制", "潮湿宿命", "荒诞幽默", "温柔奇想", "浓烈戏剧"];
@@ -100,17 +113,37 @@ function TInput({ label, value, onChange, maxLength, placeholder, textarea, rows
   );
 }
 
-function Chips({ label, options, value, onChange, allowNone }: { label: string; options: readonly string[]; value: string[]; onChange: (next: string[]) => void; allowNone?: boolean }) {
+function Chips({ label, options, custom, value, onChange, allowNone, onAdd, onDelete, addPlaceholder }: {
+  label: string; options: readonly string[]; custom?: string[]; value: string[]; onChange: (next: string[]) => void; allowNone?: boolean;
+  onAdd?: (v: string) => void; onDelete?: (v: string) => void; addPlaceholder?: string;
+}) {
+  const [draft, setDraft] = useState("");
   const toggle = (opt: string) => {
     const next = value.includes(opt) ? value.filter(x => x !== opt) : (allowNone === false ? [opt] : [...value, opt]);
     onChange(next);
+  };
+  const submit = () => {
+    const v = draft.trim(); if (!v || !onAdd) return;
+    onAdd(v); setDraft("");
   };
   return (
     <div className="ws-chips" role="group" aria-label={label}>
       <div className="ws-chips-label">{label}</div>
       <div className="ws-chip-row">
         {options.map(opt => <button key={opt} type="button" className={"ws-chip" + (value.includes(opt) ? " on" : "")} aria-pressed={value.includes(opt)} onClick={() => toggle(opt)}>{__t(opt)}</button>)}
+        {(custom || []).map(opt => (
+          <span className="ws-chip-wrap" key={opt}>
+            <button type="button" className={"ws-chip" + (value.includes(opt) ? " on" : "")} aria-pressed={value.includes(opt)} onClick={() => toggle(opt)}>{opt}</button>
+            {onDelete ? <button type="button" className="ws-chip-del" aria-label={__t("删除自定义选项：{0}", [opt])} title={__t("删除自定义选项：{0}", [opt])} onClick={() => onDelete(opt)}>×</button> : null}
+          </span>
+        ))}
       </div>
+      {onAdd ? (
+        <div className="ws-chip-add">
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={addPlaceholder} maxLength={30} aria-label={addPlaceholder} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
+          <button type="button" className="btn sm ghost" disabled={!draft.trim()} onClick={submit}>{__t("添加")}</button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -322,6 +355,8 @@ interface WorkshopProps {
 export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, theme, onToggleTheme, lang, onToggleLang }: WorkshopProps) {
   const [step, setStep] = useState(1);
   const [seed, setSeed] = useState<WorkshopSeed>(() => emptySeed());
+  const [customGenres, setCustomGenres] = useState<string[]>(() => loadCustomOptions(CUSTOM_GENRES_KEY));
+  const [customTones, setCustomTones] = useState<string[]>(() => loadCustomOptions(CUSTOM_TONES_KEY));
   const [draft, setDraft] = useState<WorkshopDraft | null>(null);
   const [baseline, setBaseline] = useState<WorkshopDraft | null>(null);
   const [previous, setPrevious] = useState<SavedVersion[]>([]);
@@ -383,6 +418,40 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
 
   function updateSeed(fn: (s: WorkshopSeed) => void) {
     setSeed(prev => { const next = clone(prev); fn(next); return next; });
+  }
+  function addCustomGenre(raw: string) {
+    const v = raw.trim().slice(0, 30); if (!v) return;
+    if (GENRES.includes(v) || customGenres.includes(v)) {
+      const already = seed.genres.includes(v);
+      if (already) return;
+      if (seed.genres.length >= 2) { setNotice(__t("题材最多选 2 个；自定义题材已添加到可选列表。")); return; }
+      updateSeed(s => { if (!s.genres.includes(v) && s.genres.length < 2) s.genres.push(v); });
+      return;
+    }
+    if (customGenres.length >= MAX_CUSTOM_OPTIONS) { setNotice(__t("自定义题材已达上限（{0} 个）。", [MAX_CUSTOM_OPTIONS])); return; }
+    const next = [...customGenres, v];
+    setCustomGenres(next); saveCustomOptions(CUSTOM_GENRES_KEY, next);
+    if (seed.genres.length < 2) updateSeed(s => { if (!s.genres.includes(v) && s.genres.length < 2) s.genres.push(v); });
+    else setNotice(__t("题材最多选 2 个；自定义题材已添加到可选列表。"));
+  }
+  function deleteCustomGenre(v: string) {
+    const next = customGenres.filter(x => x !== v);
+    setCustomGenres(next); saveCustomOptions(CUSTOM_GENRES_KEY, next);
+    updateSeed(s => { s.genres = s.genres.filter(x => x !== v); });
+  }
+  function addCustomTone(raw: string) {
+    const v = raw.trim().slice(0, 30); if (!v) return;
+    if (!TONES.includes(v) && !customTones.includes(v)) {
+      if (customTones.length >= MAX_CUSTOM_OPTIONS) { setNotice(__t("自定义基调已达上限（{0} 个）。", [MAX_CUSTOM_OPTIONS])); return; }
+      const next = [...customTones, v];
+      setCustomTones(next); saveCustomOptions(CUSTOM_TONES_KEY, next);
+    }
+    updateSeed(s => { s.tones = [v]; });
+  }
+  function deleteCustomTone(v: string) {
+    const next = customTones.filter(x => x !== v);
+    setCustomTones(next); saveCustomOptions(CUSTOM_TONES_KEY, next);
+    updateSeed(s => { s.tones = s.tones.filter(x => x !== v); });
   }
   function randomIdea() {
     const idea = RANDOM_IDEAS[Math.floor(Math.random() * RANDOM_IDEAS.length)] || "";
@@ -537,8 +606,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               <h1 className="ws-h1">{__t("不用先写完整设定，先告诉我你想看一个怎样的故事。")}</h1>
               <p className="ws-hint">{__t("从一个念头出发，AI 抽出一张可编辑的故事种子卡；确认之后才创建剧本并进入第一场。")}</p>
               <TInput label={__t("一个念头（选填）")} value={seed.idea} maxLength={500} textarea rows={3} placeholder={__t("例如：海港悬疑 + 民国奇谭")} onChange={v => updateSeed(s => { s.idea = v; })} />
-              <Chips label={__t("题材（最多 2 个，可不选）")} options={GENRES} value={seed.genres} onChange={next => updateSeed(s => { s.genres = next.slice(0, 2); })} />
-              <Chips label={__t("基调（最多 1 个）")} options={TONES} value={seed.tones} onChange={next => updateSeed(s => { s.tones = next.slice(-1); })} allowNone={false} />
+              <Chips label={__t("题材（最多 2 个，可不选）")} options={GENRES} custom={customGenres} value={seed.genres} onChange={next => updateSeed(s => { s.genres = next.slice(0, 2); })} onAdd={addCustomGenre} onDelete={deleteCustomGenre} addPlaceholder={__t("自定义题材")} />
+              <Chips label={__t("基调（最多 1 个）")} options={TONES} custom={customTones} value={seed.tones} onChange={next => updateSeed(s => { s.tones = next.slice(-1); })} allowNone={false} onAdd={addCustomTone} onDelete={deleteCustomTone} addPlaceholder={__t("自定义基调")} />
               <div className="ws-chips" role="group" aria-label={__t("篇幅")}>
                 <div className="ws-chips-label">{__t("篇幅")}</div>
                 <div className="ws-chip-row">
