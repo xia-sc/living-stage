@@ -155,6 +155,11 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         if (cover === null) throw new HttpError(400, "封面图片需为 png/jpeg/webp/gif 的 data URL，且不超过 2MB");
         body.cover = cover;
       }
+      if (body.playerCharacterId !== undefined) {
+        if (typeof body.playerCharacterId !== "string") throw new HttpError(400, "playerCharacterId 需为字符串");
+        if (!repo.getScript(seg[2]!)) throw new HttpError(404, "剧本不存在：" + seg[2]);
+        if (body.playerCharacterId !== "" && !repo.listCharacters(seg[2]!).some(c => c.id === body.playerCharacterId)) throw new HttpError(400, "我的角色不存在：" + body.playerCharacterId);
+      }
       const meta = repo.updateScriptMeta(seg[2]!, body);
       sendJson(res, 200, { script: meta }); return;
     }

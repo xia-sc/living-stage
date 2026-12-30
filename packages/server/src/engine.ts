@@ -43,6 +43,7 @@ export class TurnRunner {
     const characterNames: Record<string, string> = {};
     const characterProfiles: Record<string, unknown> = {};
     for (const c of chars) { characterNames[c.id] = c.name; characterProfiles[c.id] = c.profile; }
+    const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : undefined;
     const chapter = this.repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
     const turns = this.repo.listTurns(branchId);
     const recent = turns.filter(t => t.sceneId === scene.id).slice(-12).map(t => ({ index: t.index, text: renderBlocks(t.blocks, characterNames) }));
@@ -68,7 +69,7 @@ export class TurnRunner {
       try {
         stageRes = await this.llm.performStage({
           script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
-          cast: scene.cast, characterNames,
+          cast: scene.cast, characterNames, playerId,
         });
       } catch (e) { stageErr = String((e as Error).message || e); }
     }
@@ -77,7 +78,7 @@ export class TurnRunner {
       this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: stageErr }] };
     }
-    const blockErrors = validateStageBlocks(state, scene.cast, stageRes.blocks);
+    const blockErrors = validateStageBlocks(state, scene.cast, stageRes.blocks, playerId ? [playerId] : []);
     made.blocks = stageRes.blocks;
     const turnText = renderBlocks(stageRes.blocks, characterNames).slice(0, 3000);
 
@@ -88,7 +89,7 @@ export class TurnRunner {
     let scribeOk = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS };
+        const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS, playerId };
         const scribe = await this.llm.performScribe(req);
         scribeRaw = scribe.raw;
         opsRaw = normalizeOperations(scribe.operations);

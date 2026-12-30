@@ -169,13 +169,14 @@ export function validateOperations(state: WorldState, ops: unknown[], ctx: Valid
   return { ok: errors.length === 0, errors };
 }
 
-/** 校验本轮舞台块：死者不能有对白；不在场者不能有对白（旁白/舞台说明不受限）。 */
-export function validateStageBlocks(state: WorldState, cast: string[], blocks: StageBlock[]): ValidationError[] {
+/** 校验本轮舞台块：死者不能有对白；不在场者不能有对白；用户角色（userOnly）只能由用户本人扮演，AI 不得替其对白（旁白/舞台说明不受限）。 */
+export function validateStageBlocks(state: WorldState, cast: string[], blocks: StageBlock[], userOnly: string[] = []): ValidationError[] {
   const errors: ValidationError[] = [];
   blocks.forEach((b, i) => {
     if (b.kind !== "dialogue") return;
     const c = state.characters[b.characterId];
     if (!c) { errors.push({ code: "unknown-speaker", message: "未知对白角色：" + b.characterId, index: i }); return; }
+    if (userOnly.includes(b.characterId)) { errors.push({ code: "user-only-speaker", message: "用户角色只能由用户本人扮演，AI 不得替 ta 发言：" + b.characterId, index: i }); return; }
     if (c.aliveStatus === "dead") { errors.push({ code: "dead-speaker", message: "已死亡角色不能说话：" + b.characterId, index: i }); return; }
     if (cast.length > 0 && !cast.includes(b.characterId)) errors.push({ code: "absent-speaker", message: "不在本场角色不能说话：" + b.characterId, index: i });
   });

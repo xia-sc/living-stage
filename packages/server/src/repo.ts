@@ -340,6 +340,7 @@ export class Repo {
     if (typeof patch.premise === "string") next.premise = patch.premise;
     if (typeof patch.intro === "string") next.intro = patch.intro;
     if (typeof patch.cover === "string") { if (patch.cover === "") delete next.cover; else next.cover = patch.cover; }
+    if (typeof patch.playerCharacterId === "string") { if (patch.playerCharacterId === "") delete next.playerCharacterId; else next.playerCharacterId = patch.playerCharacterId; }
     if (typeof patch.style === "string") next.style = patch.style;
     if (typeof patch.narratorTone === "string") next.narratorTone = patch.narratorTone;
     if (Array.isArray(patch.rules)) next.rules = patch.rules.map(String).filter(Boolean);

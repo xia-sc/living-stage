@@ -52,6 +52,14 @@
 - [x] **剧本包**：导出包内嵌 `script.cover`；无封面剧本包读取时提示「剧本包里没有封面图片（script.cover）」且不覆盖当前预览。
 - [x] **测试与实测**：HTTP ① 断言封面保存 / 列表 / 快照 / 导出携带 / 非法拒绝（URL、SVG、超 2MB）/ 空串清除（总计 27 项全绿）；Playwright 实测上传本机图 → 首页图片封面 → 导出包（含 28,239 字 JPEG）→ 移除封面回渐变 → 从包读取恢复 → 无封面包提示，1440 与 390 截图、控制台 0 错误。
 
+### 我的角色（仅用户扮演，2026-12-30 再追加，已完成）
+
+- [x] **字段与校验**：`ScriptMeta.playerCharacterId?`（空串取消）；`Repo.updateScriptMeta` 支持；`PATCH /api/scripts/:id` 校验该角色属于当前剧本（不存在的 id / 非字符串 → 400）；列表、快照、导出剧本包都携带；不新增 schema 列（存 meta JSON）。
+- [x] **硬约束**：`validateStageBlocks(state, cast, blocks, userOnly)` 对玩家角色的 AI dialogue 报 `user-only-speaker` → 整轮 `state-rejected`、不写状态事件；`buildStagePrompt` 把玩家角色从「本轮可对白角色」名单排除并写明「严禁为用户角色输出 dialogue、不得代替 ta 发言/行动/做决定」，用户以该角色发言时输入标注「【用户以「雷伊」的身份输入】」；`ScribeRequest.playerId` 加场记提示（不替 ta 发言或决定，只记录客观后果）；`runtimeScriptedAdapter` 选对白角色时跳过玩家角色。
+- [x] **UI**：右栏人物卡/其他人物行显示「我的角色」徽标与「设为我的角色 / 取消我的角色」按钮；「编辑剧本资料 → 剧本信息」加「我的角色」下拉；说者行把玩家角色放最前并显示 `我 · 角色名` 金色芯片（`chip-btn mine`），选中后占位文案改为「以 角色名 的身份说话或行动……」；回合 meta 与输入行显示「我 · 角色名」；玩家角色不在本场时提示未出场。
+- [x] **实测**：真实 Magpie 下以雷伊身份发一轮（Turn 03，输入为雷伊原话）→ `status: ok`、回合说者 `rai`、AI 对白仅塞拉斯/米拉（rai 对白 0 次）、状态变化 13 项；编辑器下拉切换米拉/空/雷伊、右栏「设为/取消我的角色」均通过；新增 `tests/player-character.test.mts` 4 项（舞台块校验/TurnRunner 整轮拒绝/提示词/HTTP），全量 31 项全绿；`tsc`、`build:web`、控制台 0 错误；截图 `m1-player-1440.png`、`m1-player-turn-1440.png`、`m1-editor-player-1440.png`。
+- 边界：叙事文本里「代玩家角色行动/决定」无法机械校验，靠提示词约束（dialogue 已硬拦）；历史回合不回改；跨剧本的玩家 persona/称呼未做（列入后续建议）。
+
 **移入 M2 / M3（不在 M1）**：
 - [ ] 路线分支切换（`Repo.createBranch` 已有；前端按钮仍提示 M2）。
 - [ ] 回合正文手动编辑 / swipe 备选 / 独立「重算状态」（当前可改输入后重生成）。

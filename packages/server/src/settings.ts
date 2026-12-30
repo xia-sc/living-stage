@@ -92,7 +92,7 @@ export function runtimeScriptedAdapter(): LLMAdapter {
       const blocks: import("./llm.ts").StageResponse["blocks"] = [
         { kind: "narration", text: "（脚本化演示）雾在码头边缓慢流动，远处灯塔的光停了三秒才继续旋转。" },
       ];
-      const speaker = req.cast.find(id => req.characterNames[id]);
+      const speaker = req.cast.find(id => id !== req.playerId && req.characterNames[id]);
       if (speaker) blocks.push({ kind: "dialogue", characterId: speaker, text: "……那边的光，不对劲。" });
       return { blocks };
     },

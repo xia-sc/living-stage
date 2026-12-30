@@ -16,7 +16,7 @@ const ALIVE_CLASS: Record<string, string> = { alive: "ok", injured: "warn", unco
 const LIFECYCLE_LABEL: Record<string, string> = { archived: "已归档", active: "未在场", planned: "计划中" };
 const KIND_LABEL: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", advanceThread: "线索", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "移除状况", addItem: "携带", removeItem: "移除物品", setRelationship: "关系", introduceCharacter: "新人物" };
 const MODEL_OPTIONS = ["auto/deepseek-v4.1-flash-1214", "commandcode/deepseek/deepseek-v4.1-flash", "deepseek/deepseek-flash", "opencode-go/deepseek-v4.1-flash", "openkodo/deepseek-v4.1-flash-1214"];
-const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>): string => speaker === "director" ? "导演指令" : speaker === "narrator" ? "旁白" : "扮演 " + (names.get(speaker)?.name || speaker);
+const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>, playerId?: string): string => speaker === "director" ? "导演指令" : speaker === "narrator" ? "旁白" : speaker === playerId ? "我 · " + (names.get(speaker)?.name || speaker) : "扮演 " + (names.get(speaker)?.name || speaker);
 
 function formatValue(v: unknown): string {
   if (v === null || v === undefined) return "—";
@@ -329,7 +329,14 @@ export function App() {
   const usedTokens: number = manifest?.totalTokens || 0;
   const chapter = chapters.find(c => c.id === scene?.chapterId) || null;
   const sceneOrdinal = chapter ? Math.max(1, scenes.filter(s => s.chapterId === chapter.id).findIndex(s => s.id === scene?.id) + 1) : 1;
-  const speakerOptions = [{ id: "director", label: "导演指令" }, { id: "narrator", label: "旁白" }, ...cast.map(id => ({ id, label: "扮演 " + (characterMap.get(id)?.name || id) }))];
+  const playerId = snap?.script?.playerCharacterId || "";
+  const playerInCast = !!playerId && cast.includes(playerId);
+  const speakerOptions = [
+    { id: "director", label: "导演指令", mine: false },
+    { id: "narrator", label: "旁白", mine: false },
+    ...(playerInCast ? [{ id: playerId, label: "我 · " + (characterMap.get(playerId)?.name || playerId), mine: true }] : []),
+    ...cast.filter(id => id !== playerId).map(id => ({ id, label: "扮演 " + (characterMap.get(id)?.name || id), mine: false })),
+  ];
   const introItem = scripts.find(s => s.id === introId) || null;
   const sceneDone = scene?.state === "done";
   const showScrim = !!drawer || mobileNav || (railOpen && narrow);
@@ -360,6 +367,14 @@ export function App() {
     if (!scene) return;
     try { await api.recall(scriptId, c.id, scene.id); await loadSnapshot(scriptId); showToast("已召回 " + c.name + " 到本场"); }
     catch (e) { showToast("召回失败：" + (e as Error).message); }
+  }
+  async function setMyCharacter(c: CharacterSnapshot | null) {
+    try {
+      await api.updateScript(scriptId, { playerCharacterId: c ? c.id : "" });
+      await loadSnapshot(scriptId);
+      await reloadScripts();
+      showToast(c ? "已设为我的角色：" + c.name + "（只有你能扮演）" : "已取消我的角色");
+    } catch (e) { showToast("设置我的角色失败：" + (e as Error).message); }
   }
   async function submitTurn() {
     if (!scriptId || !scene || busy) return;
@@ -647,7 +662,7 @@ export function App() {
                     const isOk = (turn.stateResult?.status || "ok") === "ok";
                     const status = turn.stateResult?.status || "ok";
                     const diffCount = turn.stateResult?.diff?.length || 0;
-                    const label = SPEAKER_LABEL(turn.speaker, characterMap);
+                    const label = SPEAKER_LABEL(turn.speaker, characterMap, playerId);
                     let time = ""; try { time = new Date(turn.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { /* ignore */ }
                     return (
                       <article className="turn" data-turn={turn.index + 1} key={turn.id}>
@@ -657,7 +672,7 @@ export function App() {
                           {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={"查看本轮 " + diffCount + " 项状态变化"}><Icon name="layers" sm />状态变化 · {diffCount}</button> : null}
                           {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>已重生成（旧版本）</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? "状态校验未通过" : "演出失败"}</span>) : null}
                         </div>
-                        {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? "导演" : turn.speaker === "narrator" ? "旁白" : (characterMap.get(turn.speaker)?.name || "用户")}</span><span>{turn.input}</span></div> : null}
+                        {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? "导演" : turn.speaker === "narrator" ? "旁白" : ((turn.speaker === playerId ? "我 · " : "") + (characterMap.get(turn.speaker)?.name || "用户"))}</span><span>{turn.input}</span></div> : null}
                         <div className="blocks">
                           {turn.blocks.map((b, i) => {
                             if (b.kind === "narration") return <p className="narration" key={i}>{b.text}</p>;
@@ -688,13 +703,14 @@ export function App() {
                 <div className="speaker-row" role="group" aria-label="本轮说者">
                   <span className="label">本轮说者</span>
                   {speakerOptions.map(opt => (
-                    <button key={opt.id} className="chip-btn" type="button" aria-pressed={speaker === opt.id} onClick={() => setSpeaker(opt.id)}>{opt.label}</button>
+                    <button key={opt.id} className={"chip-btn" + (opt.mine ? " mine" : "")} type="button" aria-pressed={speaker === opt.id} onClick={() => setSpeaker(opt.id)}>{opt.label}</button>
                   ))}
+                  {playerId && !playerInCast ? <span className="label" title="可在右栏「活状态」的人物表里把 ta 召回 / 加入本场">我的角色「{characterMap.get(playerId)?.name || playerId}」未在本场</span> : null}
                 </div>
                 <label className="sr-only" htmlFor="composerInput">本轮输入</label>
                 <textarea id="composerInput" ref={inputRef} rows={2} disabled={sceneDone} value={input} onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void submitTurn(); } }}
-                  placeholder={sceneDone ? "本场已结束，不能再发送回合" : "写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"}></textarea>
+                  placeholder={sceneDone ? "本场已结束，不能再发送回合" : playerId && speaker === playerId ? "以 " + (characterMap.get(speaker)?.name || "我的角色") + " 的身份说话或行动……（Ctrl + Enter 发送）" : "写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"}></textarea>
                 <div className="composer-foot">
                   <div className="quick-actions">
                     <button className="quick" type="button" onClick={() => { setInput("推进时间：让场景自然过渡，写出环境的细微变化。"); if (inputRef.current) inputRef.current.focus(); }}><Icon name="clock" sm />推进时间</button>
@@ -735,7 +751,7 @@ export function App() {
                   return (
                     <div className="char-card" key={c.id}>
                       <div className="char-top"><span className={"char-avatar" + (c.tier === "lead" ? " gold" : "")} aria-hidden="true">{c.name.slice(0, 1)}</span>
-                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span></div></div>
+                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span>{playerId === c.id ? <span className="mine-tag">我的角色</span> : null}</div></div>
                         <span className={"char-status " + statusCls}><span className={"dot " + statusCls}></span>{ALIVE_LABEL[statusKey] || statusKey}</span></div>
                       <div className="char-fields">
                         <div className="char-field"><span className="k">地点</span><span className="v">{locName}</span></div>
@@ -746,7 +762,12 @@ export function App() {
                         {rels.length ? <div className="char-field"><span className="k">关系</span><span className="v">{rels.join("；")}</span></div> : null}
                         {knows.length ? <div className="char-field"><span className="k">已知</span><span className="v">{knows.join("；")}</span></div> : null}
                       </div>
-                      {c.tier !== "lead" ? <div className="char-foot"><button type="button" onClick={() => void promote(c)}><Icon name="arrow-up" sm />{NEXT_TIER_SHORT[c.tier]}</button></div> : null}
+                      <div className="char-foot">
+                        {playerId === c.id
+                          ? <button type="button" onClick={() => void setMyCharacter(null)}>取消我的角色</button>
+                          : <button type="button" onClick={() => void setMyCharacter(c)}>设为我的角色</button>}
+                        {c.tier !== "lead" ? <button type="button" onClick={() => void promote(c)}><Icon name="arrow-up" sm />{NEXT_TIER_SHORT[c.tier]}</button> : null}
+                      </div>
                     </div>
                   );
                 })}
@@ -756,8 +777,9 @@ export function App() {
                   const lifeLabel = c.lifecycle === "archived" ? "已归档" : c.lifecycle === "planned" ? "计划中" : "未在场"; const lifeCls = c.lifecycle === "active" ? "info" : "plain";
                   return (
                     <div className="person-row" key={c.id}>
-                      <div className="person-info"><div className="person-name">{c.name} <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span><span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span></div><div className="person-desc">{String((c.profile as Record<string, unknown>).role || "角色")}{c.purpose ? " · " + c.purpose : ""}</div></div>
+                      <div className="person-info"><div className="person-name">{c.name} <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span>{playerId === c.id ? <span className="mine-tag">我的角色</span> : null}<span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span></div><div className="person-desc">{String((c.profile as Record<string, unknown>).role || "角色")}{c.purpose ? " · " + c.purpose : ""}</div></div>
                       <div className="person-actions">
+                        {playerId === c.id ? <button className="mini" type="button" onClick={() => void setMyCharacter(null)}>取消我的角色</button> : <button className="mini gold" type="button" onClick={() => void setMyCharacter(c)}>设为我的角色</button>}
                         <button className="mini" type="button" onClick={() => void recall(c)}>召回</button>
                         {NEXT_TIER[c.tier] ? <button className="mini gold" type="button" onClick={() => void promote(c)}>提升</button> : null}
                       </div>

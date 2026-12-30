@@ -129,6 +129,7 @@ ST 以 AGPL-3.0 发布。本项目不复制 ST 的任何源码、提示词/文�
 - **首页剧本库与剧本介绍（2026-12-30 追加）**：启动先到「你的剧本」首页；卡片展示封面、简介、章/场/人物计数，底部提示「单击查看介绍 / 双击直接进入」。单击（约 280ms）进剧本介绍页：头部显示章/场/人物与简介，正文以 Markdown 渲染 `ScriptMeta.intro`（`marked` + `DOMPurify`），底部「进入剧本」进舞台、「← 返回剧本库」回首页；无介绍时显示兜底提示与编辑指引。双击卡片直接进入舞台。介绍字段在「编辑剧本资料 → 剧本信息」中编辑，可点「载入 Markdown 文件…」从本机 `.md` 读取文本填入，保存（`PATCH /api/scripts/:id`）后首页生效。封面背景同样可设置：`ScriptMeta.cover` 存 png/jpeg/webp/gif 的 base64 data URL（≤2MB）；有图时卡片铺满图片并加暗色渐变遮罩（标题仍清晰），无图使用渐变色块；编辑器可选本机图片（canvas 压为 JPEG）、从剧本包读取 `script.cover` 或移除封面。
 - **抽屉**：场记 diff（逐条撤销/全部撤销/查看证据，只追加 system 事件）、上下文检查器（各段用量/上限、裁剪说明、注入文本与 dropped 预览）。
 - **弹层**：模型与网关（顶栏弹层；网关地址、密钥不回显、三档模型、连接测试、reasoning/max_tokens 提醒）、导入角色卡（CCv3 JSON，按公开规范独立解析）。
+- **我的角色（剧本级可选设置）**：在右栏人物卡或「编辑剧本资料 → 剧本信息」指定一个角色只由用户扮演（`ScriptMeta.playerCharacterId`，可取消）。说者行最前出现金色「我 · 角色名」芯片，选中后输入框提示以该角色身份说话/行动；主演出提示词禁止代 ta 发言或决定、`validateStageBlocks` 硬拒 AI 给该角色的 dialogue（`user-only-speaker`），脚本化适配器跳过该角色。角色需在当前场出场才能发言；历史回合不回改。
 - **玩法模式**：导演模式（默认，用户给指令，AI 演全部角色+旁白）；角色模式（用户选一个角色说话，AI 演其余）；连续自动演出（后置，需有上限与硬停止条件）。
 
 ## 8. 模型接入
@@ -234,3 +235,10 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - 测试：HTTP ① 断言封面保存/列表/快照/导出携带/非法拒绝/清除；UI 实测上传本机图 → 首页图片封面 → 导出包 → 移除封面回渐变 → 从包读取恢复 → 无封面包提示（1440/390、控制台 0 错误）。
 - 过程修复：剧本信息行缺 `data-row` 导致保存取不到行、字段写成空串；文件 `onChange` 在 `await file.text()` 之后 `e.currentTarget` 为 null，导致载入没填进文本域——均已修复并 UI 复测（`intro-test.md` 载入 → 保存 → 首页介绍更新）。
 - 测试：HTTP ① 断言列表人物数 6、演示 intro 及 PATCH 同步（总数仍 27 项全绿）；UI 1440/390 实测截图见 `design/prototype/shots/m1-home-*`、`m1-intro-*`、`m1-editor-intro-1440.png`。
+### 16.3 我的角色（仅用户扮演，2026-12-30 再追加）
+
+- 字段：`ScriptMeta.playerCharacterId?`（空串取消）；`Repo.updateScriptMeta` 写入/删除；`PATCH /api/scripts/:id` 校验 id 属当前剧本人物；列表/快照/导出剧本包携带（存 meta JSON，无需迁移）。
+- 约束：`TurnRunner` 解析 `playerId` 并传给 `performStage`、`validateStageBlocks(..., userOnly)`、`ScribeRequest.playerId`；`validateStageBlocks` 报 `user-only-speaker`（整轮 state-rejected）；`buildStagePrompt` 把玩家角色排除出 AI 可对白名单并写明禁止规则，用户以该角色发言时标注「【用户以「名字」的身份输入】」；脚本化适配器跳过玩家角色；场记提示不替 ta 决定、只记录客观后果。
+- UI：右栏人物卡/其他人物行「我的角色」徽标与「设为/取消我的角色」按钮；剧本信息「我的角色」下拉；说者行金色「我 · 角色名」芯片排最前、占位文案与回合 meta/输入行同步；不在场时提示。
+- 实测：真实 Magpie 以雷伊身份发 Turn 03 → `status: ok`、说者 rai、AI 对白仅塞拉斯/米拉（rai 对白 0）、状态变化 13 项；UI 编辑器切换/取消与右栏按钮通过；`tests/player-character.test.mts` 4 项 + 全量 31 项全绿；`tsc`、`build:web`、控制台 0 错误；截图 `m1-player-1440.png` / `m1-player-turn-1440.png` / `m1-editor-player-1440.png`。
+- 边界：叙事文本层「代玩家角色行动/决定」无法机械校验，只能靠提示词约束（对白已硬拦）；历史回合不回改。

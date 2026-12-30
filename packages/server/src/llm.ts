@@ -5,6 +5,8 @@ import type { WorldState } from "../../engine/src/state.ts";
 export interface StageRequest {
   script: ScriptMeta; scene: SceneMeta; systemText: string; userInput: string; speaker: string;
   cast: string[]; characterNames: Record<string, string>;
+  /** 我的角色 id：只由用户本人扮演，AI 不得为其输出对白（可选） */
+  playerId?: string;
 }
 export interface StageResponse { blocks: StageBlock[]; raw?: string }
 
@@ -12,6 +14,8 @@ export interface ScribeRequest {
   script: ScriptMeta; scene: SceneMeta; state: WorldState;
   characterNames: Record<string, string>;
   turnText: string; allowedOps: string[];
+  /** 我的角色 id（可选）：目标/决定由用户掌握，场记只记录客观后果 */
+  playerId?: string;
 }
 export interface ScribeResponse { operations: unknown[]; raw?: string }
 
@@ -79,15 +83,35 @@ async function callChat(cfg: OpenAIConfig, model: string, messages: { role: stri
   } finally { clearTimeout(timer); }
 }
 
+export interface StagePrompt { system: string; user: string }
+
+/** 组装主演出的 system/user 消息：用户角色只由用户扮演（从 AI 可对白名单里排除并写明硬规则）；用户以该角色发言时调整输入标注。 */
+export function buildStagePrompt(req: StageRequest): StagePrompt {
+  const player = req.playerId && req.characterNames[req.playerId] ? { id: req.playerId, name: req.characterNames[req.playerId] } : null;
+  const speakable = req.cast.filter(id => id !== req.playerId);
+  const names = speakable.map(c => c + "=" + (req.characterNames[c] || c)).join("、") || "（无，可由 AI 扮演的对白角色为空）";
+  const playerRule = player ? "；严禁为用户角色「" + player.name + "」（" + player.id + "）输出 dialogue，不得代替 ta 发言、行动或做决定，即使 ta 在本轮说了话或做了事" : "";
+  let system = req.systemText + "\n\n【本轮可对白角色 id 与名字】" + names
+    + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}"
+    + "\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能使用上面列出的角色 id，不能替不在场或已死亡角色说话" + playerRule
+    + "；narration 与 action 不带 characterId；只写舞台演出文本，不要输出状态操作或 JSON 之外的说明。";
+  if (player) {
+    system += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：不得为 ta 写 dialogue，不得描述 ta 主动说话、行动或做出决定；" +
+      "如本轮说者是 ta，用户输入就是 ta 自己的台词或行动，你只演其他角色的反应、旁白与世界的回应，并在需要时把选择留给用户。";
+  }
+  const user = player && req.speaker === player.id
+    ? "【用户以「" + player.name + "」的身份输入】" + req.userInput
+    : "【本轮输入·" + req.speaker + "】" + req.userInput;
+  return { system, user };
+}
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
     async performStage(req) {
-      const names = req.cast.map(c => c + "=" + (req.characterNames[c] || c)).join("、");
-      const sys = req.systemText + "\n\n【本轮可对白角色 id 与名字】" + names + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能使用上面列出的角色 id，不能替不在场或已死亡角色说话；narration 与 action 不带 characterId；只写舞台演出文本，不要输出状态操作或 JSON 之外的说明。";
+      const prompt = buildStagePrompt(req);
       const raw = await callChat(cfg, cfg.stageModel, [
-        { role: "system", content: sys },
-        { role: "user", content: "【本轮输入·" + req.speaker + "】" + req.userInput },
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
       ], cfg.temperature ?? 0.8);
       const blocks = parseStageResponse(raw);
       if (!blocks) throw new Error("演出输出不是合法舞台块 JSON：" + raw.slice(0, 200));
@@ -113,6 +137,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
         "- {\"op\":\"advanceThread\",\"threadId\":\"t1\",\"status\":\"advanced\",\"note\":\"...\"}",
         "- 引入场次人物（仅当正文中出现了新的具名人物、且不是背景路人时；只有这一步可以新造人）：{\"op\":\"introduceCharacter\",\"characterId\":\"bit-<短英文id>\",\"name\":\"人物名\",\"role\":\"身份\",\"locationId\":\"dock\",\"purpose\":\"目的/一句话\"}；不得与已有角色同名，每场最多 3 人。背景路人不要建人物，只写在旁白里。",
         "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op。",
+        ...(req.playerId ? ["用户角色（" + req.playerId + "=" + (req.characterNames[req.playerId] || req.playerId) + "）由用户本人扮演：ta 说什么、做什么由用户决定；不要替 ta 发言或做决定，只记录 ta 行动造成的客观后果（位置、物品、受伤、情绪、学到事实等）。"] : []),
         "当前状态卡（仅供参考，不要原样输出）：", allowed,
       ].join("\n");
       const raw = await callChat(cfg, cfg.scribeModel, [
