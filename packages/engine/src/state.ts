@@ -47,6 +47,23 @@ function applyOne(next: WorldState, d: Delta, seq: number): void {
     next.facts[d.factId] = { content: d.content, certainty: d.certainty };
     return;
   }
+  if (d.op === "removeFact") {
+    delete next.facts[d.factId];
+    for (const c of Object.values(next.characters)) c.knows = c.knows.filter(k => k !== d.factId);
+    return;
+  }
+  if (d.op === "addThread") {
+    next.threads[d.threadId] = { status: d.status || "open", note: d.note || "" };
+    return;
+  }
+  if (d.op === "removeThread") {
+    delete next.threads[d.threadId];
+    return;
+  }
+  if (d.op === "addLocation") {
+    if (!next.locations[d.locationId]) next.locations[d.locationId] = { conditions: [] };
+    return;
+  }
   if (d.op === "advanceThread") {
     if (!next.threads[d.threadId]) next.threads[d.threadId] = { status: "open", note: "" };
     const t = next.threads[d.threadId]!;
@@ -104,6 +121,10 @@ export function diffOperations(before: WorldState, after: WorldState, ops: Delta
       case "setAliveStatus": b = bc ? bc.aliveStatus : null; a = ac ? ac.aliveStatus : null; break;
       case "learnFact": case "forgetFact": b = bc ? bc.knows.slice() : []; a = ac ? ac.knows.slice() : []; break;
       case "addFact": b = before.facts[d.factId] || null; a = after.facts[d.factId] || null; break;
+      case "removeFact": b = before.facts[d.factId] || null; a = null; break;
+      case "addThread": b = null; a = (d.status || "open"); break;
+      case "removeThread": b = before.threads[d.threadId]?.status ?? null; a = null; break;
+      case "addLocation": b = null; a = "新地点"; break;
       case "advanceThread": b = before.threads[d.threadId] ? before.threads[d.threadId]!.status : null; a = after.threads[d.threadId] ? after.threads[d.threadId]!.status : null; break;
       case "addGoal": case "removeGoal": b = bc && bc.goals.includes(d.goal) ? d.goal : null; a = ac && ac.goals.includes(d.goal) ? d.goal : null; break;
       case "addCondition": case "removeCondition": b = bc && bc.conditions.includes(d.condition) ? d.condition : null; a = ac && ac.conditions.includes(d.condition) ? d.condition : null; break;
@@ -142,8 +163,34 @@ export function invertOperations(before: WorldState, ops: DeltaOperation[]): Del
       case "removeItem": if (c && c.inventory.includes(d.item)) out.push({ id, op: { op: "addItem", characterId: cid, item: d.item } }); break;
       case "learnFact": if (c && !c.knows.includes(d.factId)) out.push({ id, op: { op: "forgetFact", characterId: cid, factId: d.factId } }); break;
       case "forgetFact": if (c && c.knows.includes(d.factId)) out.push({ id, op: { op: "learnFact", characterId: cid, factId: d.factId } }); break;
-      case "addFact": break;
-      case "advanceThread": break;
+      case "addFact": {
+        const prev = before.facts[d.factId];
+        if (prev) out.push({ id, op: { op: "addFact", factId: d.factId, content: prev.content, certainty: prev.certainty } });
+        else out.push({ id, op: { op: "removeFact", factId: d.factId } });
+        break;
+      }
+      case "removeFact": {
+        const prev = before.facts[d.factId];
+        if (prev) out.push({ id, op: { op: "addFact", factId: d.factId, content: prev.content, certainty: prev.certainty } });
+        break;
+      }
+      case "addThread": {
+        const prev = before.threads[d.threadId];
+        if (prev) out.push({ id, op: { op: "addThread", threadId: d.threadId, status: prev.status as never, note: prev.note } });
+        else out.push({ id, op: { op: "removeThread", threadId: d.threadId } });
+        break;
+      }
+      case "removeThread": {
+        const prev = before.threads[d.threadId];
+        if (prev) out.push({ id, op: { op: "addThread", threadId: d.threadId, status: prev.status as never, note: prev.note } });
+        break;
+      }
+      case "advanceThread": {
+        const prev = before.threads[d.threadId];
+        if (prev) out.push({ id, op: { op: "advanceThread", threadId: d.threadId, status: prev.status as never, note: prev.note } });
+        break;
+      }
+      case "addLocation": break;
       default: break;
     }
   }

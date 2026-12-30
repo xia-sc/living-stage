@@ -22,6 +22,8 @@ export interface RunTurnResult {
   raw?: { blocks?: string; scribe?: string };
 }
 
+const MAX_NEW_BIT_PER_SCENE = 3;
+
 export class TurnRunner {
   private repo: Repo;
   private llm: LLMAdapter;
@@ -106,7 +108,41 @@ export class TurnRunner {
     }
 
     const validOps = opsRaw as DeltaOperation[];
+    // 模型引入场次人物：仅场次级、唯一名/别名、每场最多 MAX_NEW_BIT_PER_SCENE；先建人物行（状态由事件引入）。
+    type IntroOp = { characterId: string; name?: string; role?: string; purpose?: string; locationId: string };
+    const modelIntros = validOps.filter(o => o.op.op === "introduceCharacter").map(o => o.op as IntroOp);
+    if (modelIntros.length > 0) {
+      const existing = this.repo.listCharacters(scriptId);
+      const names = new Set<string>(existing.flatMap(c => [c.name, ...(c.aliases || [])].map(s => s.trim().toLowerCase())));
+      const ids = new Set<string>(existing.map(c => c.id));
+      let sceneBits = existing.filter(c => c.tier === "bit" && c.scopeRef === scene.id).length;
+      const introErrors: ValidationError[] = [];
+      for (const intro of modelIntros) {
+        const nm = String(intro.name || "").trim();
+        if (!nm) { introErrors.push({ code: "invalid-character", message: "模型引入的场次人物需要 name" }); continue; }
+        const key = nm.toLowerCase();
+        if (names.has(key)) introErrors.push({ code: "duplicate-character", message: "人物名或别名已存在：" + nm });
+        if (ids.has(intro.characterId)) introErrors.push({ code: "duplicate-character", message: "角色 id 已存在：" + intro.characterId });
+        if (sceneBits + 1 > MAX_NEW_BIT_PER_SCENE) introErrors.push({ code: "introduce-limit", message: "本场新引入场次人物已达上限（" + MAX_NEW_BIT_PER_SCENE + "）：" + nm });
+        names.add(key); ids.add(intro.characterId); sceneBits++;
+      }
+      if (introErrors.length > 0) {
+        this.repo.insertTurn(made, { status: "state-rejected", errors: introErrors });
+        return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: introErrors, raw: { blocks: stageRes.raw, scribe: scribeRaw } };
+      }
+      for (const intro of modelIntros) {
+        this.repo.addCharacter(scriptId, { id: intro.characterId, name: String(intro.name).trim(), profile: { role: intro.role || "临时人物" }, tier: "bit", scope: "scene", scopeRef: scene.id, lifecycle: "active", purpose: intro.purpose || "" });
+      }
+    }
     const event = this.repo.appendEvent(branchId, turnId, "model", validOps.map((o, i) => ({ id: o.id || ("op-" + i), op: o.op, evidence: o.evidence })), undefined);
+    if (modelIntros.length > 0) {
+      const curScene = this.repo.getScene(scriptId, scene.id);
+      if (curScene) {
+        const cast = [...curScene.cast];
+        for (const intro of modelIntros) if (!cast.includes(intro.characterId)) cast.push(intro.characterId);
+        this.repo.updateSceneCast(scriptId, scene.id, cast);
+      }
+    }
     const before = state;
     const after = this.repo.stateAt(branchId, Infinity);
     const diff = diffOperations(before, after, event.operations, event.seq);

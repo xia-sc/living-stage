@@ -67,6 +67,35 @@ export function validateOperations(state: WorldState, ops: unknown[], ctx: Valid
       else if (state.characters[cid]) push("character-exists", "角色已存在：" + cid, i, id);
       if (!loc) push("invalid-move", "introduceCharacter 需要 locationId", i, id);
       else if (!(loc in state.locations)) push("unknown-location", "地点不存在：" + loc, i, id);
+      if (ctx.source === "model" && !str((d as { name?: string }).name)) push("invalid-character", "模型引入场次人物需要 name", i, id);
+      return;
+    }
+    if (kind === "addLocation") {
+      const loc = str((d as { locationId?: string }).locationId);
+      if (ctx.source === "model") push("model-op-not-allowed", "模型不能新建地点", i, id);
+      if (!loc) push("unknown-location", "addLocation 需要 locationId", i, id);
+      else if (loc in state.locations) push("location-exists", "地点已存在：" + loc, i, id);
+      return;
+    }
+    if (kind === "removeFact") {
+      const factId = str((d as { factId?: string }).factId);
+      if (ctx.source === "model") push("model-op-not-allowed", "模型不能删除事实", i, id);
+      if (!factId || !state.facts[factId]) push("unknown-fact", "事实不存在：" + factId, i, id);
+      return;
+    }
+    if (kind === "addThread") {
+      const threadId = str((d as { threadId?: string }).threadId);
+      if (ctx.source === "model") push("model-op-not-allowed", "模型不能新建线索", i, id);
+      if (!threadId) push("unknown-thread", "addThread 需要 threadId", i, id);
+      else if (state.threads[threadId]) push("thread-exists", "线索已存在：" + threadId, i, id);
+      const thStatus = (d as { status?: string }).status;
+      if (thStatus !== undefined && !THREAD_STATUS.includes(thStatus as never)) push("invalid-thread-status", "status 不在枚举内：" + thStatus, i, id);
+      return;
+    }
+    if (kind === "removeThread") {
+      const threadId = str((d as { threadId?: string }).threadId);
+      if (ctx.source === "model") push("model-op-not-allowed", "模型不能删除线索", i, id);
+      if (!threadId || !state.threads[threadId]) push("unknown-thread", "线索不存在：" + threadId, i, id);
       return;
     }
     if (kind === "advanceThread") {

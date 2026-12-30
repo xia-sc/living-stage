@@ -1,6 +1,6 @@
 # 幕间（Living Stage）设计文档
 
-> 状态：M0 已完成；M1 核心可玩闭环已施工并实测（Web 舞台 + 真实 Magpie 网关 + 剧本/人物/回合 API + CCv3 导入；剩余收尾项见 ROADMAP）。工作名「幕间」，仓库 `living-stage`。
+> 状态：M0 已完成；**M1 已完成（核心可玩闭环 + 收尾批）**——Web 舞台、真实 Magpie 网关、剧本/人物/回合 API、场末确认、重生成、事件日志、资料 CRUD、CCv3/世界书导入、剧本包导出；分支/正文编辑/swipe/token 流式移入 M2。工作名「幕间」，仓库 `living-stage`。
 > 本文是独立软件形态的最终方案；插件形态的早期草案已废弃。
 
 ## 1. 定位与结论
@@ -216,3 +216,11 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - web：React 19 + Vite 8 按定稿原型实现（左栏剧本/章场、舞台流、导演台、右栏三 Tab 人物表/设定/线索与事实、状态变化抽屉、上下文检查器、模型设置弹层、CCv3 导入、双主题、移动端 1200/940/720 断点）。
 - 测试：`npm test` 23 项全绿；`tsc --noEmit`；`npm run build:web`。
 - 剩余：模型引入场次人物/场末人物确认条交互、章/场/地点/设定/线索/事实 CRUD、分支/回退/结束本场/事件日志/重生成/swipe、独立世界书导入与剧本包导出、token 级流式与成本调优。
+
+### 16.1 M1 收尾批（2026-12-30 晚）
+
+- 模型当场引入场次人物（仅场次级，name/evidence/唯一名/每场 3 人上限，自动加入在场）；场末 `end-preview` / `end` 与前端 `EndSceneModal`（提升为章节人物 / 归档，可改选建议）；已结束本场禁止回合与重生成。
+- 新增可逆 op：`removeFact`、`addThread`、`removeThread`、`addLocation`；`addFact/advanceThread/addThread` 等生成逆向操作；「回退上一回合」与事件日志抽屉。
+- 重生成上回合（`POST turns/:id/retry`，旧回合 `replaced`，可改输入/说者）；剧本资料 CRUD（章/场/地点/设定/线索/事实）+「编辑剧本资料」弹层；剧本库/空白剧本；新增人物（bit 默认 scopeRef=当前场）。
+- 导入导出：世界书 JSON 导入、剧本包导出；`ImportModal` 双模式。
+- 测试：`tests/m1-closeout.test.mts` 4 项，总计 27 项全绿；`tsc --noEmit`、`npm run build:web` 通过。

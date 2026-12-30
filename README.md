@@ -14,7 +14,7 @@
 
 **版权红线**：SillyTavern 为 AGPL-3.0；本项目只参考其抽象设计理念、功能逻辑、算法思想与产品思路，**严禁直接复用其代码、图片、提示词/界面文案、示例卡与示例世界书**。详见 AGENTS.md 第 1 节；提交前用 `npm run audit:source -- <SillyTavern 路径>` 检查。
 
-## 当前状态：M1 核心可玩闭环已跑通
+## 当前状态：M1 已完成（核心可玩闭环 + 收尾批）
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -29,7 +29,8 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
   - `packages/server/src/demo.ts`：首次启动种子「雾港谜案」（人物表 6 人、群像、设定、线索、事实 + 2 轮脚本化演示回合），无需真实模型即可看到完整舞台。
   - `packages/web`：React 19 + Vite 8 按定稿原型实现——左栏剧本/章场、舞台流、导演台（说者切换、快捷指令、Ctrl+Enter、SSE 等待提示）、右栏默认收起（顶栏「活状态」打开；人物表/设定/线索与事实三 Tab；召回/直接提升；群像说明）、状态变化抽屉（逐条/全部撤销）、上下文检查器（各段用量/上限/裁剪说明 + 真实 system 提示预览）、模型与网关弹层（三档模型、真实连接测试）、CCv3 JSON 导入（文件选择 + 解析预览）、夜幕/纸页双主题、移动端抽屉。
   - 真实链路已实测：`deepseek/deepseek-flash` 经 Magpie 跑通「主演出 → 场记 → 校验 → 落库 → diff」；主演出与场记失败各自动重试一次；场记提示词已按结构化 schema 收紧。
-- **M1 仍待做**：模型当场引入场次人物（introduceCharacter 的模型侧限额/场末确认条 UI）、章节/场次的完整增删改 UI、分支/回退/结束本场按钮的真实动作、重生成/swipe/编辑正文、事件日志抽屉、场/章摘要（M2）、独立世界书 JSON 导入与剧本包导出、提示词长度与 reasoning token 的进一步调优。
+- **M1 收尾批（已完成）**：模型当场引入场次人物（场次级 / 证据 / 唯一名 / 每场上限 3 / 自动加入在场）；场末人物确认弹层（提升为章节人物 / 归档，可改选建议）与结束本场（之后不能再发回合）；「回退上一回合」+ 可逆撤销补全（新增事实/线索/地点等）；事件日志抽屉；重生成上回合（可改输入与说者，旧回合标记 replaced）；剧本库/新建空白剧本；章/场/地点/设定/线索/事实的 CRUD 与「编辑剧本资料」弹层；世界书 JSON 导入；剧本包导出；右栏新增人物。
+**移入 M2 / M3**：路线分支切换（按钮暂提示 M2）、回合正文编辑 / swipe / 独立重算状态、token 级流式与成本配置；场/章摘要（M2）、PNG/CHARX 与冒险书导出（M3）。
 
 ## 运行
 
@@ -75,7 +76,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
 packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts demo.ts server.ts index.ts
-packages/web/src/       main.tsx App.tsx api.ts types.ts sprite.ts styles.css（React + Vite）
+packages/web/src/       main.tsx App.tsx manage.tsx api.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
@@ -83,7 +84,7 @@ docs/                   设计文档 DESIGN.md、audit/ 审计记录
 ROADMAP.md              路线图（M1–M4 与验收）
 AGENTS.md               项目规矩（版权红线 / 技术约束 / 验证命令）
 scripts/audit-source.mts  来源重合审计
-tests/                  engine.test.mts server.test.mts server-http.test.mts
+tests/                  engine.test.mts server.test.mts server-http.test.mts m1-closeout.test.mts
 scripts/m0-acceptance.mts
 ```
 

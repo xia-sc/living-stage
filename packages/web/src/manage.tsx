@@ -1,0 +1,276 @@
+// M1 收尾的管理类弹层：新增人物、结束本场人物确认、重生成上回合、事件日志、剧本库。
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { api } from "./api.ts";
+import type { RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, TurnSnapshot } from "./types.ts";
+
+function Ico({ name, sm }: { name: string; sm?: boolean }) {
+  return <svg className={"icon" + (sm ? " sm" : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
+}
+
+function Dlg({ title, sub, wide, onClose, footer, children }: { title: string; sub?: string; wide?: boolean; onClose: () => void; footer?: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current; if (!d) return; if (typeof d.showModal === "function" && !d.open) d.showModal(); return () => { if (d.open) d.close(); }; }, []);
+  return (
+    <dialog ref={ref} className={"modal" + (wide ? " wide" : "")} aria-labelledby="mng-title"
+      onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div className="modal-head"><div><h2 className="modal-title" id="mng-title">{title}</h2>{sub ? <p className="modal-sub">{sub}</p> : null}</div>
+        <button className="iconbtn" type="button" aria-label="关闭" onClick={onClose}><Ico name="x" /></button></div>
+      <div className="modal-body">{children}</div>
+      {footer ? <div className="modal-foot">{footer}</div> : null}
+    </dialog>
+  );
+}
+
+export function AddCharacterModal({ scriptId, scene, onClose, onSaved, showToast }: { scriptId: string; scene: SceneSnapshot | null; onClose: () => void; onSaved: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const [name, setName] = useState(""); const [role, setRole] = useState(""); const [tier, setTier] = useState("bit"); const [purpose, setPurpose] = useState("");
+  const [addToScene, setAddToScene] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  async function submit() {
+    if (!name.trim()) { setError("需要人物名"); return; } setBusy(true); setError("");
+    try { await api.addCharacter(scriptId, { name: name.trim(), role, tier, purpose, sceneId: scene?.id, addToScene }); await onSaved(); showToast("已新增 " + name.trim()); onClose(); }
+    catch (e) { setError("新增失败：" + (e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <Dlg title="新增人物" sub="默认场次人物（bit）会加入本场并在场末确认归档或提升；也可直接建为章节/常驻/主演" onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={busy} onClick={() => void submit()}>{busy ? "新增中…" : "新增人物"}</button></>}>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      <div className="manage-fields">
+        <label>人物名<input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：老周、酒保" /></label>
+        <label>身份 / 职业<input value={role} onChange={(e) => setRole(e.target.value)} placeholder="如：码头更夫" /></label>
+        <label>层级<select value={tier} onChange={(e) => setTier(e.target.value)}><option value="bit">场次人物（默认）</option><option value="arc">章节人物</option><option value="recurring">常驻</option><option value="lead">主演</option></select></label>
+        <label>一句话目的<input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="可选" /></label>
+        <label className="mf-full" style={{ flexDirection: "row", alignItems: "center", gap: "6px" }}><input type="checkbox" checked={addToScene} onChange={(e) => setAddToScene(e.target.checked)} style={{ width: "auto" }} /><span>创建后加入当前场次（{scene ? scene.title : "无场次"}）</span></label>
+      </div>
+    </Dlg>
+  );
+}
+
+export function EndSceneModal({ scriptId, sceneId, sceneTitle, onClose, onDone, showToast }: { scriptId: string; sceneId: string; sceneTitle: string; onClose: () => void; onDone: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [candidates, setCandidates] = useState<any[]>([]);
+  const [choices, setChoices] = useState<Record<string, "promote" | "archive">>({}); const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.endPreview(scriptId, sceneId).then((r) => { setCandidates(r.candidates || []); const next: Record<string, "promote" | "archive"> = {}; for (const c of r.candidates || []) next[c.id] = c.suggestion === "promote" ? "promote" : "archive"; setChoices(next); setLoading(false); })
+      .catch((e: Error) => { setError("读取场末人物失败：" + e.message); setLoading(false); });
+  }, [scriptId, sceneId]);
+  async function confirm() {
+    setBusy(true); setError("");
+    try {
+      const decisions = candidates.map(c => ({ characterId: c.id, action: choices[c.id] || "archive" }));
+      const r = await api.endScene(scriptId, sceneId, decisions);
+      await onDone();
+      const promoted = r.resolved.filter((x: any) => x.action === "promote").map((x: any) => x.name);
+      const archived = r.resolved.filter((x: any) => x.action === "archive").map((x: any) => x.name);
+      showToast("本场已结束" + (promoted.length ? " · 提升：" + promoted.join("、") : "") + (archived.length ? " · 归档：" + archived.join("、") : ""));
+      onClose();
+    } catch (e) { setError("结束本场失败：" + (e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <Dlg wide title="结束本场 · 人物确认" sub={"“" + sceneTitle + "” · 场末由你确认新具名场次人物的去向（模型只给建议）"} onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={loading || busy} onClick={() => void confirm()}>{busy ? "结束中…" : "确认结束本场"}</button></>}>
+      {loading ? <div className="boot"><span className="spinner" aria-hidden="true"></span>读取场末人物…</div> : null}
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      {!loading && candidates.length === 0 ? <div className="insp-note">本场没有新引入的场次人物（场次人物）。确认后本场标记为「已结束」，之后不能再发送回合。</div> : null}
+      {candidates.map(c => (
+        <div className="cand-row" key={c.id}>
+          <div className="cand-head"><span className="char-avatar" aria-hidden="true" style={{ width: "24px", height: "24px", fontSize: "11px" }}>{String(c.name || "?").slice(0, 1)}</span><strong style={{ fontFamily: "var(--font-serif)", fontSize: "14px" }}>{c.name}</strong><span className="tier-tag bit">场次</span><span className="pill plain" style={{ fontSize: "10px" }}>{c.role || "临时人物"}</span><span className="pill gold" style={{ fontSize: "10px" }}>建议：{c.suggestion === "promote" ? "提升为章节人物" : "保持场次并归档"}</span></div>
+          <div className="cand-desc">{c.purpose || "（没有一句话目的）"}{c.goals?.length ? " · 目标：" + c.goals.join("、") : ""}{c.knows?.length ? " · 已知：" + c.knows.length + " 条事实" : ""}</div>
+          <div className="cand-actions">
+            <button className="btn sm" type="button" aria-pressed={choices[c.id] === "promote"} onClick={() => setChoices(prev => ({ ...prev, [c.id]: "promote" }))}>提升为章节人物</button>
+            <button className="btn sm" type="button" aria-pressed={choices[c.id] === "archive"} onClick={() => setChoices(prev => ({ ...prev, [c.id]: "archive" }))}>保持场次并归档</button>
+          </div>
+        </div>
+      ))}
+    </Dlg>
+  );
+}
+
+export function RegenerateModal({ scriptId, turn, scene, onClose, onDone, showToast }: { scriptId: string; turn: TurnSnapshot; scene: SceneSnapshot | null; onClose: () => void; onDone: (result: RunTurnResult) => Promise<void> | void; showToast: (m: string) => void }) {
+  const [input, setInput] = useState(turn.input); const [speaker, setSpeaker] = useState(turn.speaker); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const opts = [{ id: "director", label: "导演指令" }, { id: "narrator", label: "旁白" }, ...(scene?.cast || []).map(id => ({ id, label: "角色 " + id }))];
+  async function confirm() {
+    if (!input.trim()) { setError("输入不能为空"); return; } setBusy(true); setError("");
+    try { const res = await api.retryTurn(scriptId, turn.id, { input: input.trim(), speaker }); await onDone(res); showToast(res.status === "ok" ? "已重生成上回合并重算状态" : "重生成完成，但本轮未通过校验"); onClose(); }
+    catch (e) { setError("重生成失败：" + (e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <Dlg title="重生成上回合" sub="先撤销该回合写入的状态事件，再用相同或修改后的输入重跑主演出与场记；旧回合标记为已替换，历史只追加。" onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? "主演出与场记生成中…（约几十秒）" : "重生成"}</button></>}>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      <div className="field"><label htmlFor="regen-input">本轮输入（可修改）</label><textarea id="regen-input" className="input" style={{ height: "86px", padding: "8px 10px", lineHeight: 1.6 }} value={input} onChange={(e) => setInput(e.target.value)}></textarea></div>
+      <div className="field"><label htmlFor="regen-speaker">说者</label><select id="regen-speaker" className="input" value={speaker} onChange={(e) => setSpeaker(e.target.value)}>{opts.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
+    </Dlg>
+  );
+}
+
+export function EventsPanel({ scriptId }: { scriptId: string }) {
+  const [events, setEvents] = useState<any[] | null>(null); const [error, setError] = useState("");
+  useEffect(() => { api.events(scriptId).then(r => setEvents(r.events)).catch((e: Error) => setError(e.message)); }, [scriptId]);
+  if (error) return <div className="error-banner" role="alert">读取事件失败：{error}</div>;
+  if (!events) return <div className="rail-empty">读取事件日志…</div>;
+  const list = [...events].sort((a, b) => b.seq - a.seq);
+  return (
+    <div>
+      <div className="insp-note" style={{ marginBottom: "10px" }}>事件只追加：回合操作（model）与你的撤销/编辑（user/system）都会出现在这里；模型回合的 diff 通过每条回合上的「状态变化」进入。</div>
+      {list.length === 0 ? <div className="rail-empty">尚无事件。</div> : list.map(ev => (
+        <div className="ev-row" key={ev.seq}>
+          <div className="ev-head"><span className="seq">#{ev.seq}</span><span className="pill plain" style={{ fontSize: "10px" }}>{ev.source}</span><span style={{ color: "var(--text-muted)", fontSize: "10.5px" }}>{ev.turnId ? "回合 " + ev.turnId.split("-").slice(-1)[0] : "非回合"} · {(() => { try { return new Date(ev.createdAt).toLocaleString("zh-CN", { hour12: false }); } catch { return ev.createdAt; } })()}</span></div>
+          {(ev.operations || []).length === 0 ? <div className="ev-ops">（无状态操作）</div> : (ev.operations || []).map((o: any, i: number) => <div className="ev-ops" key={i}>· {o.op?.op || o.op?.kind || "op"}{o.op?.characterId ? " 「" + o.op.characterId + "」" : o.op?.threadId ? " 「" + o.op.threadId + "」" : o.op?.factId ? " 「" + o.op.factId + "」" : ""}{o.evidence ? " · 证据：" + String(o.evidence).slice(0, 60) : ""}</div>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ScriptsModal({ scripts, currentId, onSelect, onCreated, onClose, showToast }: { scripts: ScriptListItem[]; currentId: string; onSelect: (id: string) => void; onCreated: (id: string) => Promise<void> | void; onClose: () => void; showToast: (m: string) => void }) {
+  const [title, setTitle] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  async function create(template: "blank" | "demo") {
+    setBusy(true); setError("");
+    try { const r = await api.createScript(title.trim() || (template === "blank" ? "未命名剧本" : "演示剧本"), template); await onCreated(r.scriptId); showToast(template === "blank" ? "已新建空白剧本" : "已新建演示剧本"); onClose(); }
+    catch (e) { setError("新建失败：" + (e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <Dlg title="剧本库" sub="每一本剧本包含自己的章、场、人物表、地点、设定、线索、事实、回合与事件" onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>关闭</button>}>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      {scripts.map(s => (
+        <div className="script-item" key={s.id}>
+          <div style={{ minWidth: 0, flex: 1 }}><div className="si-title">{s.title}</div><div className="si-sub">{s.chapterCount} 章 · {s.sceneCount} 场 · {s.premise || "（未写简介）"}</div></div>
+          <button className="btn sm" type="button" disabled={s.id === currentId} onClick={() => { onSelect(s.id); onClose(); }}>{s.id === currentId ? "当前" : "打开"}</button>
+        </div>
+      ))}
+      <div className="manage-add" style={{ marginTop: "14px" }}>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="新剧本标题（可留空）" aria-label="新剧本标题" />
+        <button className="btn sm primary" type="button" disabled={busy} onClick={() => void create("blank")}>新建空白剧本</button>
+        <button className="btn sm" type="button" disabled={busy} onClick={() => void create("demo")}>再建演示剧本</button>
+      </div>
+    </Dlg>
+  );
+}
+
+function rv(row: HTMLElement | null, name: string): string {
+  if (!row) return ""; const el = row.querySelector("[name=" + name + "]") as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+  return el ? String(el.value) : "";
+}
+function rc(row: HTMLElement | null, name: string): boolean {
+  const el = row ? row.querySelector("[name=" + name + "]") as HTMLInputElement | null : null; return !!el && el.checked;
+}
+function clearRow(row: HTMLElement | null) { row?.querySelectorAll("input, textarea").forEach(el => { (el as HTMLInputElement | HTMLTextAreaElement).value = ""; }); }
+
+export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "locations" | "lore" | "threads" | "facts">("script");
+  const chapters = snap.chapters; const scenes = snap.scenes; const characters = snap.characters; const locations = snap.locations;
+  async function act(fn: () => Promise<unknown>, okMsg: string) {
+    try { await fn(); await onReload(); showToast(okMsg); } catch (e) { showToast("操作失败：" + (e as Error).message); }
+  }
+  function saveScript(row: HTMLElement | null) {
+    const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
+    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules }), "剧本信息已保存");
+  }
+  function sceneCastFromRow(row: HTMLElement | null): string[] {
+    const out: string[] = []; row?.querySelectorAll("input[data-cast]").forEach(el => { if ((el as HTMLInputElement).checked) out.push((el as HTMLInputElement).getAttribute("data-cast") || ""); });
+    return out.filter(Boolean);
+  }
+  function saveScene(id: string, row: HTMLElement | null) {
+    void act(() => api.updateScene(scriptId, id, { title: rv(row, "title"), chapterId: rv(row, "chapterId"), locationId: rv(row, "locationId"), time: rv(row, "time"), mood: rv(row, "mood"), goal: rv(row, "goal"), cast: sceneCastFromRow(row), ensemble: rv(row, "ensemble").split("\n").map(s => s.trim()).filter(Boolean) }), "场次已保存");
+  }
+  function addScene(row: HTMLElement | null) {
+    const title = (row ? row.querySelector("[name=newTitle]") as HTMLInputElement | null : null)?.value.trim() || "";
+    const chapterId = (row ? row.querySelector("[name=newChapterId]") as HTMLSelectElement | null : null)?.value || (chapters[0]?.id || "");
+    if (!title) { showToast("需要新场次标题"); return; }
+    if (!chapterId) { showToast("请先创建一个章"); return; }
+    void (async () => { try { await api.addScene(scriptId, { chapterId, title, locationId: locations[0]?.id || "" }); await onReload(); showToast("已新增场次"); clearRow(row); } catch (e) { showToast("新增失败：" + (e as Error).message); } })();
+  }
+  const tabBtn = (id: typeof tab, label: string) => <button key={id} className="rail-tab" type="button" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>;
+  return (
+    <Dlg wide title="剧本资料" sub="增删改章、场、地点、设定、线索、事实与剧本信息；所有修改即时落本机 SQLite。" onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>关闭</button>}>
+      <div className="manage-tabs" role="tablist" aria-label="剧本资料分区">{tabBtn("script", "剧本信息")}{tabBtn("chapters", "章")}{tabBtn("scenes", "场")}{tabBtn("locations", "地点")}{tabBtn("lore", "设定")}{tabBtn("threads", "线索")}{tabBtn("facts", "事实")}</div>
+
+      {tab === "script" ? (
+        <div className="manage-row"><div className="manage-fields">
+          <label className="mf-full">标题<input name="title" defaultValue={snap.script.title} /></label>
+          <label className="mf-full">简介<input name="premise" defaultValue={snap.script.premise} /></label>
+          <label>文风<input name="style" defaultValue={snap.script.style} /></label>
+          <label>旁白口吻<input name="narratorTone" defaultValue={snap.script.narratorTone} /></label>
+          <label className="mf-full">硬规则（每行一条）<textarea name="rules" defaultValue={snap.script.rules.join("\n")}></textarea></label>
+          <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScript(e.currentTarget.closest("[data-row]") as HTMLElement)}>保存剧本信息</button></div>
+        </div></div>
+      ) : null}
+
+      {tab === "chapters" ? (<div>
+        {chapters.map(ch => (
+          <div className="manage-row" data-row key={ch.id}><div className="manage-fields">
+            <label>章标题<input name="title" defaultValue={ch.title} /></label>
+            <label>目标<input name="goal" defaultValue={ch.goal} /></label>
+            <label className="mf-full">梗概<textarea name="synopsis" defaultValue={ch.synopsis}></textarea></label>
+            <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => void act(() => api.updateChapter(scriptId, ch.id, { title: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "title"), goal: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "goal"), synopsis: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "synopsis") }), "章已保存")}>保存</button><button className="btn sm danger" type="button" onClick={(e) => { if (window.confirm("删除章「" + ch.title + "」？（其下不能有场次）")) void act(() => api.deleteChapter(scriptId, ch.id), "章已删除"); }}>删除</button></div>
+          </div></div>
+        ))}
+        <div className="manage-add"><input name="title" placeholder="新章标题" /><input name="goal" placeholder="目标（可选）" /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); if (!title) { showToast("需要章标题"); return; } void (async () => { try { await api.addChapter(scriptId, { title, goal: rv(row, "goal") }); await onReload(); showToast("已新增章"); clearRow(row); } catch (er) { showToast("新增失败：" + (er as Error).message); } })(); }}>新增章</button></div>
+      </div>) : null}
+
+      {tab === "scenes" ? (<div>
+        {scenes.map(sc => (
+          <div className="manage-row" data-row key={sc.id}><div className="manage-fields">
+            <label>场次标题<input name="title" defaultValue={sc.title} /></label>
+            <label>所属章<select name="chapterId" defaultValue={sc.chapterId}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select></label>
+            <label>地点<select name="locationId" defaultValue={sc.locationId}>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+            <label>时间<input name="time" defaultValue={sc.time} /></label>
+            <label>氛围<input name="mood" defaultValue={sc.mood} /></label>
+            <label className="mf-full">目的<input name="goal" defaultValue={sc.goal} /></label>
+            <div className="mf-full"><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>初始在场角色</span><div className="cast-checks">{characters.map(c => <label key={c.id}><input type="checkbox" data-cast={c.id} defaultChecked={sc.cast.includes(c.id)} />{c.name}</label>)}</div></div>
+            <label className="mf-full">群像（非角色，每行一条）<textarea name="ensemble" defaultValue={(sc.ensemble || []).join("\n")}></textarea></label>
+            <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScene(sc.id, e.currentTarget.closest("[data-row]") as HTMLElement)}>保存</button><button className="btn sm danger" type="button" onClick={() => { if (window.confirm("删除场次「" + sc.title + "」？（已有回合的场次不能删除）")) void act(() => api.deleteScene(scriptId, sc.id), "场次已删除"); }}>删除</button></div>
+          </div></div>
+        ))}
+        <div className="manage-add"><input name="newTitle" placeholder="新场次标题" /><select name="newChapterId" className="input" style={{ width: "auto", height: "32px" }}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select><button className="btn sm" type="button" onClick={(e) => addScene(e.currentTarget.closest(".manage-add") as HTMLElement)}>新增场次</button></div>
+      </div>) : null}
+
+      {tab === "locations" ? (<div>
+        {locations.map(l => (
+          <div className="manage-row" data-row key={l.id}><div className="manage-fields">
+            <label>名称<input name="name" defaultValue={l.name} /></label>
+            <label className="mf-full">描述<textarea name="description" defaultValue={l.description}></textarea></label>
+            <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => void act(() => api.updateLocation(scriptId, l.id, { name: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "name"), description: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "description") }), "地点已保存")}>保存</button></div>
+          </div></div>
+        ))}
+        <div className="manage-add"><input name="name" placeholder="新地点名称" /><input name="description" placeholder="描述（可选）" /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const name = rv(row, "name").trim(); if (!name) { showToast("需要地点名称"); return; } void (async () => { try { await api.addLocation(scriptId, { name, description: rv(row, "description") }); await onReload(); showToast("已新增地点"); clearRow(row); } catch (er) { showToast("新增失败：" + (er as Error).message); } })(); }}>新增地点</button></div>
+      </div>) : null}
+
+      {tab === "lore" ? (<div>
+        {snap.lore.map(l => (
+          <div className="manage-row" data-row key={l.id}><div className="manage-fields">
+            <label>标题<input name="title" defaultValue={l.title} /></label>
+            <label>关键词（逗号分隔）<input name="keys" defaultValue={l.keys.join(", ")} /></label>
+            <label className="mf-full">内容<textarea name="content" defaultValue={l.content}></textarea></label>
+            <label style={{ flexDirection: "row", alignItems: "center", gap: "6px", gridColumn: "1 / -1" }}><input type="checkbox" name="constant" defaultChecked={l.constant} style={{ width: "auto" }} /><span>常驻（每轮必带）</span></label>
+            <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; void act(() => api.updateLore(scriptId, l.id, { title: rv(row, "title"), content: rv(row, "content"), keys: rv(row, "keys").split(/[,，]/).map(x => x.trim()).filter(Boolean), constant: rc(row, "constant") }), "设定已保存"); }}>保存</button><button className="btn sm danger" type="button" onClick={() => { if (window.confirm("删除设定「" + l.title + "」？")) void act(() => api.deleteLore(scriptId, l.id), "设定已删除"); }}>删除</button></div>
+          </div></div>
+        ))}
+        <div className="manage-add"><input name="title" placeholder="设定标题" /><input name="keys" placeholder="关键词（逗号分隔）" /><input name="content" placeholder="设定内容" /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); const content = rv(row, "content").trim(); if (!title || !content) { showToast("需要标题与内容"); return; } void (async () => { try { await api.addLore(scriptId, { title, content, keys: rv(row, "keys") }); await onReload(); showToast("已新增设定"); clearRow(row); } catch (er) { showToast("新增失败：" + (er as Error).message); } })(); }}>新增设定</button></div>
+      </div>) : null}
+
+      {tab === "threads" ? (<div>
+        {snap.threads.map(t => (
+          <div className="manage-row" data-row key={t.id}><div className="manage-fields">
+            <label>线索标题<input name="title" defaultValue={t.title} /></label>
+            <label>状态<select name="status" defaultValue={t.status}><option value="open">open · 进行中</option><option value="advanced">advanced · 已推进</option><option value="resolved">resolved · 已解决</option><option value="abandoned">abandoned · 放弃</option></select></label>
+            <label className="mf-full">备注<textarea name="note" defaultValue={t.note}></textarea></label>
+            <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; void act(() => api.updateThread(scriptId, t.id, { title: rv(row, "title"), status: rv(row, "status"), note: rv(row, "note") }), "线索已保存"); }}>保存</button></div>
+          </div></div>
+        ))}
+        <div className="manage-add"><input name="title" placeholder="新线索标题" /><input name="note" placeholder="备注（可选）" /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); if (!title) { showToast("需要线索标题"); return; } void (async () => { try { await api.addThread(scriptId, { title, note: rv(row, "note") }); await onReload(); showToast("已新增线索"); clearRow(row); } catch (er) { showToast("新增失败：" + (er as Error).message); } })(); }}>新增线索</button></div>
+      </div>) : null}
+
+      {tab === "facts" ? (<div>
+        {snap.facts.map(f => (
+          <div className="manage-row" data-row key={f.id}><div className="manage-fields">
+            <label className="mf-full">事实内容<input name="content" defaultValue={f.content} /></label>
+            <label>确定性（0..1）<input name="certainty" type="number" step="0.1" min="0" max="1" defaultValue={String(f.certainty)} /></label>
+            <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; void act(() => api.updateFact(scriptId, f.id, { content: rv(row, "content"), certainty: Number(rv(row, "certainty")) }), "事实已保存"); }}>保存</button></div>
+          </div></div>
+        ))}
+        <div className="manage-add"><input name="content" placeholder="新事实内容" /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const content = rv(row, "content").trim(); if (!content) { showToast("需要事实内容"); return; } void (async () => { try { await api.addFact(scriptId, { content }); await onReload(); showToast("已新增事实"); clearRow(row); } catch (er) { showToast("新增失败：" + (er as Error).message); } })(); }}>新增事实</button></div>
+      </div>) : null}
+    </Dlg>
+  );
+}
+

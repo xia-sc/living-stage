@@ -18,6 +18,22 @@ const TIERS: CharacterTier[] = ["lead", "recurring", "arc", "bit"];
 function validTier(v: unknown): CharacterTier | null { return TIERS.includes(v as CharacterTier) ? (v as CharacterTier) : null; }
 function nextTier(t: CharacterTier): CharacterTier | null { const order: CharacterTier[] = ["bit", "arc", "recurring", "lead"]; const i = order.indexOf(t); return i >= 0 && i < order.length - 1 ? order[i + 1]! : null; }
 
+
+function worldbookEntries(raw: unknown): { title: string; content: string; keys: string[]; constant: boolean }[] {
+  const src = raw as Record<string, unknown>;
+  const entriesField = src && typeof src === "object" && "entries" in src ? src.entries : src;
+  const arr: unknown[] = Array.isArray(entriesField) ? entriesField : entriesField && typeof entriesField === "object" ? Object.values(entriesField as Record<string, unknown>) : [];
+  const out: { title: string; content: string; keys: string[]; constant: boolean }[] = [];
+  for (const e of arr.slice(0, 300)) {
+    if (!e || typeof e !== "object") continue; const o = e as Record<string, unknown>; if (o.enabled === false) continue;
+    const content = String(o.content || "").trim(); if (!content) continue;
+    let keys: string[] = []; if (Array.isArray(o.key)) keys = o.key.map(String); else if (Array.isArray(o.keys)) keys = o.keys.map(String); else if (typeof o.key === "string") keys = o.key.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+    const title = String(o.comment || o.name || keys[0] || "世界书条目");
+    out.push({ title, content: content.slice(0, 4000), keys, constant: !!o.constant });
+  }
+  return out;
+}
+
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
   const body = JSON.stringify(data);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -106,9 +122,23 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     }
     if (seg[1] === "scripts" && seg.length === 2 && method === "POST") {
       const body = await readJson(req);
+      if (body.template === "blank") {
+        const newScriptId = "script-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
+        const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : "未命名剧本";
+        repo.createScript({
+          meta: { id: newScriptId, title, premise: "", style: "", narratorTone: "第三人称", rules: [] },
+          characters: [], locations: [{ id: "loc-main", name: "主要地点", description: "", exits: [], conditions: [] }],
+          chapters: [{ id: "c1", scriptId: newScriptId, title: "第一章", goal: "", synopsis: "", state: "open", summary: "" }],
+          scenes: [{ id: "s1", scriptId: newScriptId, chapterId: "c1", title: "第一场", locationId: "loc-main", time: "", mood: "", goal: "", entryCondition: "", exitCondition: "", cast: [], ensemble: [], state: "open", summary: "", order: 0 }],
+        });
+        sendJson(res, 201, { scriptId: newScriptId }); return;
+      }
       const { scriptId } = repo.createScript(demoInput());
-      if (isObj(body) && body.template === "blank") { /* 仍以 demo 数据起步（M1 仅演示创建） */ }
       sendJson(res, 201, { scriptId }); return;
+    }
+    if (seg[1] === "scripts" && seg.length === 3 && method === "PATCH") {
+      const body = await readJson(req); const meta = repo.updateScriptMeta(seg[2]!, body);
+      sendJson(res, 200, { script: meta }); return;
     }
     if (seg[1] !== "scripts" || !seg[2]) throw new HttpError(404, "未知接口");
     const scriptId = seg[2];
@@ -120,10 +150,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     if (seg.length === 3 && method === "GET") { sendJson(res, 200, buildSnapshot(repo, scriptId)); return; }
 
     // ---- 回合 ----
-    if (seg[3] === "turns" && method === "POST") {
+    if (seg[3] === "turns" && (seg.length === 4 || (seg.length === 5 && seg[4] === "stream")) && method === "POST") {
       const body = await readJson(req);
       const sceneId = String(body.sceneId || ""); const input = String(body.input || ""); const speaker = String(body.speaker || "director");
       if (!sceneId || !input.trim()) throw new HttpError(400, "需要 sceneId 与 input");
+      const scNow = repo.getScene(scriptId, sceneId);
+      if (!scNow) throw new HttpError(404, "场次不存在：" + sceneId);
+      if (scNow.state === "done") throw new HttpError(400, "本场已结束，不能再发送回合");
       const runner = new TurnRunner(repo, llmFor());
       if ((req.headers.accept || "").includes("text/event-stream") || seg[4] === "stream") {
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive" });
@@ -149,7 +182,8 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const body = await readJson(req); const name = String(body.name || "").trim(); if (!name) throw new HttpError(400, "需要 name");
       const tier = validTier(body.tier) || "recurring";
       const scenes = repo.listScenes(scriptId); const sceneId = String(body.sceneId || scenes[0]?.id || ""); const scene = scenes.find(s => s.id === sceneId);
-      const charId = repo.addCharacter(scriptId, { name, profile: { role: String(body.role || ""), ...(isObj(body.profile) ? body.profile : {}) }, tier, scope: body.scope as CharacterScope | undefined, scopeRef: body.scopeRef as string | null | undefined, lifecycle: (body.lifecycle as CharacterLifecycle | undefined) || (tier === "arc" || tier === "bit" ? "active" : "active"), aliases: Array.isArray(body.aliases) ? body.aliases.map(String) : [], purpose: String(body.purpose || ""), relatedThreads: Array.isArray(body.relatedThreads) ? body.relatedThreads.map(String) : [] });
+      const scopeRef = body.scopeRef !== undefined ? (String(body.scopeRef || "") || null) : (tier === "bit" ? (sceneId || null) : tier === "arc" ? (scene?.chapterId || null) : null);
+      const charId = repo.addCharacter(scriptId, { name, profile: { role: String(body.role || ""), ...(isObj(body.profile) ? body.profile : {}) }, tier, scope: body.scope as CharacterScope | undefined, scopeRef, lifecycle: (body.lifecycle as CharacterLifecycle | undefined) || "active", aliases: Array.isArray(body.aliases) ? body.aliases.map(String) : [], purpose: String(body.purpose || ""), relatedThreads: Array.isArray(body.relatedThreads) ? body.relatedThreads.map(String) : [] });
       const runner = new TurnRunner(repo, llmFor());
       if (scene && scene.locationId) runner.applyUserOps(scriptId, scene.id, [{ id: "intro-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId, purpose: String(body.purpose || "") || undefined } }]);
       if (scene && body.addToScene !== false) repo.updateSceneCast(scriptId, scene.id, scene.cast.includes(charId) ? scene.cast : [...scene.cast, charId]);
@@ -213,6 +247,148 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const charId = repo.addCharacter(scriptId, { name, profile, tier: validTier(body.tier) || "lead", scope: "script", lifecycle: "active", purpose: String(data.scenario || "").slice(0, 200) });
       if (scene && scene.locationId) new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "import-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId } }]);
       sendJson(res, 201, { character: repo.getCharacter(scriptId, charId), loreCount: lore.length, loreIds: lore.map(l => l.id) }); return;
+    }
+
+
+    // ---- 重生成上回合 ----
+    if (seg[3] === "turns" && seg.length === 6 && seg[5] === "retry" && method === "POST") {
+      const turns = repo.listTurns(branch.id); const old = turns.find(t => t.id === seg[4]);
+      if (!old) throw new HttpError(404, "回合不存在：" + seg[4]);
+      const latest = turns[turns.length - 1];
+      if (!latest || latest.id !== old.id) throw new HttpError(400, "只能重生成最后一回合");
+      const oldScene = repo.getScene(scriptId, old.sceneId);
+      if (oldScene && oldScene.state === "done") throw new HttpError(400, "本场已结束，不能重生成");
+      const body = await readJson(req);
+      const sr = old.stateResult as { status?: string; eventSeq?: number } | null | undefined;
+      if (sr && sr.status === "ok" && typeof sr.eventSeq === "number") repo.rollback(branch.id, sr.eventSeq - 1);
+      repo.updateTurnStateResult(old.id, { ...(old.stateResult || {}), status: "replaced" });
+      const runner = new TurnRunner(repo, llmFor());
+      const result = await runner.runTurn({ scriptId, sceneId: old.sceneId, speaker: typeof body.speaker === "string" && body.speaker ? body.speaker : old.speaker, input: typeof body.input === "string" && body.input.trim() ? body.input : old.input });
+      sendJson(res, 200, result); return;
+    }
+
+    // ---- 事件日志（详情） ----
+    if (seg[3] === "events" && seg.length === 4 && method === "GET") {
+      const events = repo.listEvents(branch.id); sendJson(res, 200, { events }); return;
+    }
+
+    // ---- 结束本场：预览 / 确认 ----
+    if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "end-preview" && method === "GET") {
+      const scene = repo.getScene(scriptId, seg[4]!); if (!scene) throw new HttpError(404, "场次不存在");
+      const st = repo.stateAt(branch.id, Infinity);
+      const candidates = repo.listCharacters(scriptId).filter(c => c.tier === "bit" && c.scopeRef === scene.id && c.lifecycle === "active").map(c => {
+        const cs = st.characters[c.id]; const suggest = cs && (cs.goals.length > 0 || cs.knows.length > 0) ? "promote" : "archive";
+        return { id: c.id, name: c.name, role: String((c.profile as Record<string, unknown>).role || ""), purpose: c.purpose, goals: cs?.goals || [], knows: cs?.knows || [], suggestion: suggest };
+      });
+      sendJson(res, 200, { scene, candidates }); return;
+    }
+    if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "end" && method === "POST") {
+      const scene = repo.getScene(scriptId, seg[4]!); if (!scene) throw new HttpError(404, "场次不存在");
+      if (scene.state === "done") throw new HttpError(400, "本场已结束");
+      const body = await readJson(req); const decisions = Array.isArray(body.decisions) ? body.decisions : [];
+      const st = repo.stateAt(branch.id, Infinity);
+      const candidates = repo.listCharacters(scriptId).filter(c => c.tier === "bit" && c.scopeRef === scene.id && c.lifecycle === "active");
+      const resolved: { id: string; name: string; action: string; suggestion: string }[] = [];
+      let cast = [...scene.cast];
+      for (const c of candidates) {
+        const cs = st.characters[c.id]; const suggestion = cs && (cs.goals.length > 0 || cs.knows.length > 0) ? "promote" : "archive";
+        const dec = decisions.find(x => isObj(x) && x.characterId === c.id) as Record<string, unknown> | undefined;
+        const action = dec && (dec.action === "promote" || dec.action === "archive") ? String(dec.action) : suggestion;
+        if (action === "promote") { repo.updateCharacterMeta(scriptId, c.id, { tier: "arc", scope: "chapter", scopeRef: scene.chapterId, lifecycle: "active" }); }
+        else { repo.updateCharacterMeta(scriptId, c.id, { lifecycle: "archived" }); cast = cast.filter(x => x !== c.id); }
+        resolved.push({ id: c.id, name: c.name, action, suggestion });
+      }
+      repo.updateScene(scriptId, scene.id, { state: "done", cast });
+      sendJson(res, 200, { scene: repo.getScene(scriptId, scene.id), resolved }); return;
+    }
+
+    // ---- 世界书 JSON 导入（公开格式独立解析） ----
+    if (seg[3] === "import" && seg[4] === "worldbook" && method === "POST") {
+      const body = await readJson(req);
+      const entries = worldbookEntries(isObj(body.data) ? body.data : body);
+      const lore = repo.addLoreEntries(scriptId, entries);
+      sendJson(res, 201, { loreCount: lore.length, loreIds: lore.map(l => l.id) }); return;
+    }
+
+    // ---- 剧本包导出 ----
+    if (seg[3] === "export" && seg.length === 4 && method === "GET") {
+      const snap = buildSnapshot(repo, scriptId); const events = repo.listEvents(branch.id);
+      sendJson(res, 200, { format: "living-stage-script", version: 1, exportedAt: new Date().toISOString(), ...snap, events }); return;
+    }
+
+    // ---- CRUD：章 ----
+    if (seg[3] === "chapters" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const title = String(body.title || "").trim(); if (!title) throw new HttpError(400, "需要 title");
+      sendJson(res, 201, { chapter: repo.addChapter(scriptId, { title, goal: String(body.goal || ""), synopsis: String(body.synopsis || "") }) }); return;
+    }
+    if (seg[3] === "chapters" && seg.length === 5) {
+      if (method === "PATCH") { sendJson(res, 200, { chapter: repo.updateChapter(scriptId, seg[4]!, await readJson(req)) }); return; }
+      if (method === "DELETE") { try { repo.deleteChapter(scriptId, seg[4]!); sendJson(res, 200, { ok: true }); } catch (e) { throw new HttpError(400, String((e as Error).message)); } return; }
+    }
+    // ---- CRUD：场 ----
+    if (seg[3] === "scenes" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const chapterId = String(body.chapterId || repo.listChapters(scriptId)[0]?.id || ""); const title = String(body.title || "").trim();
+      if (!chapterId) throw new HttpError(400, "需要 chapterId（请先建章）"); if (!title) throw new HttpError(400, "需要 title");
+      sendJson(res, 201, { scene: repo.addScene(scriptId, { chapterId, title, locationId: String(body.locationId || repo.listLocations(scriptId)[0]?.id || ""), time: String(body.time || ""), mood: String(body.mood || ""), goal: String(body.goal || ""), cast: Array.isArray(body.cast) ? body.cast.map(String) : [], ensemble: Array.isArray(body.ensemble) ? body.ensemble.map(String) : [] }) }); return;
+    }
+    if (seg[3] === "scenes" && seg.length === 5) {
+      if (method === "PATCH") { sendJson(res, 200, { scene: repo.updateScene(scriptId, seg[4]!, await readJson(req)) }); return; }
+      if (method === "DELETE") { try { repo.deleteScene(scriptId, seg[4]!); sendJson(res, 200, { ok: true }); } catch (e) { throw new HttpError(400, String((e as Error).message)); } return; }
+    }
+    // ---- CRUD：地点 ----
+    if (seg[3] === "locations" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const name = String(body.name || "").trim(); if (!name) throw new HttpError(400, "需要 name");
+      const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
+      const loc = repo.addLocation(scriptId, { name, description: String(body.description || "") });
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "loc-" + loc.id, op: { op: "addLocation", locationId: loc.id } }]);
+      sendJson(res, 201, { location: loc }); return;
+    }
+    if (seg[3] === "locations" && seg.length === 5 && method === "PATCH") { sendJson(res, 200, { location: repo.updateLocation(scriptId, seg[4]!, await readJson(req)) }); return; }
+    // ---- CRUD：设定 ----
+    if (seg[3] === "lore" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const title = String(body.title || "").trim(); const content = String(body.content || "").trim(); if (!title || !content) throw new HttpError(400, "需要 title 与 content");
+      const lore = repo.addLoreEntries(scriptId, [{ title, content, keys: Array.isArray(body.keys) ? body.keys.map(String) : typeof body.keys === "string" ? String(body.keys).split(/[，,]/).map(s => s.trim()).filter(Boolean) : [], constant: !!body.constant }]);
+      sendJson(res, 201, { lore: lore[0] }); return;
+    }
+    if (seg[3] === "lore" && seg.length === 5) {
+      if (method === "PATCH") { sendJson(res, 200, { lore: repo.updateLoreEntry(scriptId, seg[4]!, await readJson(req)) }); return; }
+      if (method === "DELETE") { repo.deleteLoreEntry(scriptId, seg[4]!); sendJson(res, 200, { ok: true }); return; }
+    }
+    // ---- CRUD：线索 ----
+    if (seg[3] === "threads" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const title = String(body.title || "").trim(); if (!title) throw new HttpError(400, "需要 title");
+      const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
+      const th = repo.addThreadRow(scriptId, { title, status: "open", note: String(body.note || ""), relatedCharacters: Array.isArray(body.relatedCharacters) ? body.relatedCharacters.map(String) : [] });
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "th-" + th.id, op: { op: "addThread", threadId: th.id, status: "open", note: th.note } }]);
+      sendJson(res, 201, { thread: th }); return;
+    }
+    if (seg[3] === "threads" && seg.length === 5 && method === "PATCH") {
+      const body = await readJson(req); const tid = seg[4]!; const existed = repo.listThreads(scriptId).find(t => t.id === tid); if (!existed) throw new HttpError(404, "线索不存在");
+      const metaPatch: Record<string, unknown> = {}; for (const k of ["title", "relatedCharacters"]) if (body[k] !== undefined) metaPatch[k] = body[k];
+      if (Object.keys(metaPatch).length) repo.updateThreadMeta(scriptId, tid, metaPatch);
+      if (body.status !== undefined || body.note !== undefined) {
+        const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
+        const st = repo.stateAt(branch.id, Infinity); const cur = st.threads[tid] || { status: existed.status, note: existed.note };
+        const status = body.status !== undefined ? String(body.status) : cur.status; const note = body.note !== undefined ? String(body.note) : cur.note;
+        new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "th-up-" + tid, op: { op: "advanceThread", threadId: tid, status: status as never, note } }]);
+      }
+      sendJson(res, 200, { thread: repo.listThreads(scriptId).find(t => t.id === tid) }); return;
+    }
+    // ---- CRUD：事实（状态事件） ----
+    if (seg[3] === "facts" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const content = String(body.content || "").trim(); if (!content) throw new HttpError(400, "需要 content");
+      const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
+      const certainty = Number.isFinite(Number(body.certainty)) ? Math.max(0, Math.min(1, Number(body.certainty))) : 0.8;
+      const fid = String(body.factId || "").trim() || ("f-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5));
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "fact-" + fid, op: { op: "addFact", factId: fid, content, certainty } }]);
+      const ns = repo.stateAt(branch.id, Infinity); sendJson(res, 201, { fact: { id: fid, content: ns.facts[fid]?.content || content, certainty: ns.facts[fid]?.certainty ?? certainty } }); return;
+    }
+    if (seg[3] === "facts" && seg.length === 5 && method === "PATCH") {
+      const body = await readJson(req); const fid = seg[4]!; const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
+      const cur = repo.stateAt(branch.id, Infinity).facts[fid]; if (!cur) throw new HttpError(404, "事实不存在");
+      const content = body.content !== undefined ? String(body.content) : cur.content; const certainty = body.certainty !== undefined ? Math.max(0, Math.min(1, Number(body.certainty))) : cur.certainty;
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "fact-up-" + fid, op: { op: "addFact", factId: fid, content, certainty } }]);
+      sendJson(res, 200, { fact: { id: fid, content, certainty } }); return;
     }
 
     throw new HttpError(404, "未知接口");

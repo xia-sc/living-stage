@@ -1,13 +1,13 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：M0 已完成、M1 核心可玩闭环已施工并实测（真实 Magpie 链路 + Web 界面）；剩余收尾项见下。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
+> 更新：2026-12-30。当前：**M1 已完成（核心可玩闭环 + 收尾批）**；下一站 M2（长程记忆 / 回退分支 / 正文编辑 / 流式）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
 
 ## 状态速览
 
 | 阶段 | 一句话 | 状态 |
 | --- | --- | --- |
 | M0 骨架 | engine 纯函数 + SQLite 仓储 + 假 LLM 流水线 + 验收 | **已完成**（提交 `d35e8b8`） |
-| M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 | **施工中：核心闭环已跑通，收尾项待做** |
+| M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 | **已完成（核心闭环 + 收尾批）；分支/正文编辑/swipe/token 流式移入 M2** |
 | M2 长程记忆 | 摘要/FTS 检索/压缩/回放/分支/导出 | 计划 |
 | M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式 | 计划 |
 | M4 后置 | 桌面壳、原生供应商、扩展、语音图像地图、联机 | 后置 |
@@ -23,77 +23,22 @@
 - [x] web：React 19 + Vite 8（`packages/web`）按定稿原型实现舞台、左栏剧本/章场、右栏三 Tab（默认收起，顶栏打开）、状态变化抽屉（逐条/全部撤销）、上下文检查器、模型与网关弹层（真实连接测试）、CCv3 JSON 导入（文件选择+解析预览）、双主题、移动端抽屉；浏览器实测真实回合、导入、撤销、连接测试、390 无溢出、控制台 0 错误。
 - [x] 测试/构建：`npm test` 23 项全过（engine 9 + server 7 + server-http 7），`tsc --noEmit` 通过，`npm run build:web` 成功（dist 不入库）。
 
-仍待做（收尾 / 下一批）：
-- [ ] 模型当场引入场次人物（introduceCharacter 模型侧上限/唯一名校验）、场末人物确认条的实际 UI 与确认流程。
-- [ ] 章 / 场 / 地点 / 设定 / 线索 / 事实的完整 CRUD UI 与 API；新建空白剧本（当前 `POST /api/scripts` 以 demo 数据起步；改名/删除等未做）。
-- [ ] 场头「分支 / 回退 / 结束本场」的真实动作；事件日志抽屉；回合重生成 / swipe / 编辑正文 + 重算本回合状态。
-- [ ] 独立世界书 JSON 导入、剧本包导出；PNG/CHARX 导入（M3）。
-- [ ] SSE 改为 token 级流式（当前为 status + result 事件）；max_tokens/reasoning 配置与成本优化。
+### M1 收尾批（2026-12-30 晚，已完成）
 
-## M1 可玩闭环（下一站）
+- [x] **模型当场引入场次人物**：仅场次级（bit/scene/scopeRef=sceneId）、必须正文 evidence、name 必填、名字/别名唯一、每场最多 3 人（含已有场次人物）、自动加入当前场 cast；场记 prompt 已给出 introduceCharacter schema；被拒时整批拒绝并回显。
+- [x] **场末人物确认**：`GET /scenes/:sceneId/end-preview` 给候选与模型建议（有目标/已知事实→提升，否则归档）；`POST /scenes/:sceneId/end` 按用户 decisions 提升为章节人物或归档并移除在场、本场标记 done；前端 `EndSceneModal` 可改选两种去向；已结束本场服务端 400 + UI 禁用导演台/重生成。
+- [x] **可逆撤销补全**：新增 `removeFact / addThread / removeThread / addLocation` 操作，`addFact / removeFact / advanceThread / addThread / removeThread` 均可生成逆向操作；「回退上一回合」逐操作逆序撤销（历史只追加）；事件日志抽屉（`GET /events` 详情：seq、source、操作、证据）。
+- [x] **重生成上回合**：`POST /turns/:turnId/retry` 仅允许最后一回合；回滚旧回合事件→旧回合 `stateResult.status="replaced"`→以新/原输入与说者重跑主演出+场记；`RegenerateModal` 可改输入与说者。
+- [x] **剧本资料 CRUD**：剧本 PATCH、章/场/地点/设定/线索/事实的新增与修改（章/场可删，有场次/回合时保护；事实/线索通过状态事件落库与撤销）；新增地点触发 `addLocation` 状态操作；前端「编辑剧本资料」弹层（7 个分区）+「剧本库」弹层/新建空白剧本。
+- [x] **导入导出**：世界书 JSON 导入（`POST /import/worldbook`，前端 ImportModal 双模式：CCv3 / 世界书）；剧本包导出（`GET /export` + 前端下载 `.script.json`）。
+- [x] **新增人物**：右栏角色 Tab「＋ 新增」弹层；bit 未传 scopeRef 时服务端默认归属当前场（arc 默认当前章）——该 bug 由 UI 验收发现并已补回归测试。
+- [x] 测试：`tests/m1-closeout.test.mts` 4 项 → 全部 27 项全绿；`tsc --noEmit` 通过；`npm run build:web` 成功。
 
-**目标**：用真实模型（本机 Magpie 网关）从第一章演到三场，状态变化可见、可撤销、刷新不丢；能导入通用 CCv3 角色卡开局。
-
-### M1-0 UI 原型与命名（已完成）
-
-- [x] `design-system/living-stage/`：ui-ux-pro-max 生成的 App Shell + 暗色剧院风设计系统（MASTER.md / tokens.css / tokens.json）。
-- [x] `design/prototype/index.html`：单文件交互原型（舞台三栏、状态 diff 抽屉、上下文检查器、模型设置弹层、CCv3 导入弹层、双主题、移动端抽屉）。说明与截图见 `design/prototype/NOTES.md` / `shots/`。
-- [x] 5 条 UI 决策已确认并落实：① 保留「夜幕 / 纸页」双主题切换（默认夜幕）；② 桌面右栏默认收起，点顶栏「活状态」打开（窄屏为抽屉）；③ 右栏分 Tab：角色 / 设定 / 线索与事实；④ 状态变化入口只在每条回合上；⑤ 模型设置保持顶栏弹层。
-- [x] 命名：顶层单位由 作品/Work 改名为 **剧本 / Script**；M0 代码、SQLite（`scripts` / `script_id`，`SCHEMA_VERSION = 2` 自动迁移 v1 旧库）、测试与文档已同步。
-
-### M1-1 模型网关与档位
-
-- [ ] 模型配置存储（model_profiles 表：name、baseUrl、apiKey、model、temperature、contextLength、档位 stage/scribe/summary）；apiKey 只存本机配置，日志脱敏，不入库。
-- [ ] 本机默认网关：**Magpie** `http://127.0.0.1:3425/v1`（OpenAI 兼容）。环境变量 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 或 `.env.local`（已 gitignore），模板见 `.env.example`；界面可覆盖。
-- [ ] 连接测试与模型列表（`/v1/models`）；主演出 / 场记 / 摘要三个档位可分别配模型（省钱：场记用便宜模型）。
-- [ ] 主演出 SSE 流式输出（场记与摘要可暂用非流式）；取消、超时、重试、错误横幅（失败不静默）。
-- [ ] 注意 Magpie 上的 DeepSeek 带 reasoning：`max_tokens` 太小会被推理 token 吃光导致 content 为空（实测 `max_tokens=5` 即如此）；主演出要留足 `max_tokens` 或读取/忽略 `reasoning_content`。
-
-本机网关 `/v1/models` 实测（2026-12-29）返回 5 个模型：
-
-- `auto/deepseek-v4.1-flash-1214`
-- `commandcode/deepseek/deepseek-v4.1-flash`
-- `deepseek/deepseek-flash`（本次 chat 探活用的模型）
-- `opencode-go/deepseek-v4.1-flash`
-- `openkodo/deepseek-v4.1-flash-1214`
-
-### M1-2 剧本管理（补齐 CRUD）
-
-- [ ] 剧本 / 章 / 场 / 角色 / 地点 / 设定条目 / 线索 / 事实的增删改查（当前 `Repo` 只有 `createScript` 种子创建）。
-- [ ] 多场次的初始在场角色、进出场；切换当前场次；场次状态 open/done。
-- [ ] 角色档案（静态：外形/身份/性格/说话习惯/背景/秘密）与状态卡（动态）在 UI 上分开编辑；静态档案支持手写或导入。
-- [ ] **人物表**（2026-12-30 定稿）：`tier`（主演 lead / 常驻 recurring / 章节 arc / 场次 bit；群像 ensemble 不是角色）、`scope` + `scopeRef`、`lifecycle`（planned / active / archived，**与 aliveStatus 分开，归档 ≠ 死亡**）、`aliases[]`、`purpose`、`relatedThreads[]`、`firstSeenSeq` / `lastSeenSeq`。
-- [ ] **人物操作**：`introduceCharacter`（模型只能建场次人物 bit，带正文 evidence，名字/别名唯一，每场上限默认 3，超出回显拒绝）；`promoteCharacter`（用户可随时直接提升任意角色，保留状态卡；模型只在场末**建议**，用户确认后 source=user）；`archiveCharacter`（场末归档未提升的场次人物、章末归档未提升的章节人物，system 事件可撤销；用户也可手动）；`recallCharacter`（用户把未在场 / 归档 / 计划中人物召回到当前场，恢复最后状态并加入 present；dead/missing 仍按生死规则限制）。
-- [ ] **群像（非角色）**：只作为场次卡的一行群像描述；被点名互动（如「酒保递来一张纸条」）才具名化为场次人物。
-- [ ] **场末人物确认条**：列出本场新具名人物（场次人物）与模型建议（提升为章节人物 / 保持并自动归档 / 删除），用户确认；章末同理（章节人物 → 常驻 / 归档）。
-- [ ] 人物变动写入场/章摘要（新增、提升、归档、待回收）；上下文只注入在场状态卡，未在场/归档人物不占每轮预算。
-- [ ] 状态手工修改（用户事件，可撤销）；事件日志面板。
-
-### M1-3 Web 舞台（React + Vite，按定稿原型施工）
-
-- [ ] `packages/server` 增加 HTTP API + SSE（剧本/章场/回合/状态/设置），开发时 Vite 代理，构建后由 server 托管静态资源。
-- [ ] 舞台壳：左栏剧本卡 +「剧本 · 章与场」树 + 资料入口；中间舞台流（场头、回合、旁白/对白/舞台说明、导演台）。**右栏默认收起**，点顶栏「活状态」打开：>1240 为第三栏推挤舞台，窄屏为抽屉；右栏 Tab = 角色（**人物表**：在场状态卡带层级徽章与提升；其他人物按 已归档/未在场/计划中 列出，可召回、可直接提升；群像一行；场末人物确认条）/ 设定（静态资料与注入标记）/ 线索与事实。
-- [ ] 顶栏：面包屑、上下文用量 chip（开上下文检查器）、活状态开关（aria-expanded）、事件日志、主题切换（夜幕/纸页，默认夜幕，localStorage 记忆）、模型设置弹层；场头保留 分支 / 回退 / 结束本场。
-- [ ] 状态变化入口**只在每条回合上**（`状态变化 · n`），打开右侧 diff 抽屉（逐条撤销 / 全部撤销 / 证据 / 事件 #seq，只追加 system 事件）。
-- [ ] 模型与网关弹层（顶栏）：网关 URL（默认 `http://127.0.0.1:3425/v1`）、密钥不回显（读 `.env.local`/环境变量）、三档模型下拉（Magpie 5 个模型）、连接测试、reasoning/max_tokens 提醒；导入角色卡弹层（CCv3 JSON）。
-- [ ] 回合级 编辑 / 重生成 / swipe（初版可先只做重生成 + 编辑；swipe 后置到 M1 末或 M2 初）；编辑正文后提供显式「重算本回合状态」。
-
-### M1-4 导入与导出（独立实现公开规范）
-
-- [ ] 通用 CCv3 角色卡 JSON 解析 → 角色档案 + 初始状态 + 设定库条目；**按公开规范独立实现，不复用 ST 的代码/示例卡/文案**。
-- [ ] 通用世界书/设定 JSON 导入到设定库（按公开规范独立实现，先放 M1 末或 M2）。
-- [ ] 剧本包 JSON 导出（M1 可先只做导出，导入后置）。
-
-### M1 验收
-
-1. `npm test`、`npm run typecheck` 全绿；新增 HTTP/SSE 集成测试（假适配器，不调真实模型）。
-2. 接入本机 Magpie：界面里配置网关与三个档位，连接测试通过；真实模型完成一场戏。
-3. 完整走通：新建剧本 → 建两角色 → 开场 → 演 10 轮 → 出现状态变化且 diff 可见 → 撤销一条 → 刷新页面状态保留 → 结束本场。
-4. 单轮注入不超预算（默认 3500 token），上下文检查器能看到注入与裁剪记录。
-5. 导入一张自制的 CCv3 角色卡 JSON 可开局（不使用 ST 仓库里的示例文件）。
-6. 错误可见：模型失败/校验拒绝时界面有明确提示，状态不被写入。
-7. UI 与定稿原型一致：双主题可切换且默认夜幕；右栏默认收起、顶栏可开、Tab 可切换；状态变化入口只在回合上；模型设置为顶栏弹层；390 宽无横向溢出。
-8. 人物表：在场/其他人物/群像与层级徽章可见；模型引入场次人物带 evidence 且超上限被拒；场末确认条可提升/归档；已归档/未在场/计划中人物可召回；用户可直接提升任意角色且状态保留；群像不建人物卡、不占状态卡预算。
+**移入 M2 / M3（不在 M1）**：
+- [ ] 路线分支切换（`Repo.createBranch` 已有；前端按钮仍提示 M2）。
+- [ ] 回合正文手动编辑 / swipe 备选 / 独立「重算状态」（当前可改输入后重生成）。
+- [ ] token 级流式与 max_tokens / reasoning 成本配置（当前 SSE 为 status + result；舞台块需整段 JSON 校验后才能落库）。
+- [ ] 场/章摘要、FTS 检索、压缩策略（M2）；PNG/CHARX、冒险书导出（M3）。
 
 ## M2 长程记忆（M1 验收后）
 

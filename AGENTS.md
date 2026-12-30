@@ -61,3 +61,7 @@ npm run audit:source -- E:\git\SillyTavern   # ST 来源重合审计（只读外
 - 设计方案：`docs/DESIGN.md`；路线图：`ROADMAP.md`；UI 原型与决策：`design/prototype/NOTES.md`；设计系统：`design-system/living-stage/MASTER.md`；审计记录：`docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
 - 文档只写会漂移的量级，不写精确计数（计数以 `npm test` 实测为准）。
 - 新增「明确不做」的结论写回 `docs/DESIGN.md` 对应小节，不在多份文档重复维护。
+
+- 收尾后的关键约束：新增/修改 op 必须同时改 `types.ts / state.ts(apply, diff, invert) / validate.ts / repo.rollback` 并补测试；当前可逆操作含 `addFact/removeFact、addThread/advanceThread/removeThread、learnFact/forgetFact、move/setMood/setAliveStatus/关系/条件/目标/物品`，`introduceCharacter/addLocation` 不可逆。
+- 模型引入场次人物只能在 TurnRunner 中预建人物行并限额（仅 bit/scene、name+evidence、名字/别名唯一、每场 3 人）；场末 preview/end 与重生成（仅最后回合、旧回合 replaced）都在 `server.ts`，已结束本场返回 400 且 UI 禁用导演台。
+- 前端管理类弹层集中在 `packages/web/src/manage.tsx`（新增人物、场末确认、重生成、事件列表、剧本库、剧本资料编辑）；`ImportModal` 支持 CCv3 与世界书两种模式；改完 `npm run build:web`。

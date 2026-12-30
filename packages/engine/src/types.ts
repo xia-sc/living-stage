@@ -50,8 +50,12 @@ export type Delta =
   | { op: "setRelationship"; characterId: string; targetId: string; stance: Stance; trust: number }
   | { op: "learnFact"; characterId: string; factId: string }
   | { op: "forgetFact"; characterId: string; factId: string }
-  | { op: "introduceCharacter"; characterId: string; locationId: string; purpose?: string }
+  | { op: "introduceCharacter"; characterId: string; locationId: string; purpose?: string; name?: string; role?: string }
   | { op: "addFact"; factId: string; content: string; certainty: number }
+  | { op: "removeFact"; factId: string }
+  | { op: "addThread"; threadId: string; status?: ThreadMeta["status"]; note?: string }
+  | { op: "removeThread"; threadId: string }
+  | { op: "addLocation"; locationId: string }
   | { op: "advanceThread"; threadId: string; status: ThreadMeta["status"]; note?: string };
 export interface DeltaOperation { id: string; op: Delta; /** 模型操作须给出正文依据 */ evidence?: string }
 export interface EventRecord {

@@ -23,7 +23,7 @@ export interface LLMAdapter {
 
 export const ALLOWED_OPS = [
   "move", "setMood", "setAliveStatus", "addCondition", "removeCondition", "addGoal", "removeGoal",
-  "addItem", "removeItem", "setRelationship", "learnFact", "forgetFact", "addFact", "advanceThread",
+  "addItem", "removeItem", "setRelationship", "learnFact", "forgetFact", "addFact", "advanceThread", "introduceCharacter",
 ];
 
 export function renderBlocks(blocks: StageBlock[], names: Record<string, string>): string {
@@ -111,6 +111,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
         "- {\"op\":\"setRelationship\",\"characterId\":\"rai\",\"targetId\":\"mira\",\"stance\":\"friendly|neutral|wary|hostile|ally\",\"trust\":10}",
         "- 全局新事实：{\"op\":\"addFact\",\"factId\":\"f-new-1\",\"content\":\"事实内容\",\"certainty\":0.8}；角色得知事实：{\"op\":\"learnFact\",\"characterId\":\"rai\",\"factId\":\"f-new-1\"}（同一批 addFact 后 learnFact 才合法；已有事实直接用已有 id）",
         "- {\"op\":\"advanceThread\",\"threadId\":\"t1\",\"status\":\"advanced\",\"note\":\"...\"}",
+        "- 引入场次人物（仅当正文中出现了新的具名人物、且不是背景路人时；只有这一步可以新造人）：{\"op\":\"introduceCharacter\",\"characterId\":\"bit-<短英文id>\",\"name\":\"人物名\",\"role\":\"身份\",\"locationId\":\"dock\",\"purpose\":\"目的/一句话\"}；不得与已有角色同名，每场最多 3 人。背景路人不要建人物，只写在旁白里。",
         "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op。",
         "当前状态卡（仅供参考，不要原样输出）：", allowed,
       ].join("\n");
