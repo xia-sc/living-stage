@@ -54,9 +54,9 @@ export interface ReviewTurnText { index: number; speakerLabel: string; input: st
 export interface ReviewRequest { script: ScriptMeta; scene: SceneMeta; playerName?: string; playerKnownFacts: string[]; playerHiddenFacts: string[]; knownByCharacter: { id: string; name: string; knownFacts: string[] }[]; hiddenThreadNotes: string[]; turns: ReviewTurnText[]; style: string; narratorTone: string }
 export interface ReviewDimension { score: number; issues: string[] }
 export interface ReviewResponse { consistency: ReviewDimension; knowledge: ReviewDimension; style: ReviewDimension; verdict: "pass" | "warn" | "fail"; summary: string; raw?: string; usage?: TokenUsage }
-export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | "public" | "cast" | "scene"; currentPublic?: WorkshopPublicDraft }
+export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | "public" | "cast" | "scene"; currentPublic?: WorkshopPublicDraft; model?: string }
 export interface WorkshopPremiseResponse { data: unknown; raw?: string; usage?: TokenUsage }
-export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft }
+export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft; model?: string }
 export interface WorkshopTruthResponse { data: unknown; raw?: string; usage?: TokenUsage }
 
 export interface LLMAdapter {
@@ -512,7 +512,7 @@ export function buildWorkshopPremisePrompt(req: WorkshopPremiseRequest): Worksho
     : "生成完整公开区。";
   const system = [
     "你是互动叙事剧本的工坊编剧：根据用户的灵感种子，创作一部原创短篇互动剧本的『公开引子』。必须原创，不模仿 / 不引用任何现有作品、角色、IP、真实人物；不输出外部作品名 / 角色名 / 台词改写；拒绝违法、仇恨、露骨性内容、真实人物指控。",
-    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀；严格遵守数量与长度限制：地点 2–4 个；人物 3–5 位（首位通常为主角 lead）；公开事实 ≤3 条；公开设定 ≤6 条；第一场 onstageRefs 至少 1 人且只能引用 cast 中的 ref；所有 ref 唯一且形如 l1 / c1 / f0 / lore1。",
+    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀；严格遵守数量与长度限制：地点 2–4 个；人物 3–5 位（首位通常为主角 lead）；公开事实 ≤3 条；公开设定 ≤6 条；第一场 onstageRefs 至少 1 人且只能引用 cast 中的 ref；ref 只需在本集合内唯一：地点 l1…、人物 c1…、公开事实 f0…、设定 lore1…（公开事实与隐藏事实是不同集合，可同名，但建议公开事实从 f0 起）。",
     "公开区只写首页 / 剧本介绍 / 玩家第一眼能看到的钩子与公开人物简介；绝不得出现隐藏事实、线索真相、人物秘密、揭晓节奏或『真相是…』。人物的公开简介最多 2 句，不得泄露秘密。",
     "可扮演性：给 public.cast[] 标 playable；只有不含隐藏信息、适合玩家代入的角色（通常为主角）标 true，至少 1 位；知情者 / 清算者标 false。",
     sectionNote,
@@ -533,6 +533,8 @@ export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPro
     "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。隐藏事实 1–5 条；线索 ≤4 条；人物秘密 ≤5 条；揭晓节奏 ≤4 条；所有 ref 唯一（f1/f2、t1、s1），人物引用只能用公开区中已有的 cast ref。",
     "隔离：隐藏区写真相、谁知道什么、线索备注、人物秘密、揭晓节奏；不得与公开区出现同一段未公开文本（公开区已有的人物名 / 地名可以出现）。",
     "知识边界：knownByRefs 只列应当知道该隐藏事实 / 秘密的 NPC（可为空 / 无人知道），且不得包含任何 playable=true 的角色；subjectRef 是秘密关于谁，可以是 playable 角色（但 ta 不知情）；playable 的角色不能知道任何隐藏事实或秘密。尽量让每条隐藏事实至少被一位 NPC 知道，或在线索备注 / 人物秘密 / 揭晓节奏中提到它。",
+    "引用规则：knownByRefs、subjectRef、relatedRefs 只能填人物 cast 的 ref（c1、c2…），绝不能填地点 ref（l1…）或设定 ref；relatedRefs 表示关联人物不是地点。",
+    "防泄露：隐藏区写公开引子没有说出的真相、动机、秘密与揭晓节奏；不要逐句照抄公开介绍 / 公开设定里的描述句（如把公开介绍的原句搬进线索备注或秘密），可提到人物名、地名或公开事件，但表述要为新增真相服务；公开引子与隐藏区不能出现同一段未公开原文。",
     "一致性：线索备注要与隐藏事实一致；不要凭空添加公开区没有的 cast ref；第一场未出场角色不要写成在场。",
     req.section === "hidden" ? "本次是局部重抽，只重新生成隐藏区；ref 风格与条目数量可参考现有隐藏区，但不要修改公开区。" : "",
     langLine(req.seed),
@@ -617,7 +619,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
     },
     async performWorkshopPremise(req) {
       const prompt = buildWorkshopPremisePrompt(req);
-      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const model = req.model || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
       const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 90000);
       try {
         const result = await callChat(cfg, model, [
@@ -631,7 +633,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
     },
     async performWorkshopTruth(req) {
       const prompt = buildWorkshopTruthPrompt(req);
-      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const model = req.model || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
       const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 90000);
       try {
         const result = await callChat(cfg, model, [

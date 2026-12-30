@@ -64,7 +64,7 @@
 - 抽卡输出 JSON **强制分为 `public` 与 `hidden` 两个对象**（见 §7.2）；公开引子只能从 `public` 生成。
 - 隐藏内容落库时：隐藏事实写入 `facts` 表，初始 `knows` 只分配给指定角色（玩家初始不包含，除非明确「公开已知」）；线索真相写入 `threads.note`（我的视角已隐藏 note）；人物秘密写入 `profile.privateNotes`（不进入公开 `profile.description`；后续可换专用字段）。
 - **可扮演人物（playable）**：工坊在 `public.cast` 上标记 `playable`；初始 knows 不含任何隐藏事实、适合玩家代入的角色可为 true（至少 1 位）。公开事实 `starterFacts` 自动加入**所有 cast** 的初始 knows（公开公知）；隐藏事实只按 `hidden.facts[].knownByRefs` 分配，`playable` 不得出现在任何 `knownByRefs` 中。秘密 `hidden.secrets` 区分**秘密关于谁**（`subjectRef`，可为 playable——玩家角色的身世反转是允许的）与**谁知道**（`knownByRefs`，不得含 playable）。Step 3 只允许从 playable 中选我的角色，避免「选完即剧透」。
-- 服务端在生成返回与确认发布前各做一次**确定性校验**：`public` 字段中出现 `hidden` 的事实 / 秘密 / 线索 note 原文（或连续 ≥ 8 字重合）即拒绝（重试 1 次；仍失败返回 422，不落库）。
+- 服务端在生成返回与确认发布前各做一次**确定性校验**：`hidden`（事实 / 秘密 / 线索备注 / 揭晓节奏）被大面积搬进 `public` 字段即拒绝（重试 1 次；仍失败返回 422，不落库）：隐藏文本 ≥8 字时最长连续公共子串须 ≥6 字且覆盖隐藏文本 ≥60%；<8 字时须 ≥80% 覆盖（整段包含）；公开描述里常见的短句复用不误报。
 - 设计图里隐藏真相区使用独立的「PRIVATE · 仅作者与导演可见」密封面板，与公开引子卡片视觉分层；我的视角下不会展示该区。
 - 切导演视角查看全知信息沿用现有确认提示；工坊结算页与第一场页面提示「我的视角是体验层软锁；切导演视角将看到全部隐藏设定」。
 
@@ -243,6 +243,7 @@
   - 备选单次调用输出完整 `public + hidden`（省 1 次、JSON 复杂、失败率高、重抽要全重写）；MVP 建议 2 次，失败只重试失败阶段；重抽公开区时隐藏区重新校验或要求同步重生成（防公开与隐藏不一致）。
 - SSE 事件（建议）：`phase`（understand / premise / cast / truth / validate / done）、`preview`（可选）、`draft`（完整草案）、`error`（可重试 / 不可重试）；`POST /api/workshop/draw` 可返回 SSE 或非流式 JSON（与现有 `turns` / `auto-run` 风格一致）；取消为协作式（客户端断开 / cancel 标记）。重抽单区用 `POST /api/workshop/redraw`。
 - 成本提示（UI）：`约 1–2 次摘要档位调用（推荐分阶段 2 次）· 10–30 秒`；重抽单区约 1 次调用。记录 `workshop` 元数据（model / generatedAt）但不暴露密钥。
+- **指定模型（可选）**：Step 1 增「生成模型（可选）」输入框（带当前 settings 的 summary / stage / scribe 模型 datalist 建议，`localStorage["lsp-workshop-model"]` 记住）；`POST /api/workshop/draw` / `/redraw` / `/publish` 接受可选 `model`（trim 后 1–200 字符，仅允许 `[A-Za-z0-9._:/@+-]`，否则 400）；适配器用 `req.model || summaryModel || scribeModel || stageModel`；发布记入 `ScriptMeta.workshop.model`；留空沿用模型设置的摘要档位模型。
 
 ### 8.2 提示词政策（实现时写入 system / user）
 
@@ -259,7 +260,7 @@
 
 1. JSON 可解析、对象 / 字段类型 / 数量 / 长度符合 §7.2；不合法 → 重试 1 次；仍失败 → 422 可读错误 + 回退（手动 / 空白）。
 2. 引用校验：cast.initialLocationRef / openingScene.locationRef ∈ locations；onstageRefs / facts[].knownByRefs / secrets[].subjectRef / secrets[].knownByRefs / relatedRefs ∈ cast；不存在未知 ref；每个 ref 唯一。
-3. **公开 / 隐藏隔离（确定性口径）**：先把 public 与 hidden 两侧统一 mask 掉 cast 姓名 / 别名、地点名、`starterFacts` 原文（隐藏文本里提到公开人物名 / 地名是正常的，不能当泄露），再去空白与标点规范化；若公开区字段（title / premise / intro / tags / publicBio / openingScene 各字段 / starterLore.content）中出现任一隐藏文本（facts.content / secrets.text / threads.note / revealPlan.text）的**连续 ≥ 8 字重合或 ≥ 80% 字符覆盖** → 视为泄露，拒绝并重试 1 次；仍失败返回 422。公开人物简介中不应出现 privateNotes / secret 内容。语义级改写泄露无法靠确定性规则兜底，由提示词 + 重试 + 人工抽检负责。
+3. **公开 / 隐藏隔离（确定性口径）**：先把 public 与 hidden 两侧统一 mask 掉 cast 姓名 / 别名、地点名、`starterFacts` 原文（隐藏文本里提到公开人物名 / 地名是正常的，不能当泄露），再去空白与标点规范化；若公开区字段（title / premise / intro / tags / publicBio / personality / speechStyle / goals / inventory / 地点 / openingScene 各字段 / starterLore / starterFacts）与任一隐藏文本（facts.content / secrets.text / threads.note / revealPlan.text）的最长连续公共子串达到 **≥6 字且覆盖隐藏文本 ≥60%**（隐藏文本 <8 字时须 **≥80% 覆盖**，即整段包含）→ 视为泄露，拒绝并重试 1 次；仍失败返回 422。隐藏备注自然复用一句公开描写（如 8 字短句出现在 ~60 字备注里）不误报。公开人物简介中不应出现 privateNotes / secret 内容。语义级改写泄露无法靠确定性规则兜底，由提示词 + 重试 + 人工抽检负责。
 4. 初始状态校验：每个 cast 有初始位置、aliveStatus=alive、lifecycle=active；至少 1 位 `playable=true`；`playable=true` 角色不得出现在 `hidden.facts[].knownByRefs` 与 `hidden.secrets[].knownByRefs` 中（可作为 `subjectRef`）；第一场 onstage 至少 1 人；无重复姓名；隐藏事实不得与 starterFacts 重复；knownByRefs / subjectRef 不引用不存在角色。
 5. **`playable` 确定性派生兜底**：`eligible = cast 中不出现在任何 hidden.facts[].knownByRefs / hidden.secrets[].knownByRefs 的角色`；若模型标记的 `playable=true` 集合与 eligible 无交集（或缺失），取首个 eligible（优先 tier=lead）置为 `playable=true`；若 eligible 为空 → 校验失败重试 1 次。任何情况下不把知情 NPC 标为可扮演。
 6. **可达性 warning**：每条 `hidden.facts` 至少被一位 NPC `knownByRefs` 知道，或被某条 `thread.note` / `secret.text` / `revealPlan.text` 提到；否则记入 `warnings[]`（不阻断发布）。
@@ -277,10 +278,10 @@
 
 | 方法 / 路径 | 用途 | 请求 | 响应 |
 | --- | --- | --- | --- |
-| `POST /api/workshop/draw` | 抽卡（SSE 或 JSON） | `{ seed, locks?, draftId? }` | SSE：`phase` / `draft` / `error`；或 `{ draft, usage?, warnings? }` |
-| `POST /api/workshop/redraw` | 单区 / 整卡重抽 | `{ draftId?, draft, section: public\|cast\|scene\|hidden\|all, locks?, seed }` | 更新后的 `draft` / `{ draft, usage?, warnings? }`；已编辑区默认保留（`locks`） |
+| `POST /api/workshop/draw` | 抽卡（SSE 或 JSON） | `{ seed, model?, locks?, draftId? }` | SSE：`phase` / `draft` / `error`；或 `{ draft, warnings? }` |
+| `POST /api/workshop/redraw` | 单区 / 整卡重抽 | `{ draftId?, draft, section: public\|cast\|scene\|hidden\|all, locks?, seed, model? }` | 更新后的 `draft` / `{ draft, warnings? }`；已编辑区默认保留（`locks`） |
 | `POST /api/workshop/validate`（可选） | 编辑后的实时校验 | `{ draft, myCharacterRef?, mode? }` | `{ ok, errors[], warnings[], publicLeak: bool }` |
-| `POST /api/workshop/publish` | 确认创建剧本 | `{ draft, myCharacterRef?: string\|null, mode: immersive\|director }` | 201（新建）/ 200（同 `draftId` 幂等返回已有）`{ scriptId, branchId, firstChapterId, firstSceneId, warnings? }`；400/409/422 错误 JSON |
+| `POST /api/workshop/publish` | 确认创建剧本 | `{ draft, myCharacterRef?: string\|null, mode: immersive\|director, model? }` | 201（新建）/ 200（同 `draftId` 幂等返回已有）`{ scriptId, branchId, firstChapterId, firstSceneId, warnings? }`；400/409/422 错误 JSON |
 | `GET /api/workshop/drafts`（可选） | 本地 / 服务端恢复草稿 | — | 草稿列表（后续服务端会话；MVP 前端 localStorage 可不需要） |
 - 错误风格沿用现有 `{ error: string }`（英文界面错误映射在实现时定）；安全：请求体上限沿用 JSON 上限；提示输入截断；intro Markdown 延续现有 `marked + DOMPurify`；图片不在 MVP；日志仅结构（耗时 / 模型 / 错误码），不记内容 / 密钥。
 - 模型适配：`LLMAdapter` 新增可选 `performWorkshopPremise? / performWorkshopTruth?`（或 `performWorkshop` 单次）；`runtimeScriptedAdapter` 提供确定性草案供测试 / 演示；`openAIAdapter` 使用 summaryModel 档位；模仿 `performDraft` / `performReview` 的解析 + JSON 失败重试模式。
@@ -315,7 +316,7 @@
 ### 11.2 测试计划（实现时新增，建议 `tests/m4-workshop.test.mts`）
 
 - **纯函数**：parseWorkshopDraft（容错 code fence / 前后说明 / 非法 JSON / 缺字段 / 超长截断）、validateWorkshopDraft（引用 / 数量 / 长度 / 隔离 / 初始 knows / playable 约束）、buildWorkshopPublicPreview（只显示公开区）。
-- **隔离**：隐藏事实 / 线索 note / 秘密原文出现在公开字段 → 拒绝；人物名 / 别名 / 地点名 / starterFacts 原文在两侧同时出现不误报（先 mask 再比对）；连续 ≥ 8 字 / ≥ 80% 覆盖判定；public 中允许 public starter facts。
+- **隔离**：隐藏事实 / 线索 note / 秘密大面积出现在公开字段 → 拒绝；人物名 / 别名 / 地点名 / starterFacts 原文在两侧同时出现不误报（先 mask 再比对）；最长连续公共子串 ≥6 字且覆盖隐藏文本 ≥60%（短文本 ≥80% / 整段包含）判定；长隐藏文本里复用公开短句不误报；public 中允许 public starter facts。
 - **HTTP / SSE**：mock LLM（performWorkshopPremise / performWorkshopTruth）→ 抽卡进度 / draft / 校验；失败重试；单区重抽保留编辑；取消；422 错误不落库。
 - **发布**：mock draft → POST /api/workshop/publish 建本 → 快照 1 章 1 场、人物 knows（starterFacts 全体 + hidden knownByRefs）、facts / threads、初始状态、默认视角；失败回滚；同 draftId 重复提交幂等（200 返回同一 scriptId）；.lspkg 导出导入保留 source / tags / workshop。
 - **真实模型冒烟（人工验收）**：固定 3 个 seed（悬疑 / 温情 / 荒诞；中文 / 英文各 1）抽卡 2 次；人工评审一致性 / 知识泄露（公开区是否泄露隐藏）/ 文风 / 可玩性；记录报告 `docs/audit/m4-workshop-*.md`。
@@ -375,4 +376,5 @@
 
 - **实现**：`packages/engine/src/workshop.ts`（归一化 / 校验 / 隔离 / playable 兜底 / 公开预览）、`packages/server/src/workshop.ts`（抽卡 / 重抽合并 / 发布事务与幂等）、`packages/server/src/llm.ts`（`performWorkshopPremise? / performWorkshopTruth?` + 提示词 + 脚本化草案）、`packages/server/src/server.ts`（`/api/workshop/draw|redraw|validate|publish`）、`packages/web/src/workshop.tsx` + `styles.css`（五步流程、本地草稿、离开确认、四语言文案 `__t` / `i18n-en.ts` / glossary）、`manage.tsx`（剧本 `tags`、人物 `privateNotes`）、`App.tsx`（第 4 视图 `workshop` 与首页入口）、`types.ts`（`ScriptMeta.source / tags / workshop`）、`repo.ts`（`updateScriptMeta` 合并新字段）、`package.ts`（`SCRIPT_FIELDS` / manifest / 往返保留）。
 - **自动化**：`tests/m4-workshop.test.mts`（7 组：纯函数归一化；校验 / 隔离 / 引用 / playable / 可达性 warning；playable 兜底与预览、提示词；HTTP 抽卡 JSON + SSE + 重试 + 失败不落库 + 适配器缺失 501；重抽单区 + locks 保留 + 隐藏项锁 + 非法草案 400；校验端点 + 发布事务 / 幂等 / 方向校验 / 标签 PATCH；`.lspkg` 往返保留 source / tags / workshop）。`npm test`、`npm run typecheck`、`npm run build:web` 通过。
+- **真实模型实测与修正（2026-12-30）**：对 3 个 seed 直接调用真实模型两阶段生成，实测失败类型为：① 公开事实与隐藏事实同名 ref（已改为按集合命名空间判重 + 发布分集合 id 映射）；② 隐藏备注自然复用公开介绍短句（如「报房价一分不多收」）导致隔离误报（已改为最长连续公共子串 ≥6 字且覆盖隐藏文本 ≥60% 才判泄露；3 个 seed 重测 3/3 通过，约 47–50 秒/次）；③ 模型把地点 ref `l1` 写进 `relatedRefs / knownByRefs`（生成后 `sanitizeWorkshopHiddenRefs` 过滤为仅保留 cast ref，提示词明确 relatedRefs 只能填人物）；④ 公开区引用错误仅重试公开区（`workshopPublicRefErrors`）。另增「生成模型（可选）」输入与接口 `model?` 透传。
 - **边界**：MVP 只做一章一场 + 0 回合 0 事件；不生成封面 / 开场回合；不防技术型读取（体验层软锁）；草稿只在本机 localStorage；真实模型冒烟（固定 3 个 seed + 人工复核）按 §11.2 另开任务执行。

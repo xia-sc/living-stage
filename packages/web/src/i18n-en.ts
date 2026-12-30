@@ -1263,4 +1263,8 @@ export const EN_MESSAGES: Record<string, string> = {
   "自定义基调已达上限（{0} 个）。": "Custom tone limit reached ({0}).",
   "自定义题材": "Custom genre",
   "自定义基调": "Custom tone",
+  "生成模型（可选）": "Generation model (optional)",
+  "留空使用摘要档位模型（{0}）": "Leave blank to use the summary-tier model ({0})",
+  "留空使用摘要档位模型": "Leave blank to use the summary-tier model",
+  "抽卡与重抽都会使用这个模型；留空沿用模型设置里的摘要档位模型。只影响本次工坊调用。": "This model is used for drawing and redrawing; leave blank to use the summary-tier model from model settings. It only affects this workshop call.",
 };

@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1262 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1266 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1272,3 +1272,7 @@
 | 1262 | 自定义基调已达上限（{0} 个）。 | Custom tone limit reached ({0}). |
 | 1263 | 自定义题材 | Custom genre |
 | 1264 | 自定义基调 | Custom tone |
+| 1265 | 生成模型（可选） | Generation model (optional) |
+| 1266 | 留空使用摘要档位模型（{0}） | Leave blank to use the summary-tier model ({0}) |
+| 1267 | 留空使用摘要档位模型 | Leave blank to use the summary-tier model |
+| 1268 | 抽卡与重抽都会使用这个模型；留空沿用模型设置里的摘要档位模型。只影响本次工坊调用。 | This model is used for drawing and redrawing; leave blank to use the summary-tier model from model settings. It only affects this workshop call. |

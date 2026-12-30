@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-30 · 剧本工坊隔离校验误报、relatedRefs 填地点 ref、支持指定生成模型
+
+- **现象**：真实模型抽卡报 `公开引子中出现了隐藏真相内容（公开 / 隐藏隔离校验未通过）`；另有 `线索 relatedRefs 引用了不存在的人物：l2`；工坊无法在页面里指定生成模型。
+- **根因**：① 隔离校验用「任意连续 ≥8 字重合」即判泄露，模型在隐藏备注里自然复用一句公开介绍短句（8 字，占长备注 <15%）被误报；② 模型把地点 ref `l1/l2` 填进 `relatedRefs / knownByRefs`（应只填人物 ref）；③ 工坊固定用 summaryModel，无请求级模型参数。
+- **修法**：隔离判据改为「隐藏文本 ≥8 字时最长连续公共子串 ≥6 字且覆盖 ≥60%；<8 字时 ≥80% 覆盖 / 整段包含」，公开描写短句复用不再误报，整段/大面积搬运隐藏事实仍拦截；生成归一化后用 `sanitizeWorkshopHiddenRefs` 过滤 `knownByRefs / relatedRefs` 仅保留 cast ref，公开区引用错误用 `workshopPublicRefErrors` 单独重试公开区，提示词明确 relatedRefs 只能填人物 ref 且不要照抄公开句；`draw / redraw / publish` 支持可选 `model`（校验字符集与长度，OpenAI 适配器 `req.model || summaryModel || scribeModel || stageModel`，发布记入 `workshop.model`）；前端 Step 1 新增「生成模型（可选）」输入（settings 三档模型 datalist 建议，`localStorage["lsp-workshop-model"]`），抽卡 / 重抽 / 发布透传。真实模型 3 个 seed 实测重跑 3/3 通过（约 47–50 秒/次）；新增回归测试（短句复用不误报、窄 ref 清洗、公开区引用错误、模型透传与非法模型 400）。
+
 ## 2026-12-30 · 剧本工坊抽卡报「重复的 ref：f1」/「f2」
 
 - **现象**：真实模型抽卡失败，报 `剧本工坊草案校验未通过：重复的 ref：f1；重复的 ref：f2`。

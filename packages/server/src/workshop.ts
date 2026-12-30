@@ -6,6 +6,7 @@ import type { CreateScriptInput } from "./repo.ts";
 import type { ScriptMeta } from "../../engine/src/types.ts";
 import {
   normalizePublicDraft, normalizeHiddenDraft, enforceWorkshopPlayable, validateWorkshopDraft, cloneWorkshopDraft,
+  sanitizeWorkshopHiddenRefs, workshopPublicRefErrors,
   type WorkshopSeed, type WorkshopDraft, type WorkshopPublicDraft, type WorkshopHiddenDraft, type WorkshopSection,
 } from "../../engine/src/workshop.ts";
 
@@ -23,30 +24,34 @@ function requireAdapters(llm: LLMAdapter): void {
   if (!llm.performWorkshopPremise || !llm.performWorkshopTruth) throw new WorkshopError(501, "当前模型适配器不支持剧本工坊");
 }
 
-async function generatePublic(llm: LLMAdapter, seed: WorkshopSeed, section: "all" | "public" | "cast" | "scene" | undefined, currentPublic?: WorkshopPublicDraft, onPhase?: (p: string) => void): Promise<WorkshopPublicDraft> {
+async function generatePublic(llm: LLMAdapter, seed: WorkshopSeed, section: "all" | "public" | "cast" | "scene" | undefined, currentPublic?: WorkshopPublicDraft, onPhase?: (p: string) => void, model?: string): Promise<WorkshopPublicDraft> {
   let lastErr = ""; let kind: "call" | "parse" = "parse";
   for (let i = 0; i < 2; i++) {
     onPhase?.(section === "cast" || section === "scene" ? section : "premise");
     try {
-      const res = await llm.performWorkshopPremise!({ seed, section, currentPublic });
+      const res = await llm.performWorkshopPremise!({ seed, section, currentPublic, ...(model ? { model } : {}) });
       const data = typeof res.data === "string" ? parseDirectorJson(res.data) : res.data;
       const pub = normalizePublicDraft(data);
-      if (pub) return pub;
-      lastErr = "公开引子结构不合法"; kind = "parse";
+      if (pub) {
+        const refErrors = workshopPublicRefErrors(pub);
+        if (!refErrors.length) return pub;
+        lastErr = refErrors[0] || "公开引子引用不合法"; kind = "parse";
+      } else lastErr = "公开引子结构不合法";
+      kind = "parse";
     } catch (e) { lastErr = String((e as Error)?.message || e); kind = "call"; }
   }
   throw new WorkshopError(kind === "call" ? 502 : 422, "公开引子生成失败：" + lastErr);
 }
 
-async function generateHidden(llm: LLMAdapter, seed: WorkshopSeed, publicDraft: WorkshopPublicDraft, currentHidden?: WorkshopHiddenDraft, onPhase?: (p: string) => void): Promise<WorkshopHiddenDraft> {
+async function generateHidden(llm: LLMAdapter, seed: WorkshopSeed, publicDraft: WorkshopPublicDraft, currentHidden?: WorkshopHiddenDraft, onPhase?: (p: string) => void, model?: string): Promise<WorkshopHiddenDraft> {
   let lastErr = ""; let kind: "call" | "parse" = "parse";
   for (let i = 0; i < 2; i++) {
     onPhase?.("truth");
     try {
-      const res = await llm.performWorkshopTruth!({ seed, publicDraft, section: "hidden", currentHidden });
+      const res = await llm.performWorkshopTruth!({ seed, publicDraft, section: "hidden", currentHidden, ...(model ? { model } : {}) });
       const data = typeof res.data === "string" ? parseDirectorJson(res.data) : res.data;
-      const hidden = normalizeHiddenDraft(data);
-      if (hidden) return hidden;
+      const rawHidden = normalizeHiddenDraft(data);
+      if (rawHidden) return sanitizeWorkshopHiddenRefs(rawHidden, publicDraft.cast);
       lastErr = "隐藏真相结构不合法"; kind = "parse";
     } catch (e) { lastErr = String((e as Error)?.message || e); kind = "call"; }
   }
@@ -54,15 +59,15 @@ async function generateHidden(llm: LLMAdapter, seed: WorkshopSeed, publicDraft: 
 }
 
 /** 抽卡：公开区 1 次 + 隐藏区 1 次；失败只重试对应阶段；隔离 / 校验失败重试隐藏区 1 次。 */
-export async function drawWorkshopDraft(repo: Repo, llm: LLMAdapter, seed: WorkshopSeed, onPhase?: (phase: string) => void): Promise<WorkshopDrawResult> {
+export async function drawWorkshopDraft(repo: Repo, llm: LLMAdapter, seed: WorkshopSeed, onPhase?: (phase: string) => void, model?: string): Promise<WorkshopDrawResult> {
   void repo;
   requireAdapters(llm);
   onPhase?.("understand");
-  const pub = await generatePublic(llm, seed, undefined, undefined, onPhase);
+  const pub = await generatePublic(llm, seed, undefined, undefined, onPhase, model);
   let lastErrors: string[] = []; let lastErrMsg = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     let hidden: WorkshopHiddenDraft;
-    try { hidden = await generateHidden(llm, seed, pub, undefined, onPhase); }
+    try { hidden = await generateHidden(llm, seed, pub, undefined, onPhase, model); }
     catch (e) { if (attempt === 1) throw e; lastErrMsg = String((e as Error)?.message || e); continue; }
     let draft: WorkshopDraft = enforceWorkshopPlayable({ version: 1, draftId: newDraftId(), seed, public: pub, hidden });
     onPhase?.("validate");
@@ -169,7 +174,7 @@ function mergeHidden(old: WorkshopHiddenDraft, gen: WorkshopHiddenDraft, locks: 
   return out;
 }
 
-export interface RedrawInput { draft: unknown; section: WorkshopSection; locks?: unknown }
+export interface RedrawInput { draft: unknown; section: WorkshopSection; locks?: unknown; model?: string }
 /** 单区 / 整卡重抽：保留已编辑（locks）内容；校验失败重试 1 次；返回新草案与校验 warnings。 */
 export async function redrawWorkshopDraft(repo: Repo, llm: LLMAdapter, input: RedrawInput, onPhase?: (phase: string) => void): Promise<WorkshopDrawResult> {
   void repo;
@@ -184,11 +189,11 @@ export async function redrawWorkshopDraft(repo: Repo, llm: LLMAdapter, input: Re
   for (let attempt = 0; attempt < 2; attempt++) {
     let pub = oldDraft.public; let hidden = oldDraft.hidden;
     if (section === "public" || section === "cast" || section === "scene" || section === "all") {
-      const genPub = await generatePublic(llm, oldDraft.seed, section === "all" ? "all" : section, oldDraft.public, onPhase);
+      const genPub = await generatePublic(llm, oldDraft.seed, section === "all" ? "all" : section, oldDraft.public, onPhase, input.model);
       pub = mergePublic(oldDraft.public, genPub, section, locks);
     }
     if (section === "hidden" || section === "all") {
-      const genHidden = await generateHidden(llm, oldDraft.seed, pub, oldDraft.hidden, onPhase);
+      const genHidden = await generateHidden(llm, oldDraft.seed, pub, oldDraft.hidden, onPhase, input.model);
       hidden = mergeHidden(oldDraft.hidden, genHidden, locks);
     }
     let next: WorkshopDraft = { version: 1, draftId: oldDraft.draftId, seed: oldDraft.seed, public: pub, hidden };

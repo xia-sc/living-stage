@@ -2,7 +2,7 @@
 // 确认发布前不写正式库；本地草稿只存 localStorage["lsp-workshop-drafts"]；发布走 /api/workshop/publish 事务。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t as __t, type Lang } from "./i18n.ts";
-import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError } from "./api.ts";
+import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError, useApi } from "./api.ts";
 import type {
   WorkshopDraft, WorkshopSeed, WorkshopPublicDraft, WorkshopCastDraft, WorkshopSection, WorkshopValidationResult,
   WorkshopPublishResult, WorkshopChecks,
@@ -11,6 +11,7 @@ import type {
 const DRAFTS_KEY = "lsp-workshop-drafts";
 const CUSTOM_GENRES_KEY = "lsp-workshop-custom-genres";
 const CUSTOM_TONES_KEY = "lsp-workshop-custom-tones";
+const MODEL_STORAGE_KEY = "lsp-workshop-model";
 const MAX_SAVED = 3;
 const MAX_PREVIOUS = 3;
 const MAX_CUSTOM_OPTIONS = 12;
@@ -353,8 +354,11 @@ interface WorkshopProps {
 }
 
 export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, theme, onToggleTheme, lang, onToggleLang }: WorkshopProps) {
+  const api = useApi();
   const [step, setStep] = useState(1);
   const [seed, setSeed] = useState<WorkshopSeed>(() => emptySeed());
+  const [modelChoice, setModelChoice] = useState<string>(() => { try { return localStorage.getItem(MODEL_STORAGE_KEY) || ""; } catch { return ""; } });
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [customGenres, setCustomGenres] = useState<string[]>(() => loadCustomOptions(CUSTOM_GENRES_KEY));
   const [customTones, setCustomTones] = useState<string[]>(() => loadCustomOptions(CUSTOM_TONES_KEY));
   const [draft, setDraft] = useState<WorkshopDraft | null>(null);
@@ -415,6 +419,15 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
 
   // 离开前卸载时中止在途抽卡
   useEffect(() => () => { try { drawAbortRef.current?.abort(); } catch { /* ignore */ } }, []);
+  // 读取当前模型设置：作为生成模型输入框的建议列表（不发起真实模型请求）。
+  useEffect(() => {
+    let alive = true;
+    api.getSettings().then(s => { if (!alive) return; const opts = [s.summaryModel, s.stageModel, s.scribeModel].filter((x): x is string => !!x && !!x.trim()); setModelOptions([...new Set(opts)]); }).catch(() => { /* ignore */ });
+    return () => { alive = false; };
+  }, [api]);
+  function changeModel(v: string) { setModelChoice(v); try { if (v.trim()) localStorage.setItem(MODEL_STORAGE_KEY, v.trim()); else localStorage.removeItem(MODEL_STORAGE_KEY); } catch { /* ignore */ } }
+  const chosenModel = modelChoice.trim() || undefined;
+  const defaultModel = modelOptions[0] || "";
 
   function updateSeed(fn: (s: WorkshopSeed) => void) {
     setSeed(prev => { const next = clone(prev); fn(next); return next; });
@@ -470,7 +483,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     const ctrl = new AbortController(); drawAbortRef.current = ctrl;
     setDrawing({ phase: "understand" }); setDrawingHidden(false); setErrorText(""); setNotice("");
     try {
-      const r = await workshopDrawStream(seed, (phase) => setDrawing({ phase }), { signal: ctrl.signal });
+      const r = await workshopDrawStream(seed, (phase) => setDrawing({ phase }), { signal: ctrl.signal, model: chosenModel });
       setDraft(r.draft); setBaseline(clone(r.draft)); setPrevious([]); setWarnings(r.warnings || []);
       resetDraftForUser(r.draft);
       setStep(2); setDrawing(null); setDrawingHidden(false);
@@ -493,7 +506,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     const useLocks = Array.from(new Set([...computeLocks(draft, baseline), ...lockedExtra]));
     setRedrawing(section); setErrorText(""); setNotice("");
     try {
-      const r = await workshopRedraw(draft, section, useLocks);
+      const r = await workshopRedraw(draft, section, useLocks, { model: chosenModel });
       const nb = clone(r.draft);
       for (const p of useLocks) { const v = getPath(baseline, p); if (v !== undefined) setPath(nb, p, clone(v)); }
       setPrevious(prev => [{ draft: prevDraft, baseline: prevBaseline }, ...prev].slice(0, MAX_PREVIOUS));
@@ -550,7 +563,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     if (!draft || publishing) return;
     setPublishing(true); setPublishError("");
     try {
-      const r = await workshopPublish(draft, myCharacterRef || null, effectiveMode);
+      const r = await workshopPublish(draft, myCharacterRef || null, effectiveMode, { model: chosenModel });
       const next = savedList.filter(x => x.draft.draftId !== draft.draftId); writeSaved(next); setSavedList(next);
       setCreated(r); setConfirmOpen(false); setStep(5); setNotice("");
     } catch (e) { setPublishError((e as Error).message); }
@@ -630,6 +643,13 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                     <button type="button" className={"ws-chip" + (seed.language === "en" ? " on" : "")} aria-pressed={seed.language === "en"} onClick={() => updateSeed(s => { s.language = "en"; })}>{__t("English")}</button>
                   </div>
                 </div>
+              </div>
+              <div className="ws-field">
+                <label className="ws-field"><span>{__t("生成模型（可选）")}</span>
+                  <input list="ws-model-options" value={modelChoice} maxLength={200} placeholder={defaultModel ? __t("留空使用摘要档位模型（{0}）", [defaultModel]) : __t("留空使用摘要档位模型")} aria-label={__t("生成模型（可选）")} onChange={(e) => changeModel(e.target.value)} />
+                </label>
+                <datalist id="ws-model-options">{modelOptions.map(m => <option key={m} value={m} />)}</datalist>
+                <span className="ws-hint">{__t("抽卡与重抽都会使用这个模型；留空沿用模型设置里的摘要档位模型。只影响本次工坊调用。")}</span>
               </div>
               <div className="ws-actions">
                 <button className="btn primary" type="button" disabled={!!drawing} onClick={() => void doDraw()}>{__t("抽一张故事卡")}</button>

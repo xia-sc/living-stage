@@ -138,6 +138,15 @@ function optPlainObject(v: unknown, field: string): Record<string, unknown> | un
   return v;
 }
 
+function optWorkshopModel(v: unknown): string | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "string") throw new HttpError(400, "model 需为字符串");
+  const s = v.trim();
+  if (!s) return undefined;
+  if (s.length > 200 || !/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(s)) throw new HttpError(400, "model 不合法（仅允许字母数字与 . _ : / @ + -）");
+  return s;
+}
+
 function worldbookEntries(raw: unknown): { title: string; content: string; keys: string[]; constant: boolean }[] {
   const src = raw as Record<string, unknown>;
   const entriesField = src && typeof src === "object" && "entries" in src ? src.entries : src;
@@ -369,17 +378,18 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const body = await readJson(req);
         const seed = normalizeWorkshopSeed(body.seed);
         if (!seed) throw new HttpError(400, "灵感种子不合法");
+        const model = optWorkshopModel(body.model);
         const isSSE = String(req.headers.accept || "").includes("text/event-stream");
         const llm = llmFor();
         if (!isSSE) {
-          try { const r = await drawWorkshopDraft(repo, llm, seed); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
+          try { const r = await drawWorkshopDraft(repo, llm, seed, undefined, model); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
           return;
         }
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive", ...BASE_HEADERS });
         let closed = false; res.on("close", () => { if (!res.writableEnded) closed = true; });
         const send = (event: string, payload: unknown) => { if (!closed && !res.writableEnded && !res.destroyed) { try { res.write("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n"); } catch { /* ignore */ } } };
         try {
-          const r = await drawWorkshopDraft(repo, llm, seed, (phase) => send("phase", { phase }));
+          const r = await drawWorkshopDraft(repo, llm, seed, (phase) => send("phase", { phase }), model);
           send("draft", r);
         } catch (e) {
           const status = e instanceof WorkshopError ? e.status : 500;
@@ -390,7 +400,8 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (seg.length === 3 && seg[2] === "redraw" && method === "POST") {
         const body = await readJson(req);
         if (typeof body.section !== "string") throw new HttpError(400, "需要 section");
-        try { const r = await redrawWorkshopDraft(repo, llmFor(), { draft: body.draft, section: body.section as WorkshopSection, locks: body.locks }); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
+        const model = optWorkshopModel(body.model);
+        try { const r = await redrawWorkshopDraft(repo, llmFor(), { draft: body.draft, section: body.section as WorkshopSection, locks: body.locks, model }); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
         return;
       }
       if (seg.length === 3 && seg[2] === "validate" && method === "POST") {
@@ -403,7 +414,8 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (seg.length === 3 && seg[2] === "publish" && method === "POST") {
         const body = await readJson(req);
         const s = getModelSettings(repo);
-        const model = s.summaryModel || s.scribeModel || s.stageModel;
+        const requestedModel = optWorkshopModel(body.model);
+        const model = requestedModel || s.summaryModel || s.scribeModel || s.stageModel;
         try {
           const r = publishWorkshopDraft(repo, { draft: body.draft, myCharacterRef: body.myCharacterRef as string | null | undefined, mode: body.mode as "immersive" | "director" | undefined, model });
           sendJson(res, r.status, r.result);

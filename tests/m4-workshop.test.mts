@@ -9,7 +9,7 @@ import {
 import type { LLMAdapter, WorkshopPremiseRequest, WorkshopTruthRequest } from "../packages/server/src/llm.ts";
 import {
   normalizeWorkshopSeed, normalizePublicDraft, normalizeHiddenDraft, validateWorkshopDraft, detectPublicLeak, enforceWorkshopPlayable,
-  buildWorkshopPublicPreview, cloneWorkshopDraft, type WorkshopDraft, type WorkshopSeed,
+  buildWorkshopPublicPreview, cloneWorkshopDraft, sanitizeWorkshopHiddenRefs, workshopPublicRefErrors, type WorkshopDraft, type WorkshopSeed,
 } from "../packages/engine/src/workshop.ts";
 import type { Server } from "node:http";
 
@@ -98,9 +98,20 @@ test("M4 ② 校验与隔离：引用 / 数量 / 长度 / playable 约束；人�
   assert.equal(detectPublicLeak(leaked), true);
   const lv = validateWorkshopDraft(leaked, {});
   assert.equal(lv.ok, false); assert.equal(lv.publicLeak, true); assert.equal(lv.checks.isolation, false);
-  // 连续 ≥8 字重合
+  // 隐藏文本大部分被搬进公开字段（≥6 字且覆盖 ≥60%）→ 泄露
   const partial = cloneWorkshopDraft(d); partial.public.intro = "据说" + partial.hidden.facts[1]!.content.slice(0, 10) + "。";
-  assert.equal(detectPublicLeak(partial), true, "连续 ≥8 字重合即泄露");
+  assert.equal(detectPublicLeak(partial), true, "隐藏事实 10/12 字（≥60%）被搬进公开介绍即泄露");
+  // 真实模型回归：长隐藏备注里自然复用公开介绍的一句短描写（8 字 / 全文 ~6%）不判泄露
+  const shared = cloneWorkshopDraft(d);
+  shared.public.intro = "回龙岭的雨下个不停，岭腰只有一家客栈，老板娘照旧点灯、添水、报房价，一分不多收。";
+  shared.hidden.threads[0]!.note = "那是第八间的钥匙。三娘每晚点灯时沿柜台把门牌数到七就停手，报房价一分不多收，却把钥匙摆在台面最顺手的地方。她说不出口。";
+  assert.equal(detectPublicLeak(shared), false, "长隐藏文本里复用公开短句不应误报");
+  assert.equal(validateWorkshopDraft(shared, {}).ok, true, validateWorkshopDraft(shared, {}).errors.join("；"));
+  // 隐藏秘密复述公开人物身份（公开介绍已有）也不误报
+  const shared2 = cloneWorkshopDraft(d);
+  shared2.public.intro = "南门街的柳三娘是南门第三户的体面人，梳头的手艺比嘴还稳，最近总捧着红布包来当铺。";
+  shared2.hidden.secrets[0]!.text = "柳三娘捧红布包来，嘴上说退，心里是想赎，要讨回的是当年当掉的一对嫁妆银镯。她是南门第三户的体面人，丢不起当过的脸。";
+  assert.equal(detectPublicLeak(shared2), false);
   // 引用非法
   const badRef = cloneWorkshopDraft(d); badRef.public.openingScene.onstageRefs.push("c9");
   const br = validateWorkshopDraft(badRef, {});
@@ -117,6 +128,18 @@ test("M4 ② 校验与隔离：引用 / 数量 / 长度 / playable 约束；人�
   assert.equal(my.ok, false); assert.ok(my.errors.some(e => e.includes("我的角色必须是可扮演人物")));
   const noMy = validateWorkshopDraft(d, { mode: "immersive" });
   assert.equal(noMy.ok, false); assert.ok(noMy.errors.some(e => e.includes("沉浸剧本必须设置我的角色")));
+  // 生成清洗：模型把地点 ref（l1）写进 relatedRefs / knownByRefs 时过滤掉，只保留 cast ref；公开区引用错误可单独识别
+  const dirty = cloneWorkshopDraft(fixtureDraft());
+  dirty.hidden.threads[0]!.relatedRefs = ["l1", "c1", "l2"];
+  dirty.hidden.facts[0]!.knownByRefs = ["c2", "l1"];
+  const cleaned = sanitizeWorkshopHiddenRefs(dirty.hidden, dirty.public.cast);
+  assert.deepEqual(cleaned.threads[0]!.relatedRefs, ["c1"]);
+  assert.deepEqual(cleaned.facts[0]!.knownByRefs, ["c2"]);
+  const badPub = cloneWorkshopDraft(fixtureDraft());
+  badPub.public.openingScene.locationRef = "l9";
+  assert.ok(workshopPublicRefErrors(badPub.public).some(e => e.includes("第一场地点")));
+  badPub.public.cast[0]!.initialLocationRef = "l9";
+  assert.ok(workshopPublicRefErrors(badPub.public).some(e => e.includes("初始位置")));
   // 可达性 warning（非阻断）：无人知道且未被提及
   const orphan = cloneWorkshopDraft(d); orphan.hidden.facts[1]!.knownByRefs = []; orphan.hidden.threads[0]!.note = "与地契无关的备注"; orphan.hidden.secrets[0]!.text = "与地基无关的秘密";
   const ov = validateWorkshopDraft(orphan, {});
@@ -175,6 +198,12 @@ test("M4 ④ HTTP 抽卡（JSON + SSE）、重试、校验失败不落库；缺�
   assert.equal(premiseCalls.length, 1); assert.equal(truthCalls.length, 1);
   assert.equal(premiseCalls[0]!.seed.idea, "海港悬疑"); assert.ok(truthCalls[0]!.publicDraft.title.includes("退潮钟楼"));
   assert.equal(repo.listScripts().length, before, "抽卡不写正式库");
+  // 指定模型：透传到两次调用；非法模型被拒
+  const withModel = await call("POST", "/api/workshop/draw", { seed: {}, model: "custom/model-x" });
+  assert.equal(withModel.status, 200, withModel.text);
+  assert.equal(premiseCalls[premiseCalls.length - 1]!.model, "custom/model-x");
+  assert.equal(truthCalls[truthCalls.length - 1]!.model, "custom/model-x");
+  assert.equal((await call("POST", "/api/workshop/draw", { seed: {}, model: "bad model!" })).status, 400);
   // SSE：phase 顺序 + draft
   const sr = await sse("/api/workshop/draw", { seed: {} });
   assert.equal(sr.status, 200);
@@ -245,6 +274,11 @@ test("M4 ⑤ 重抽：单区替换、已编辑字段（locks）保留、隐藏�
   assert.equal((await call("POST", "/api/workshop/redraw", { draft: base, section: "nope", locks: [] })).status, 400);
   const r4 = await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [123, "public.title", "x".repeat(120)] });
   assert.equal(r4.status, 200, r4.text);
+  // 重抽指定模型透传
+  premiseCalls.length = 0;
+  const r5 = await call("POST", "/api/workshop/redraw", { draft: base, section: "public", locks: [], model: "custom/redraw-model" });
+  assert.equal(r5.status, 200, r5.text);
+  assert.equal(premiseCalls[0]!.model, "custom/redraw-model");
 });
 
 test("M4 ⑥ 校验端点 + 发布事务：1 章 1 场、knows / privateNotes / 来源 / 0 回合 0 事件；幂等；失败不落库", async (t) => {
@@ -298,12 +332,14 @@ test("M4 ⑥ 校验端点 + 发布事务：1 章 1 场、knows / privateNotes / 
   const again = await call("POST", "/api/workshop/publish", { draft, myCharacterRef: "c1", mode: "immersive" });
   assert.equal(again.status, 200, again.text); assert.equal(again.json.scriptId, scriptId);
   assert.equal(repo.listScripts().length, before + 1);
-  // 不设我的角色 + 导演模式 → 201 director
+  // 不设我的角色 + 导演模式 → 201 director；发布携带模型记入 workshop 元数据
   const draft2 = fixtureDraft("wd-publish-2");
-  const pubDir = await call("POST", "/api/workshop/publish", { draft: draft2, myCharacterRef: null, mode: "director" });
+  const pubDir = await call("POST", "/api/workshop/publish", { draft: draft2, myCharacterRef: null, mode: "director", model: "custom/model-y" });
   assert.equal(pubDir.status, 201, pubDir.text);
   const snapDir = (await call("GET", "/api/scripts/" + pubDir.json.scriptId)).json;
   assert.equal(snapDir.script.mode, "director"); assert.equal(snapDir.script.playerCharacterId, undefined);
+  assert.equal(snapDir.script.workshop.model, "custom/model-y");
+  assert.equal((await call("POST", "/api/workshop/publish", { draft: fixtureDraft("wd-publish-bad"), myCharacterRef: null, mode: "director", model: "bad model!" })).status, 400);
   // PATCH tags / 列表携带
   const pt = await call("PATCH", "/api/scripts/" + scriptId, { tags: ["新标签", "悬疑"] });
   assert.equal(pt.status, 200, pt.text); assert.deepEqual(pt.json.script.tags, ["新标签", "悬疑"]);

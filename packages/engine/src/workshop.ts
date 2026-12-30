@@ -329,7 +329,9 @@ function longestCommonSubstring(a: string, b: string): number {
   }
   return best;
 }
-/** 隔离判定：隐藏文本（事实 / 线索备注 / 秘密 / 揭晓节奏）是否出现在公开字段；先 mask 人名 / 地名 / starterFacts 原文。 */
+/** 隔离判定：隐藏文本（事实 / 线索备注 / 秘密 / 揭晓节奏）是否被大面积搬进公开字段；先 mask 人名 / 地名 / starterFacts 原文。
+ * 判据（避免公开描述里常见的短句造成误报）：隐藏文本 ≥8 字时，最长连续公共子串须 ≥6 字且覆盖隐藏文本 ≥60%（≥80% 也算）；
+ * 隐藏文本 <8 字时须整段被公开字段包含或 ≥80% 覆盖。隐藏备注里自然复用一句公开描写（如「报房价一分不多收」）不再判泄露。 */
 export function detectPublicLeak(draft: WorkshopDraft): boolean {
   const terms = termsOf(draft);
   const publics = publicFieldsOf(draft).map(p => maskTerms(normalizeText(p), terms)).filter(Boolean);
@@ -340,10 +342,9 @@ export function detectPublicLeak(draft: WorkshopDraft): boolean {
     if (!h.replace(/\u0001/g, "")) continue;
     for (const p of publics) {
       if (!p) continue;
-      if (h.length < 8) { if (h.length >= 4 && p.includes(h)) return true; continue; }
       const lcs = longestCommonSubstring(h, p);
-      if (lcs >= 8) return true;
-      if (lcs / h.length >= 0.8) return true;
+      if (h.length < 8) { if (h.length >= 4 && lcs / h.length >= 0.8) return true; continue; }
+      if (lcs >= 6 && lcs / h.length >= 0.6) return true;
     }
   }
   return false;
@@ -491,6 +492,34 @@ export function enforceWorkshopPlayable(draft: WorkshopDraft): WorkshopDraft {
     if (pick) pick.playable = true;
   }
   for (const c of out.public.cast) c.onstage = out.public.openingScene.onstageRefs.includes(c.ref);
+  return out;
+}
+
+/** 公开区引用检查（抽卡生成后先验一遍，失败只重试公开区而不是隐藏区）。 */
+export function workshopPublicRefErrors(p: WorkshopPublicDraft): string[] {
+  const errors: string[] = [];
+  const locRefs = new Set((p.locations || []).map(l => l.ref));
+  const castRefs = new Set((p.cast || []).map(c => c.ref));
+  const names = new Set<string>();
+  for (const c of p.cast || []) {
+    if (!locRefs.has(c.initialLocationRef)) errors.push("人物 " + c.name + " 初始位置引用了不存在的地点：" + String(c.initialLocationRef));
+    const n = String(c.name || "").trim().toLowerCase(); if (n && names.has(n)) errors.push("人物姓名重复：" + c.name); names.add(n);
+  }
+  const s = p.openingScene;
+  if (!s || !s.title?.trim()) errors.push("第一场缺少标题");
+  if (s && !locRefs.has(s.locationRef)) errors.push("第一场地点引用了不存在的地点：" + String(s.locationRef));
+  if (s && (!Array.isArray(s.onstageRefs) || !s.onstageRefs.length)) errors.push("第一场至少需要 1 位在场人物");
+  if (s && Array.isArray(s.onstageRefs)) for (const r of s.onstageRefs) if (!castRefs.has(r)) errors.push("第一场在场人物引用了不存在的人物：" + String(r));
+  return errors;
+}
+
+/** 生成后的隐藏区清洗：模型有时把地点 / 设定 ref 填进 knownByRefs / relatedRefs / knownByRefs（应为人物 ref）；过滤到现有 cast refs。 */
+export function sanitizeWorkshopHiddenRefs(hidden: WorkshopHiddenDraft, cast: { ref: string }[]): WorkshopHiddenDraft {
+  const castRefs = new Set((cast || []).map(c => c.ref));
+  const out = JSON.parse(JSON.stringify(hidden)) as WorkshopHiddenDraft;
+  for (const f of out.facts) f.knownByRefs = (f.knownByRefs || []).filter(r => castRefs.has(r));
+  for (const t of out.threads) t.relatedRefs = (t.relatedRefs || []).filter(r => castRefs.has(r));
+  for (const s of out.secrets) s.knownByRefs = (s.knownByRefs || []).filter(r => castRefs.has(r));
   return out;
 }
 
