@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { inTransaction } from "./db.ts";
 import { applyOperations, emptyState, initCharacter, type WorldState } from "../../engine/src/state.ts";
 import type { Repo } from "./repo.ts";
+import { getPersona, hasPersonaFields, normalizePersona } from "./persona.ts";
 
 export const PACKAGE_FORMAT = "living-stage-package";
 export const PACKAGE_VERSION = 1;
@@ -15,7 +16,7 @@ function newId(prefix: string): string { return prefix + "-" + Date.now().toStri
 interface SummaryRow { scope: string; refId: string; kind: string; text: string; fromTurnId: string | null; toTurnId: string | null; fromSeq: number | null; toSeq: number | null; model: string; createdAt: string }
 
 /** 导出整本剧本（所有分支 / 事件 / 回合 / 摘要 / 封面资产）为 .lspkg (zip) 字节。 */
-export function exportScriptPackage(repo: Repo, scriptId: string): Uint8Array {
+export function exportScriptPackage(repo: Repo, scriptId: string, opts?: { includePersona?: boolean }): Uint8Array {
   const script = repo.getScript(scriptId); if (!script) throw new Error("剧本不存在：" + scriptId);
   const mainBranch = repo.getMainBranch(scriptId);
   const branches = repo.listBranches(scriptId).map(b => { const full = repo.getBranch(b.id)!; return { id: full.id, name: full.name, fromSeq: full.fromSeq, parentBranchId: full.parentBranchId || null, createdAt: full.createdAt, baseState: full.baseState }; });
@@ -54,6 +55,8 @@ export function exportScriptPackage(repo: Repo, scriptId: string): Uint8Array {
   addJson("turns.json", turns);
   addJson("events.json", events);
   addJson("summaries.json", summaries);
+  // M3 建议 4：用户档案（persona）只作可选内容；默认不随剧本包导出。
+  if (opts && opts.includePersona === true) { const persona = getPersona(repo); if (hasPersonaFields(persona)) addJson("persona.json", persona); }
   if (coverPath && coverBytes) { files[coverPath] = coverBytes; hashes[coverPath] = sha256(coverBytes); }
   const manifest = {
     format: PACKAGE_FORMAT, version: PACKAGE_VERSION, title: script.title, scriptId: script.id, mainBranchId: mainBranch.id,
@@ -67,7 +70,7 @@ export function exportScriptPackage(repo: Repo, scriptId: string): Uint8Array {
 }
 
 /** 导入 .lspkg：校验 manifest / 版本 / 文件 sha256；整本剧本以新 id 建入 SQLite（事务，失败回滚）。 */
-export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptId: string; title: string } {
+export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptId: string; title: string; personaImported: boolean } {
   if (!zipBytes || zipBytes.length > MAX_IMPORT_BYTES) throw new Error("剧本包过大或为空");
   let files: Record<string, Uint8Array>;
   try { files = unzipSync(zipBytes); } catch { throw new Error("不是合法的 .lspkg 剧本包（ZIP 读取失败）"); }
@@ -97,6 +100,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   const turnsRaw = readJson("turns.json") as Record<string, unknown>[];
   const eventsRaw = readJson("events.json") as Record<string, unknown>[];
   const summariesRaw = (readJson("summaries.json") || []) as Record<string, unknown>[];
+  const personaRaw: unknown = files["persona.json"] ? readJson("persona.json") : null;
   if (!Array.isArray(branchesRaw) || !branchesRaw.length) throw new Error("缺少分支数据");
   for (const [label, arr] of [["characters", charactersRaw], ["locations", locationsRaw], ["chapters", chaptersRaw], ["scenes", scenesRaw], ["lore", loreRaw], ["threads", threadsRaw], ["facts", factsRaw], ["turns", turnsRaw], ["events", eventsRaw], ["summaries", summariesRaw]] as [string, unknown][]) { if (!Array.isArray(arr)) throw new Error(label + ".json 应为数组"); }
   const mainOldId = typeof manifest.mainBranchId === "string" && branchesRaw.some(b => b.id === manifest.mainBranchId) ? String(manifest.mainBranchId) : String(branchesRaw[0]!.id);
@@ -113,6 +117,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   const branchIdMap = new Map<string, string>(); for (const b of branchesRaw) branchIdMap.set(String(b.id), newId("branch"));
   const turnIdMap = new Map<string, string>(); for (const t of turnsRaw) turnIdMap.set(String(t.id), newId("turn"));
   const seqMap = new Map<number, number>();
+  let personaImported = false;
   inTransaction(repo.db, () => {
     const meta: Record<string, unknown> = { ...scriptRaw, id: scriptId, mode: scriptRaw.mode === "immersive" ? "immersive" : "director" };
     if (coverDataUrl) meta.cover = coverDataUrl; else delete meta.cover;
@@ -170,6 +175,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
         .run(sid, scriptId, scope, refId, kind, String(s.text || ""), fromTurn, toTurn, fromSeq, toSeq, String(s.model || ""), String(s.createdAt || now));
     }
     repo.rebuildSearchIndex(scriptId);
+    if (personaRaw !== null) { const p = normalizePersona(personaRaw); if (hasPersonaFields(p)) { repo.setSetting("persona", p); personaImported = true; } }
   });
-  return { scriptId, title: String(manifest.title || scriptRaw.title || "导入的剧本") };
+  return { scriptId, title: String(manifest.title || scriptRaw.title || "导入的剧本"), personaImported };
 }

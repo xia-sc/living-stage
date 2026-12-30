@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -25,6 +25,8 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS summaries (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, scope TEXT NOT NULL, ref_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, from_turn_id TEXT, to_turn_id TEXT, from_seq INTEGER, to_seq INTEGER, model TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_summaries_ref ON summaries(scope, ref_id, kind)`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(script_id UNINDEXED, kind UNINDEXED, ref_id UNINDEXED, grams)`,
+  `CREATE TABLE IF NOT EXISTS inner_monologues (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, character_id TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_monologues_branch ON inner_monologues(branch_id, character_id, created_at)`,
 ];
 
 export type Db = DatabaseSync;

@@ -6,6 +6,7 @@ import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } f
 import { ALLOWED_OPS, extractStagePreview, renderBlocks, type LLMAdapter, type ScribeRequest, type TokenUsage } from "./llm.ts";
 import { generateSceneMemory } from "./summaries.ts";
 import type { Repo } from "./repo.ts";
+import { getPersona } from "./persona.ts";
 
 export interface RunTurnInput {
   scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
@@ -93,17 +94,25 @@ export class TurnRunner {
     const coveredIdx = coveredTo ? usableSceneTurns.findIndex(t => t.id === coveredTo) : -1;
     const recentForContext = coveredIdx >= 0 ? usableSceneTurns.slice(coveredIdx + 1) : usableSceneTurns.slice(-12);
     const recent = recentForContext.map(t => ({ index: t.index, text: renderBlocks(t.blocks, characterNames) }));
+    const persona = getPersona(this.repo);
     const built = buildContext({
       script, chapter, scene, state, characters: state.characters, threads, recent,
       summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene), sceneMemory: memory?.text || undefined },
-      lore, retrievedLore, budget: input.budget,
+      lore, retrievedLore, budget: input.budget, persona,
     });
+    // M3 建议 5：私密心声只在我的视角的主演出里作为「你心里知道」注入；不进入公开正文 / 场记 / 事件。
+    const recentMonologues = playerId && input.playerView === true ? this.repo.listMonologues(scriptId, branchId, playerId).filter(m => m.sceneId === scene.id).slice(-3) : [];
+    let systemText = built.systemText;
+    if (recentMonologues.length) {
+      const joined = recentMonologues.map(m => "- " + m.text).join("\n").slice(0, 280);
+      systemText += "\n\n【你的心声（仅你可见，其他角色不可知）】\n" + joined + "\n以上是你的内心活动，不是公开台词：其他角色不知道，不得在旁白、对白或舞台说明中引用、转述，或据此让任何 NPC 知晓或改变行为；只可作为你的心境背景。";
+    }
 
     const turnIndex = turns.length;
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
       id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
-      blocks: [], manifest: { ...built.manifest, systemText: built.systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId }, createdAt: new Date().toISOString(),
+      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length }, createdAt: new Date().toISOString(),
     };
 
     let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;
@@ -113,7 +122,7 @@ export class TurnRunner {
       let raw = "";
       try {
         stageRes = await this.llm.performStage({
-          script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
+          script, scene, systemText, userInput: input.input, speaker: input.speaker,
           cast: scene.cast, characterNames, playerId, playerView: input.playerView === true,
         }, (chunk) => {
           raw += chunk;

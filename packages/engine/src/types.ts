@@ -37,6 +37,8 @@ export interface SummaryMeta {
   createdAt: string;
 }
 
+/** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
+export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
 export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string; /** 我的角色：只有用户本人能在「本轮说者」中扮演它，主演出与场记不得替 ta 发言或做决定；未设置则不启用 */ playerCharacterId?: string; /** M2-4 剧本类型：director = 导演剧本（现玩法，缺省）、immersive = 沉浸剧本（以「我的角色」为中心，默认我的视角）；仅类型元数据，不影响既有数据与事件 */ mode?: "director" | "immersive"; style: string; narratorTone: string; rules: string[] }
 export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null }
 export interface SceneMeta {

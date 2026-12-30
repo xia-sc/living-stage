@@ -6,9 +6,9 @@ import DOMPurify from "dompurify";
 import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
 import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
 import type { ViewMode } from "./view.ts";
-import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
+import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
-import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot } from "./types.ts";
+import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -47,7 +47,7 @@ function renderMarkdown(md: string): string {
   } catch { return "<p>" + md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>"; }
 }
 
-function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings }: { crumb: string; onHome: () => void; theme: "night" | "paper"; onToggleTheme: () => void; onSettings: () => void }) {
+function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings, onPersona }: { crumb: string; onHome: () => void; theme: "night" | "paper"; onToggleTheme: () => void; onSettings: () => void; onPersona: () => void }) {
   return (
     <header className="topbar">
       <button className="brand" type="button" onClick={onHome} aria-label="返回剧本库" style={{ background: "none", border: 0, padding: 0 }}>
@@ -62,6 +62,7 @@ function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings }: { crumb
           <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
           <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
         </button>
+        <button className="iconbtn" type="button" aria-label="用户档案（persona）" onClick={onPersona}><Icon name="edit" /></button>
         <button className="iconbtn" type="button" aria-label="模型与网关设置" onClick={onSettings}><Icon name="sliders" /></button>
       </div>
     </header>
@@ -219,9 +220,9 @@ export function App() {
   const [sceneId, setSceneId] = useState<string>("");
   const [theme, setTheme] = useState<"night" | "paper">("night");
   const [railOpen, setRailOpen] = useState(false);
-  const [railTab, setRailTab] = useState<"roles" | "lore" | "threads">("roles");
+  const [railTab, setRailTab] = useState<"roles" | "lore" | "threads" | "inner">("roles");
   const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "import" | "branches" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "persona" | "import" | "branches" | null>(null);
   const [toast, setToast] = useState("");
   const [speaker, setSpeaker] = useState("director");
   const [input, setInput] = useState("");
@@ -231,6 +232,8 @@ export function App() {
   const [suggestionOptions, setSuggestionOptions] = useState<{ turnId: string; options: SuggestionOption[] } | null>(null);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionsOn, setSuggestionsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-suggestions") !== "off"; } catch { return true; } });
+  const [composerMode, setComposerMode] = useState<"act" | "monologue">("act");
+  const [monologues, setMonologues] = useState<InnerMonologue[]>([]);
   const [error, setError] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -260,6 +263,7 @@ export function App() {
     const same = id === scriptId;
     viewInitRef.current = "";
     resetSuggestions();
+    setComposerMode("act"); setMonologues([]);
     if (!same) { setSnap(null); setSceneId(""); }
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setScriptId(id); setDrawer(null); setDialog(null); setRailOpen(false); setMobileNav(false); setView("stage");
@@ -399,12 +403,20 @@ export function App() {
   const latestTurnOk = !!latestTurn && ((latestTurn.stateResult?.status || "ok") === "ok");
   const canSuggest = suggestionsOn && !!myCharacter && !!playerId && playerInCast && !sceneDone && latestTurnOk;
   const showSuggestionBox = canSuggest && (suggestionLoading || (!!suggestionOptions && suggestionOptions.turnId === latestTurn?.id && suggestionOptions.options.length > 0));
+  const composerIsMonologue = composerMode === "monologue" && !!myCharacter;
+  useEffect(() => {
+    let alive = true;
+    if (!scriptId || !isPlayerView || !myCharacter) { setMonologues([]); return; }
+    api.monologues(scriptId).then(r => { if (alive) setMonologues(r.monologues || []); }).catch(() => { if (alive) setMonologues([]); });
+    return () => { alive = false; };
+  }, [scriptId, branchId, myCharacter?.id, isPlayerView]);
+  useEffect(() => { if (railTab === "inner" && !(isPlayerView && myCharacter)) setRailTab("roles"); }, [railTab, isPlayerView, myCharacter?.id]);
 
   useEffect(() => {
     if (speaker !== "director" && speaker !== "narrator" && !cast.includes(speaker)) setSpeaker("director");
   }, [sceneId, snap]);
 
-  function openRail(tab?: "roles" | "lore" | "threads") {
+  function openRail(tab?: "roles" | "lore" | "threads" | "inner") {
     if (tab) setRailTab(tab);
     setRailOpen(true);
     if (narrow) setMobileNav(false);
@@ -470,13 +482,37 @@ export function App() {
   }
   function fillSuggestion(opt: SuggestionOption) {
     if (!playerId) return;
-    setSpeaker(playerId); setInput(opt.text);
+    setComposerMode("act"); setSpeaker(playerId); setInput(opt.text);
     if (inputRef.current) inputRef.current.focus();
   }
   function sendSuggestion(opt: SuggestionOption) {
     if (!playerId || busy || sceneDone) return;
-    setSpeaker(playerId); setInput(opt.text);
+    setComposerMode("act"); setSpeaker(playerId); setInput(opt.text);
     void submitTurn({ text: opt.text, speaker: playerId });
+  }
+  function toggleComposerMode() {
+    if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声"); return; }
+    setComposerMode(m => m === "monologue" ? "act" : "monologue");
+    if (inputRef.current) inputRef.current.focus();
+  }
+  async function submitMonologue() {
+    if (!scriptId || !scene || busy) return;
+    const text = input.trim();
+    if (!text) { showToast("先写下你的心声"); if (inputRef.current) inputRef.current.focus(); return; }
+    if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声"); return; }
+    setBusy(true); setBusyMessage("记录心声中…"); setError("");
+    try {
+      const r = await api.addMonologue(scriptId, { sceneId: scene.id, text });
+      setInput(""); setMonologues(prev => [...prev, r.monologue]);
+      showToast("已记下你的心声（仅你可见）");
+    } catch (e) { setError("记录心声失败：" + (e as Error).message); showToast("记录心声失败"); }
+    finally { setBusy(false); setBusyMessage(""); }
+  }
+  function submitInput() { if (composerIsMonologue) void submitMonologue(); else void submitTurn(); }
+  async function deleteMonologue(id: string) {
+    if (!scriptId) return;
+    try { await api.deleteMonologue(scriptId, id); setMonologues(prev => prev.filter(m => m.id !== id)); showToast("已删除这条心声"); }
+    catch (e) { showToast("删除心声失败：" + (e as Error).message); }
   }
   async function submitTurn(opts?: { text?: string; speaker?: string }) {
     if (!scriptId || !scene || busy) return;
@@ -503,10 +539,10 @@ export function App() {
     } catch (e) { setError("请求失败：" + (e as Error).message); showToast("请求失败"); }
     finally { setBusy(false); setBusyMessage(""); setStagePreview(""); }
   }
-  function onTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, tab: "roles" | "lore" | "threads") {
+  function onTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, tab: "roles" | "lore" | "threads" | "inner") {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
     e.preventDefault();
-    const order: ("roles" | "lore" | "threads")[] = ["roles", "lore", "threads"];
+    const order: ("roles" | "lore" | "threads" | "inner")[] = isPlayerView && myCharacter ? ["roles", "lore", "threads", "inner"] : ["roles", "lore", "threads"];
     const idx = order.indexOf(tab);
     const next = e.key === "ArrowRight" ? order[(idx + 1) % order.length]! : e.key === "ArrowLeft" ? order[(idx - 1 + order.length) % order.length]! : e.key === "Home" ? order[0]! : order[order.length - 1]!;
     setRailTab(next);
@@ -585,7 +621,7 @@ export function App() {
       <>
         <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
         <div className="home">
-          <HomeHeader crumb={crumb} onHome={goHome} theme={theme} onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")} onSettings={() => setDialog("settings")} />
+          <HomeHeader crumb={crumb} onHome={goHome} theme={theme} onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")} onSettings={() => setDialog("settings")} onPersona={() => setDialog("persona")} />
           {showingIntro && introItem ? (
             <main className="intro-main">
               <div className="intro-card">
@@ -656,6 +692,7 @@ export function App() {
           )}
         </div>
         {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+        {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
         <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
       </>
     );
@@ -698,6 +735,7 @@ export function App() {
               <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
               <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
             </button>
+            <button className="iconbtn" type="button" aria-label="用户档案（persona）" onClick={() => setDialog("persona")}><Icon name="edit" /></button>
             <button className="iconbtn" type="button" aria-label="模型与网关设置" onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
           </div>
         </header>
@@ -749,9 +787,10 @@ export function App() {
             <div className="sidebar-foot">
               <div className="side-nav">
                 <button type="button" onClick={() => setShowEditor(true)}><Icon name="edit" sm />编辑剧本资料</button>
-                <button type="button" onClick={() => { void downloadScriptPackage(scriptId, snap.script.title).then(() => showToast("剧本包 (.lspkg) 已开始下载")).catch((e: Error) => showToast("导出失败：" + e.message)); }}><Icon name="upload" sm />导出剧本包 .lspkg</button>
+                <button type="button" onClick={() => { void downloadScriptPackage(scriptId, snap.script.title, (() => { try { return localStorage.getItem("lsp-package-persona") === "on"; } catch { return false; } })()).then(() => showToast("剧本包 (.lspkg) 已开始下载")).catch((e: Error) => showToast("导出失败：" + e.message)); }}><Icon name="upload" sm />导出剧本包 .lspkg</button>
                 <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast("冒险书 Markdown 已开始下载")).catch((e: Error) => showToast("导出冒险书失败：" + e.message)); }}><Icon name="book" sm />冒险书 Markdown</button>
                 <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast("冒险书 HTML 已开始下载")).catch((e: Error) => showToast("导出冒险书失败：" + e.message)); }}><Icon name="book" sm />冒险书 HTML</button>
+                <button type="button" onClick={() => setDialog("persona")}><Icon name="edit" sm />用户档案（persona）</button>
                 <button type="button" onClick={() => setDialog("settings")}><Icon name="sliders" sm />模型与网关</button>
               </div>
               <div className="sidebar-note">M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。</div>
@@ -856,18 +895,21 @@ export function App() {
             ) : null}
 
             <div className="composer-wrap">
-              <form className="composer" onSubmit={(e) => { e.preventDefault(); void submitTurn(); }} aria-label="导演台">
-                <div className="speaker-row" role="group" aria-label="本轮说者">
-                  <span className="label">本轮说者</span>
-                  {speakerOptions.map(opt => (
-                    <button key={opt.id} className={"chip-btn" + (opt.mine ? " mine" : "")} type="button" aria-pressed={speaker === opt.id} onClick={() => setSpeaker(opt.id)}>{opt.label}</button>
-                  ))}
-                  {playerId && !playerInCast ? <span className="label" title="可在右栏「活状态」的人物表里把 ta 召回 / 加入本场">我的角色「{characterMap.get(playerId)?.name || playerId}」未在本场</span> : null}
+              <form className="composer" onSubmit={(e) => { e.preventDefault(); submitInput(); }} aria-label="导演台">
+                <div className="speaker-row" role="group" aria-label="本轮输入">
+                  <span className="label">{composerIsMonologue ? "本轮心声" : "本轮说者"}</span>
+                  {composerIsMonologue
+                    ? <span className="label mono-label">我 · {myCharacter?.name}（仅你可见）</span>
+                    : speakerOptions.map(opt => (
+                      <button key={opt.id} className={"chip-btn" + (opt.mine ? " mine" : "")} type="button" aria-pressed={speaker === opt.id} onClick={() => { setComposerMode("act"); setSpeaker(opt.id); }}>{opt.label}</button>
+                    ))}
+                  {!composerIsMonologue && playerId && !playerInCast ? <span className="label" title="可在右栏「活状态」的人物表里把 ta 召回 / 加入本场">我的角色「{characterMap.get(playerId)?.name || playerId}」未在本场</span> : null}
+                  {myCharacter ? <button className={"chip-btn mono-toggle" + (composerIsMonologue ? " mono-on" : "")} type="button" aria-pressed={composerIsMonologue} aria-label={composerIsMonologue ? "切换到行动 / 对白模式" : "切换到心声 / 内心独白模式"} onClick={toggleComposerMode}>{composerIsMonologue ? "返回行动 / 对白" : "心声 / 独白"}</button> : null}
                 </div>
                 <label className="sr-only" htmlFor="composerInput">本轮输入</label>
                 <textarea id="composerInput" ref={inputRef} rows={2} disabled={sceneDone} value={input} onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void submitTurn(); } }}
-                  placeholder={sceneDone ? "本场已结束，不能再发送回合" : playerId && speaker === playerId ? "以 " + (characterMap.get(speaker)?.name || "我的角色") + " 的身份说话或行动……（Ctrl + Enter 发送）" : "写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"}></textarea>
+                  onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitInput(); } }}
+                  placeholder={sceneDone ? (composerIsMonologue ? "本场已结束，不能再记录心声" : "本场已结束，不能再发送回合") : composerIsMonologue ? "写下「" + (myCharacter?.name || "你") + "」的心里话（仅你可见，不会出现在舞台正文，不影响状态）……（Ctrl + Enter 保存）" : playerId && speaker === playerId ? "以 " + (characterMap.get(speaker)?.name || "我的角色") + " 的身份说话或行动……（Ctrl + Enter 发送）" : "写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"}></textarea>
                 <div className="composer-foot">
                   <div className="quick-actions">
                     <button className="quick" type="button" onClick={() => { setInput("推进时间：让场景自然过渡，写出环境的细微变化。"); if (inputRef.current) inputRef.current.focus(); }}><Icon name="clock" sm />推进时间</button>
@@ -876,7 +918,7 @@ export function App() {
                     <button className="quick" type="button" onClick={() => setDrawer({ kind: "inspector" })}><Icon name="layers" sm />上下文</button>
                   </div>
                   <span className="spacer"></span>
-                  <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label="发送本轮输入"><Icon name="arrow-up" /></button>
+                  <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label={composerIsMonologue ? "保存心声（仅你可见）" : "发送本轮输入"}><Icon name="arrow-up" /></button>
                 </div>
               </form>
               <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · {sceneDone ? "本场已结束" : "本场进行中"}</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={"行动建议" + (suggestionsOn ? "已开启，点击关闭" : "已关闭，点击开启")}>行动建议：{suggestionsOn ? "开" : "关"}</button></> : null}</span></div>
@@ -892,9 +934,9 @@ export function App() {
               {isPlayerView ? "我的视角 · " + (myCharacter?.name || "我的角色") + "：仅显示 ta 已知的事实与可见的关系变化；线索备注、他人档案与计划中人物已隐藏。" : "导演视角 · 全知：显示全部事实、线索备注、人物档案与状态变化。"}
             </div>
             <div className="rail-tabs" role="tablist" aria-label="剧本资料分段">
-              {(["roles", "lore", "threads"] as const).map(t => {
-                const label = t === "roles" ? "角色" : t === "lore" ? "设定" : "线索与事实";
-                const count = t === "roles" ? (isPlayerView ? onstage.length + othersForView.length : characters.length) : t === "lore" ? lore.length : threadsForView.length + factsForView.length;
+              {(["roles", "lore", "threads", "inner"] as const).filter(t => t !== "inner" || (isPlayerView && !!myCharacter)).map(t => {
+                const label = t === "roles" ? "角色" : t === "lore" ? "设定" : t === "inner" ? "心声" : "线索与事实";
+                const count = t === "roles" ? (isPlayerView ? onstage.length + othersForView.length : characters.length) : t === "lore" ? lore.length : t === "inner" ? monologues.length : threadsForView.length + factsForView.length;
                 return (
                   <button key={t} className="rail-tab" type="button" role="tab" id={"tab-" + t} aria-controls={"panel-" + t} aria-selected={railTab === t} tabIndex={railTab === t ? 0 : -1} onClick={() => setRailTab(t)} onKeyDown={(e) => onTabKeyDown(e, t)}>{label} <span className="n">{count}</span></button>
                 );
@@ -977,6 +1019,19 @@ export function App() {
                 {factsForView.map(f => <div className="fact-item" key={f.id}><span className="fact-text">{f.content}</span>{!isPlayerView ? <span className="fact-know">知：{f.knownBy.map(id => characterMap.get(id)?.name || id).join("、") || "—"}</span> : null}</div>)}
                 {factsForView.length === 0 ? <div className="rail-empty">{isPlayerView ? "我的角色还没有已知的事实。" : "暂无事实。"}</div> : null}
               </section>
+              {isPlayerView && myCharacter ? (
+                <section className="rail-panel" role="tabpanel" id="panel-inner" aria-labelledby="tab-inner" hidden={railTab !== "inner"}>
+                  <div className="rail-view-note">只保存在本机、仅当前「我的角色」可见（{myCharacter.name}）；不进入舞台正文，也不改变状态与事件。</div>
+                  <div className="rail-label"><span>你的心声</span><span>{monologues.length} 条</span></div>
+                  {monologues.length === 0 ? <div className="rail-empty">还没有记录心声。在输入区切到「心声 / 独白」写下只对自己说的话。</div> : monologues.map(m => (
+                    <div className="mono-item" key={m.id}>
+                      <div className="mono-meta"><span>{scenes.find(s => s.id === m.sceneId)?.title || m.sceneId}</span><span>{m.createdAt ? new Date(m.createdAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</span></div>
+                      <div className="mono-text">{m.text}</div>
+                      <div className="mono-actions"><button className="mini" type="button" onClick={() => void deleteMonologue(m.id)} aria-label="删除这条心声">删除</button></div>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
             </div>
             <div className="rail-foot">
               <button className="btn sm ghost block" type="button" onClick={() => setDrawer({ kind: "inspector" })} style={{ justifyContent: "flex-start" }}><Icon name="eye" sm />上下文检查器</button>
@@ -1069,6 +1124,7 @@ export function App() {
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}
       {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+      {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
     </>
   );

@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动已完成）；下一项 M3 建议 4/5
+## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动、M3-4/5 建议 4/5 用户 persona 与内心独白已完成）；下一项 M3 建议 7
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -42,7 +42,9 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
 - **M3-1 我的视角 / 导演视角（已完成，建议 1）**：`packages/web/src/view.ts` 纯函数做视角默认 / 回退与过滤；沉浸剧本 + 可用「我的角色」默认「我的视角 · 角色名」，导演剧本 / 无我的角色默认「导演视角（全知）」；顶栏 `.view-toggle` 双向 `window.confirm`（切导演提示全知会破坏沉浸；切回我的视角提示将隐藏未公开信息；无我的角色点击只提示先设置）。我的视角下：事实仅显示 `knows` 的；线索标题可见但 `note` 隐藏；他人档案 / tier / 目标 / 状况 / 携带 / 已知隐藏（只保留「在场」/ 地点 / 情绪 / 对你的关系）；计划中人物隐藏；状态变化抽屉与回合「状态变化 · n」只留我的变化或他人对我的关系变化（`StateDiff.targetId`；撤销仍用原始操作序号）。回合请求 `view: "player"` → `TurnRunner.playerView` → `buildStagePrompt` 仅在「有我的角色且我的视角」追加【我的视角】不主动剧透未公开事实 / 线索备注 / 他人秘密约束，`manifest.playerView` 记录；不改上下文 / 校验 / 事件 / 事实真源，快照与上下文检查器保持全量（当前阶段不防技术型剧透）。新增 5 项测试；真实 UI 与 OpenKodo 回合实测通过。
 - **M3-2 第二人称叙述 +「你的」状态变化（已完成，建议 2）**：主演出 `buildStagePrompt` 只在说者＝「我的角色」时追加【第二人称叙述】（旁白 / 舞台说明 / 对白在指称 ta 时必须用「你」，不写「雷伊」或第三人称；不得替 ta 行动 / 决定 / 写台词；优先于文风中的第三人称口吻）；导演 / 旁白 / 其他角色说者保持原样；回合 `manifest.secondPerson` 记录。状态变化 / 关系变化：`view.ts` 的 `prioritizeDiffRows` 把涉及「你」的项置顶（保留原始操作序号供撤销）；`relationshipDiffParts` 将 setRelationship 显示为「塞拉斯 对你的信任（neutral → wary）0 → -10」或「你 对米拉的信任…」（缺 targetId 的旧数据退回通用关系展示）；我的变化的 `who` 用「你」，他人对我的关系按 `targetId === playerId` 判定；导演视角下同样置顶 + 第二人称（其他项保持第三人称与原序）；我的视角下沿用 M3-1 可见子集。新增 3 项测试；真实 OpenKodo UI 实测以「我 · 雷伊」发出的回合正文用「你」、无「雷伊」，`manifest.secondPerson: true`。
 - **M3-3 每轮「轮到你了」+ 可点选行动（已完成，建议 3）**：新增独立接口 `POST /api/scripts/:id/suggestions`（不写库、不改正回合 / 事件 / 事实），只基于当前场最新回合与玩家可知信息（`knows` 事实、线索标题、在场角色名、我的目标 / 携带、最近 2 条回合正文），用 `summaryModel` 档位生成 2–3 个带代价 / 风险的行动方向（`buildSuggestionPrompt` / `parseSuggestionOptions`，不代写玩家台词或决定）；失败 502 不影响正回合。回合完成后前端异步请求（`suggestionSeq` 防过期、失败静默），在输入区上方显示「轮到你了 · 角色名」+ 选项：「点击选项」切换说者为我的角色、填入输入框并聚焦；每项右侧「发送」直接以我的角色提交该行动；`composer-hint` 有「行动建议：开/关」（`localStorage["lsp-suggestions"]`，默认开），区块内也可关闭；关闭 / 无建议时区块不显示，行为如原样；开关跨刷新持久。新增 4 项测试；真实 OpenKodo UI 实测 3 个带代价选项、填入 / 直接发送（第 4 回合成 9 blocks / speaker=rai / `status: ok`）、下一轮再生成、关闭与刷新持久化均通过。
-**下一项**：M3 建议 4/5 用户 persona 与内心独白；M3 还含建议 7 / 10、动态章节导演与生态与打磨；状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M3-4 用户 persona（已完成，建议 4）**：本地全局用户档案（`GET/PUT /api/settings/persona`，存 settings 表；称呼 / 名字 / 代词 / 口头禅 / 雷点 / 扮演偏好，独立于剧本里的「我的角色」、跨剧本共用；合并式保存 + 长度上限）。`buildContext` 在规则预算内注入【用户档案】（预算不足则 dropped，不设置 / 空档案时上下文完全不变），并说明 NPC 可用设定称呼称呼用户。`PersonaModal`（首页 / 舞台顶栏 / 侧栏「用户档案（persona）」）可编辑；`导出剧本包时携带用户档案` 复选（localStorage，默认关）决定 `GET /export?includePersona=1` 是否写入 `persona.json`（默认不带；导入带档案的包恢复本机 persona 并响应 `personaImported`）。真实 OpenKodo 实测：保存「称呼 小岚 / 名字 阿岚 / 代词 ta / 口头禅 慢慢来，别急 / 雷点 / 扮演偏好」后回合 `manifest.systemText` 含全部字段，米拉对白实际说出「小岚，慢慢来，别急。…」。
+- **M3-5 内心独白（已完成，建议 5）**：schema v6 新表 `inner_monologues` + `GET/POST/DELETE /api/scripts/:id/monologues`（仅当前分支 + 当前我的角色；无我的角色 GET 空、POST 400；保存不写回合 / 事件 / 状态）；输入区新增「心声 / 独白」模式（我的角色存在时可用；切模式后显示「本轮心声 · 我 · 角色名（仅你可见）」与专属 placeholder，保存调 `submitMonologue`）；右栏新增「心声」Tab（仅我的视角 + 我的角色可见；显示场次 / 时间 / 正文 / 删除；切导演视角自动隐藏并回角色 Tab）。「我的视角」公开回合把当前场最近 3 条心声作为私密【你的心声（仅你可见，其他角色不可知）】注入主演出 `manifest.systemText`（`manifest.privateNoteCount`），不进入公开 blocks / 场记 / 事件 / stateResult，非我的视角不读取。真实 OpenKodo 实测：记录心声后 turns/events 不变、feed 无心声；公开回合 `privateNoteCount: 1`、systemText 含心声、公开正文不含心声原句；UI 回看 / 删除成功。
+**下一项**：M3 建议 7 章末第一人称回顾；M3 还含建议 10、动态章节导演与生态与打磨；状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -87,7 +89,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
-packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts
+packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts
 packages/web/src/       main.tsx App.tsx manage.tsx api.ts view.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
@@ -102,5 +104,5 @@ scripts/m0-acceptance.mts
 
 ## 下一步（M3 余下）
 
-- M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）与建议 3（每轮「轮到你了」+ 可点选行动）已完成；
-- 下一项：M3 建议 4/5 用户 persona 与内心独白 → 7 → 10，以及动态章节导演与生态与打磨；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）已完成；
+- 下一项：M3 建议 7 章末第一人称回顾 → 建议 10，以及动态章节导演与生态与打磨；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。

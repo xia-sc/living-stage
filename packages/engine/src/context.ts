@@ -1,5 +1,5 @@
 // 上下文编译器：按优先级组装本轮提示词，超预算从低优先级开始砍；必带 1–4 永不裁。纯函数。
-import type { CharacterState, ChapterMeta, LoreEntry, SceneMeta, ThreadMeta, ScriptMeta } from "./types.ts";
+import type { CharacterState, ChapterMeta, LoreEntry, SceneMeta, ThreadMeta, ScriptMeta, UserPersona } from "./types.ts";
 import type { WorldState } from "./state.ts";
 
 export interface Budget {
@@ -40,6 +40,8 @@ export interface BuildInput {
   /** 检索：按本场关键词/在场角色选出的候选设定 */
   retrievedLore?: LoreEntry[];
   budget?: Partial<Budget>;
+  /** M3 建议 4：用户档案（跨剧本 persona）；不设置 / 空时对上下文无影响；注入受规则预算约束 */
+  persona?: UserPersona;
   /** 本场要出场但状态里还没有的角色名/初始状态（由调用方保证 state.characters 已含） */
 }
 
@@ -57,6 +59,23 @@ export interface BuiltContext {
 
 export function budgetOf(b?: Partial<Budget>): Budget { return { ...DEFAULT_BUDGET, ...(b || {}) }; }
 
+/** 用户档案 → 规则段中的一行（空档案返回空串；不设置时不改变任何既有上下文）。 */
+export function personaLineForContext(p?: UserPersona | null): string {
+  if (!p) return "";
+  const v = (x: unknown) => typeof x === "string" ? x.trim() : "";
+  const name = v(p.name); const address = v(p.address); const pronouns = v(p.pronouns); const catchphrase = v(p.catchphrase); const petPeeves = v(p.petPeeves); const playPreferences = v(p.playPreferences);
+  const parts: string[] = [];
+  if (address) parts.push("称呼用户为「" + address + "」");
+  if (name) parts.push("用户名字：" + name);
+  if (pronouns) parts.push("用户代词：" + pronouns);
+  if (catchphrase) parts.push("用户口头禅 / 说话习惯：" + catchphrase);
+  if (petPeeves) parts.push("用户雷点（请避免）：" + petPeeves);
+  if (playPreferences) parts.push("用户扮演偏好：" + playPreferences);
+  if (!parts.length) return "";
+  const call = address || name;
+  return "【用户档案】" + parts.join("；") + (call ? "；NPC 对白可用「" + call + "」称呼用户（玩家角色）" : "") + "（不改变剧本设定与硬规则）。";
+}
+
 export function buildContext(input: BuildInput): BuiltContext {
   const budget = budgetOf(input.budget);
   const dropped: DroppedInfo[] = [];
@@ -69,13 +88,22 @@ export function buildContext(input: BuildInput): BuiltContext {
     return acc;
   };
 
-  const rulesText = [
+  const rulesBase = [
     "【剧本】" + input.script.title + " — " + input.script.premise,
     "【文风】" + input.script.style,
     "【旁白口吻】" + input.script.narratorTone,
     input.script.rules.length ? "【硬规则】\n- " + input.script.rules.join("\n- ") : "",
-    "【输出格式】用舞台块输出：旁白、角色对白（必须带角色 id）、舞台说明。不要输出状态 JSON。",
   ].filter(Boolean).join("\n");
+  const outputFormatLine = "【输出格式】用舞台块输出：旁白、角色对白（必须带角色 id）、舞台说明。不要输出状态 JSON。";
+  const rulesTextBase = rulesBase ? rulesBase + "\n" + outputFormatLine : outputFormatLine;
+  let personaLine = "";
+  const personaText = personaLineForContext(input.persona);
+  if (personaText) {
+    const room = budget.rules - estimateTokens(rulesTextBase) - 1; // 预留分隔换行
+    if (room > 0) personaLine = trimTo(personaText, room, "用户档案").trim();
+    else dropped.push({ what: "用户档案", reason: "规则预算不足，本轮未注入" });
+  }
+  const rulesText = [rulesBase, personaLine, outputFormatLine].filter(Boolean).join("\n");
 
   const sceneText = [
     "【当前场次】" + input.scene.title + (input.chapter ? "（章：" + input.chapter.title + "）" : ""),

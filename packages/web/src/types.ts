@@ -22,5 +22,7 @@ export interface BranchInfo { id: string; scriptId: string; name: string; fromSe
 export interface ScriptSnapshot { script: ScriptMeta; branchId: string; branchName?: string; mainBranchId?: string; branches?: BranchInfo[]; chapters: ChapterSnapshot[]; scenes: SceneSnapshot[]; characters: CharacterSnapshot[]; threads: ThreadSnapshot[]; facts: FactSnapshot[]; lore: LoreSnapshot[]; locations: LocationSnapshot[]; turns: TurnSnapshot[]; events: { seq: number; turnId: string | null; source: string; createdAt: string }[] }
 export interface ModelSettingsPublic { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens?: number; reasoning?: string; hasApiKey: boolean }
 export interface SuggestionOption { text: string; cost?: string }
+export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
+export interface InnerMonologue { id: string; scriptId: string; branchId: string; sceneId: string; characterId: string; text: string; createdAt: string }
 export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
 export interface RunTurnResult { status: string; turn: TurnSnapshot; diff: StateDiff[]; context: any; errors?: { code: string; message: string }[] }

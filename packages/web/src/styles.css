@@ -655,3 +655,12 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .suggest-send:disabled { opacity: .5; cursor: not-allowed; }
 .suggest-toggle { background: none; border: 0; padding: 0; font: inherit; font-size: 11px; color: var(--text-muted); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .suggest-toggle:hover { color: var(--accent-2); }
+
+/* M3 建议 4/5：用户 persona 与私密心声 */
+.speaker-row .chip-btn.mono-toggle { margin-left: auto; border-color: rgba(202, 138, 4, .35); color: var(--accent-2); }
+.speaker-row .chip-btn.mono-toggle.mono-on { background: rgba(202, 138, 4, .14); border-color: rgba(202, 138, 4, .55); font-weight: 600; }
+.speaker-row .label.mono-label { color: var(--accent-2); font-style: italic; letter-spacing: .04em; }
+.mono-item { padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin-bottom: 7px; }
+.mono-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--text-muted); margin-bottom: 4px; }
+.mono-text { font-family: var(--font-serif); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; color: var(--text-2); }
+.mono-actions { display: flex; justify-content: flex-end; margin-top: 5px; }

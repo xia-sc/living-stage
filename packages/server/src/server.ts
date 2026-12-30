@@ -7,7 +7,7 @@ import type { DeltaOperation, CharacterLifecycle, CharacterScope, CharacterTier 
 import { diffOperations } from "../../engine/src/state.ts";
 import { Repo } from "./repo.ts";
 import type { Db } from "./db.ts";
-import { openDatabase } from "./db.ts";
+import { openDatabase, SCHEMA_VERSION } from "./db.ts";
 import { TurnRunner } from "./engine.ts";
 import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModelConnection, runtimeScriptedAdapter } from "./settings.ts";
 import { renderBlocks, type LLMAdapter } from "./llm.ts";
@@ -16,6 +16,7 @@ import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSumma
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { buildAdventureBook } from "./adventure.ts";
+import { getPersona, savePersona } from "./persona.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -148,11 +149,16 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("未找到资源（请先 npm run build:web）"); return;
     }
     const seg = path.split("/").filter(Boolean).map(decodeURIComponent); // ["api", ...]
-    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: 5 }); return; }
+    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: SCHEMA_VERSION }); return; }
     if (seg[1] === "settings" && seg[2] === "model") {
       if (method === "GET") { sendJson(res, 200, publicSettings(getModelSettings(repo))); return; }
       if (method === "PUT") { const body = await readJson(req); const saved = saveModelSettings(repo, body); sendJson(res, 200, publicSettings(saved)); return; }
       if (method === "POST" && seg[3] === "test") { sendJson(res, 200, await testModelConnection(repo)); return; }
+      throw new HttpError(405, "方法不允许");
+    }
+    if (seg[1] === "settings" && seg[2] === "persona") {
+      if (method === "GET") { sendJson(res, 200, getPersona(repo)); return; }
+      if (method === "PUT") { const body = await readJson(req); sendJson(res, 200, savePersona(repo, body)); return; }
       throw new HttpError(405, "方法不允许");
     }
     if (seg[1] === "scripts" && seg.length === 2 && method === "GET") {
@@ -436,6 +442,37 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       return;
     }
 
+    // ---- M3 建议 5：私密内心独白（仅当前我的角色可见；只存私密记录，不改回合 / 事件 / 状态） ----
+    if (seg[3] === "monologues" && seg.length === 4 && method === "GET") {
+      const scriptNow = repo.getScript(scriptId)!;
+      const playerId = scriptNow.playerCharacterId && chars.some(c => c.id === scriptNow.playerCharacterId) ? scriptNow.playerCharacterId : "";
+      const monologues = playerId ? repo.listMonologues(scriptId, branch.id, playerId) : [];
+      sendJson(res, 200, { monologues }); return;
+    }
+    if (seg[3] === "monologues" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req);
+      const sceneId = String(body.sceneId || "");
+      const sceneNow = sceneId ? repo.getScene(scriptId, sceneId) : null;
+      if (!sceneNow) throw new HttpError(404, "场次不存在：" + sceneId);
+      if (sceneNow.state === "done") throw new HttpError(400, "本场已结束，不能记录心声");
+      const scriptNow = repo.getScript(scriptId)!;
+      const playerId = scriptNow.playerCharacterId && chars.some(c => c.id === scriptNow.playerCharacterId) ? scriptNow.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」才能记录心声");
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (!text) throw new HttpError(400, "需要心声正文");
+      if (text.length > 1000) throw new HttpError(400, "心声过长（最多 1000 字）");
+      const monologue = repo.addMonologue(scriptId, branch.id, sceneNow.id, playerId, text);
+      sendJson(res, 201, { monologue }); return;
+    }
+    if (seg[3] === "monologues" && seg.length === 5 && method === "DELETE") {
+      const scriptNow = repo.getScript(scriptId)!;
+      const playerId = scriptNow.playerCharacterId && chars.some(c => c.id === scriptNow.playerCharacterId) ? scriptNow.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」");
+      const ok = repo.deleteMonologue(scriptId, branch.id, playerId, seg[4]!);
+      if (!ok) throw new HttpError(404, "心声不存在");
+      sendJson(res, 200, { ok: true }); return;
+    }
+
     // ---- 事件日志（详情） ----
     if (seg[3] === "events" && seg.length === 4 && method === "GET") {
       const events = repo.listEvents(branch.id); sendJson(res, 200, { events }); return;
@@ -499,7 +536,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
 
     // ---- M2-4 私有剧本包导出（.lspkg zip：多 JSON + assets；整本剧本，不做旧单文件兼容） ----
     if (seg[3] === "export" && seg.length === 4 && method === "GET") {
-      const zip = exportScriptPackage(repo, scriptId);
+      const zip = exportScriptPackage(repo, scriptId, { includePersona: url.searchParams.get("includePersona") === "1" });
       res.writeHead(200, { "Content-Type": "application/zip", "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(script.title + ".lspkg"), "Cache-Control": "no-store" });
       res.end(Buffer.from(zip)); return;
     }

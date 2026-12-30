@@ -1,5 +1,5 @@
 // API 客户端：同源 /api（Vite dev 走 proxy，生产由 server 托管）。
-import type { ConnectionTestResult, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption } from "./types.ts";
+import type { ConnectionTestResult, InnerMonologue, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, UserPersona } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -27,6 +27,11 @@ export const api = {
   archive: (id: string, charId: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/archive", {}),
   recall: (id: string, charId: string, sceneId: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/recall", { sceneId }),
   suggestions: (id: string, payload: { sceneId: string; turnId?: string }) => request<{ options: SuggestionOption[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/suggestions", payload),
+  getPersona: () => request<UserPersona>("GET", "/api/settings/persona"),
+  savePersona: (patch: Partial<UserPersona>) => request<UserPersona>("PUT", "/api/settings/persona", patch),
+  monologues: (id: string) => request<{ monologues: InnerMonologue[] }>("GET", "/api/scripts/" + encodeURIComponent(id) + "/monologues"),
+  addMonologue: (id: string, payload: { sceneId: string; text: string }) => request<{ monologue: InnerMonologue }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/monologues", payload),
+  deleteMonologue: (id: string, monoId: string) => request<{ ok: boolean }>("DELETE", "/api/scripts/" + encodeURIComponent(id) + "/monologues/" + encodeURIComponent(monoId)),
   getSettings: () => request<ModelSettingsPublic>("GET", "/api/settings/model"),
   saveSettings: (patch: Record<string, unknown>) => request<ModelSettingsPublic>("PUT", "/api/settings/model", patch),
   testModel: () => request<ConnectionTestResult>("POST", "/api/settings/model/test", {}),
@@ -95,9 +100,9 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
 }
 
 /** 下载私有剧本包 .lspkg（ZIP：多 JSON + assets；整本剧本）。 */
-export async function downloadScriptPackage(id: string, title: string): Promise<void> {
+export async function downloadScriptPackage(id: string, title: string, includePersona = false): Promise<void> {
   const headers: Record<string, string> = {}; if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
-  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/export", { headers });
+  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/export" + (includePersona ? "?includePersona=1" : ""), { headers });
   if (!res.ok) throw new ApiError("导出失败 HTTP " + res.status, res.status);
   const blob = await res.blob(); const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = (title || "script") + ".lspkg";

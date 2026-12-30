@@ -8,3 +8,4 @@ export * from "./server.ts";
 export * from "./summaries.ts";
 export * from "./package.ts";
 export * from "./adventure.ts";
+export * from "./persona.ts";

@@ -10,6 +10,7 @@ import type {
 const nowIso = () => new Date().toISOString();
 const newId = (p: string) => p + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
 
+export interface InnerMonologueRecord { id: string; scriptId: string; branchId: string; sceneId: string; characterId: string; text: string; createdAt: string }
 export interface CharacterSeed {
   id: string; name: string; profile: Record<string, unknown>; state: Partial<CharacterState>;
   tier?: CharacterTier; scope?: CharacterScope; scopeRef?: string | null; lifecycle?: CharacterLifecycle;
@@ -321,6 +322,21 @@ export class Repo {
   }
   setSetting(key: string, value: unknown): void {
     this.db.prepare("INSERT OR REPLACE INTO settings(key, value_json) VALUES(?, ?)").run(key, JSON.stringify(value));
+  }
+  /** M3 建议 5：私密内心独白——按 剧本 / 分支 / 我的角色 存取，不进入回合 / 事件 / 状态。 */
+  listMonologues(scriptId: string, branchId: string, characterId: string): InnerMonologueRecord[] {
+    return (this.db.prepare("SELECT * FROM inner_monologues WHERE script_id = ? AND branch_id = ? AND character_id = ? ORDER BY created_at, rowid").all(scriptId, branchId, characterId) as Record<string, string>[]).map(r => ({
+      id: r.id!, scriptId: r.script_id!, branchId: r.branch_id!, sceneId: r.scene_id!, characterId: r.character_id!, text: r.text!, createdAt: r.created_at!,
+    }));
+  }
+  addMonologue(scriptId: string, branchId: string, sceneId: string, characterId: string, text: string): InnerMonologueRecord {
+    const id = "mono-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6); const createdAt = new Date().toISOString();
+    this.db.prepare("INSERT INTO inner_monologues(id, script_id, branch_id, scene_id, character_id, text, created_at) VALUES(?,?,?,?,?,?,?)").run(id, scriptId, branchId, sceneId, characterId, text, createdAt);
+    return { id, scriptId, branchId, sceneId, characterId, text, createdAt };
+  }
+  deleteMonologue(scriptId: string, branchId: string, characterId: string, id: string): boolean {
+    const info = this.db.prepare("DELETE FROM inner_monologues WHERE id = ? AND script_id = ? AND branch_id = ? AND character_id = ?").run(id, scriptId, branchId, characterId);
+    return Number((info as { changes?: number | bigint }).changes || 0) > 0;
   }
   /** 撤销某事件的单条操作：按该事件之前的状态生成逆向操作，追加 system 事件。 */
   revertOp(branchId: string, seq: number, opIndex: number): { ok: boolean; event?: EventRecord; error?: string } {

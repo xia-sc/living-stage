@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { unzipSync, strFromU8 } from "fflate";
 import { api } from "./api.ts";
-import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot } from "./types.ts";
+import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot, UserPersona } from "./types.ts";
 
 function Ico({ name, sm }: { name: string; sm?: boolean }) {
   return <svg className={"icon" + (sm ? " sm" : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
@@ -358,6 +358,44 @@ function rc(row: HTMLElement | null, name: string): boolean {
 }
 function clearRow(row: HTMLElement | null) { row?.querySelectorAll("input, textarea").forEach(el => { (el as HTMLInputElement | HTMLTextAreaElement).value = ""; }); }
 
+export function PersonaModal({ onClose, showToast }: { onClose: () => void; showToast: (m: string) => void }) {
+  const [loaded, setLoaded] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState("");
+  const [p, setP] = useState<UserPersona>({}); const [carry, setCarry] = useState(false);
+  useEffect(() => {
+    api.getPersona().then((r) => { setP(r || {}); try { setCarry(localStorage.getItem("lsp-package-persona") === "on"); } catch { /* ignore */ } setLoaded(true); })
+      .catch((e: Error) => { setError("读取用户档案失败：" + e.message); setLoaded(true); });
+  }, []);
+  const set = (k: keyof UserPersona, v: string) => setP(prev => ({ ...prev, [k]: v }));
+  async function save() {
+    setSaving(true); setError("");
+    try {
+      await api.savePersona(p);
+      try { localStorage.setItem("lsp-package-persona", carry ? "on" : "off"); } catch { /* ignore */ }
+      showToast(carry ? "用户档案已保存（跨剧本共用；导出剧本包会携带）" : "用户档案已保存（跨剧本共用；导出剧本包默认不携带）");
+      onClose();
+    } catch (e) { setError("保存失败：" + (e as Error).message); } finally { setSaving(false); }
+  }
+  return (
+    <Dlg wide title="用户档案（persona）" sub="跨剧本共用的「你」：称呼、名字、代词、口头禅、雷点与扮演偏好，独立于剧本里的「我的角色」；不设置时不影响游玩。" onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={saving || !loaded} onClick={() => void save()}>保存用户档案</button></>}>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      {!loaded ? <div className="rail-empty"><span className="spinner" aria-hidden="true"></span> 读取用户档案…</div> : (
+        <div className="manage-fields">
+          <label>称呼（NPC 怎么称呼你）<input value={p.address || ""} onChange={e => set("address", e.target.value)} placeholder="如：阿岚 / 小岚" aria-label="称呼" /></label>
+          <label>名字<input value={p.name || ""} onChange={e => set("name", e.target.value)} placeholder="你的名字（可选）" aria-label="名字" /></label>
+          <label>代词<input value={p.pronouns || ""} onChange={e => set("pronouns", e.target.value)} placeholder="如：他 / 她 / ta" aria-label="代词" /></label>
+          <label>口头禅 / 说话习惯<input value={p.catchphrase || ""} onChange={e => set("catchphrase", e.target.value)} placeholder="可选" aria-label="口头禅" /></label>
+          <label className="mf-full">雷点（请避免的称呼 / 桥段 / 内容）<textarea value={p.petPeeves || ""} onChange={e => set("petPeeves", e.target.value)} placeholder="可选" aria-label="雷点" /></label>
+          <label className="mf-full">扮演偏好（希望的氛围 / 互动方式）<textarea value={p.playPreferences || ""} onChange={e => set("playPreferences", e.target.value)} placeholder="可选" aria-label="扮演偏好" /></label>
+          <div className="mf-full" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "var(--text-2)" }}>
+            <input type="checkbox" aria-label="导出剧本包时携带用户档案" checked={carry} onChange={e => setCarry(e.target.checked)} />导出剧本包时携带用户档案（默认不携带；导入带档案的包会写入本机用户档案）
+          </div>
+          <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。</div>
+        </div>
+      )}
+    </Dlg>
+  );
+}
 export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
   const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "locations" | "lore" | "threads" | "facts">("script");
   const [cover, setCover] = useState(snap.script.cover || "");
