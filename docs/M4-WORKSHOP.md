@@ -1,8 +1,9 @@
 # M4 剧本工坊（Workshop）设计文档
 
-> 状态：**设计稿，未实现**（2026-12-30）。本轮只产出设计文档与新的设计图，不改 `packages/` 业务代码。
+> 状态：**设计已评审定稿（2026-12-30），待实现**。五步流程与原型截图不变；评审修正（starterFacts 归属、secrets 语义、隐藏事实可达、隔离校验口径、发布幂等、重抽基线、第 4 顶层视图、`ScriptMeta.source` 命名）已合入本文。
 > 设计图：[design/prototype/m4-workshop.html](../design/prototype/m4-workshop.html)（新文件，**不覆盖**既有 M1 原型 [design/prototype/index.html](../design/prototype/index.html)）；截图见 `design/prototype/shots/m4-workshop-*.png`。
 > 依据：ROADMAP M4「剧本工坊（原候选 B）」轻量版；依赖 M3 已完成的动态章节导演、我的视角、严格知识模式、i18n 等。
+> 评审：2026-12-30 设计评审见 [docs/audit/m4-workshop-design-review-20261230.md](audit/m4-workshop-design-review-20261230.md)（设计通过；8 点修正与 §14 11 项评审意见待产品 owner 定稿后实现）。
 
 ## 1. 一句话与结论
 
@@ -62,7 +63,7 @@
 
 - 抽卡输出 JSON **强制分为 `public` 与 `hidden` 两个对象**（见 §7.2）；公开引子只能从 `public` 生成。
 - 隐藏内容落库时：隐藏事实写入 `facts` 表，初始 `knows` 只分配给指定角色（玩家初始不包含，除非明确「公开已知」）；线索真相写入 `threads.note`（我的视角已隐藏 note）；人物秘密写入 `profile.privateNotes`（不进入公开 `profile.description`；后续可换专用字段）。
-- **可扮演人物（playable）**：工坊在 `public.cast` 上标记 `playable`；仅初始 knows 全部来自公开 starter facts、适合玩家代入的角色可为 true（至少 1 位）。隐藏事实只分配给非 playable NPC（`knownByRefs` / `secrets.ownerRef`）；Step 3 只允许从 playable 中选我的角色，避免「选完即剧透」。
+- **可扮演人物（playable）**：工坊在 `public.cast` 上标记 `playable`；初始 knows 不含任何隐藏事实、适合玩家代入的角色可为 true（至少 1 位）。公开事实 `starterFacts` 自动加入**所有 cast** 的初始 knows（公开公知）；隐藏事实只按 `hidden.facts[].knownByRefs` 分配，`playable` 不得出现在任何 `knownByRefs` 中。秘密 `hidden.secrets` 区分**秘密关于谁**（`subjectRef`，可为 playable——玩家角色的身世反转是允许的）与**谁知道**（`knownByRefs`，不得含 playable）。Step 3 只允许从 playable 中选我的角色，避免「选完即剧透」。
 - 服务端在生成返回与确认发布前各做一次**确定性校验**：`public` 字段中出现 `hidden` 的事实 / 秘密 / 线索 note 原文（或连续 ≥ 8 字重合）即拒绝（重试 1 次；仍失败返回 422，不落库）。
 - 设计图里隐藏真相区使用独立的「PRIVATE · 仅作者与导演可见」密封面板，与公开引子卡片视觉分层；我的视角下不会展示该区。
 - 切导演视角查看全知信息沿用现有确认提示；工坊结算页与第一场页面提示「我的视角是体验层软锁；切导演视角将看到全部隐藏设定」。
@@ -90,6 +91,7 @@
 
 ### 5.1 全局框架
 
+- **视图**：工坊是独立全屏流程，实现为第 4 个顶层视图 `view: "workshop"`（当前首页仅有 `home | intro | stage`），实现时同步更新 `AGENTS.md` 的视图约定；不改舞台布局。
 - 顶栏：品牌「幕 / 幕间 / LIVING STAGE」、面包屑「剧本库 / 工坊 / AI 剧本工坊」、设计稿徽章「设计稿 · M4」、状态徽章「AI 生成 · 可编辑」、右侧「EN」（语言切换示意）/ 主题切换 / 帮助。实现时帮助位置可并入「返回剧本库」与草稿离开确认。
 - 标题区：`AI 剧本工坊` + 副标题「从一个念头，抽出一张可玩的故事种子卡。你可以改、可以重抽——确认之后才创建剧本。」+ 右侧徽章「AI 生成 · 可编辑」「轻量 MVP · 一章一场」「本地草稿 · 自动保存 / 草稿已修改 · 未保存 / 已创建 · 尚未写回合」。
 - 步骤条（5 步，可点击跳转）：01 灵感种子 → 02 抽卡结果 → 03 我的角色 → 04 草案预览 → 05 进入第一场；当前步骤金色高亮并 `aria-current=step`，已完成步骤显示对勾。
@@ -167,10 +169,11 @@
 ### 7.1 剧本元数据（建议）
 
 - `ScriptMeta` 新增可选字段（不新增 DB 列，写入现有 `scripts.meta_json`；实现时需确认 `updateScriptMeta` 保留未知字段并同步 `.lspkg`）：
-  - `origin?: "manual" | "demo" | "workshop"`（首页 / 编辑器 / 导出标注来源；缺省视为 manual / demo 现状）；
-  - `tags?: string[]`（题材 / 基调标签；首页卡片与剧本介绍显示）；
-  - `workshop?: { draftVersion: 1; seed: Seed; templateId?: string; model?: string; generatedAt?: string; edited: boolean }`（来源记录 / 复现与审计；不参与游玩；随 `.lspkg` 导出）。
-  - 角色隐藏信息：`profile.privateNotes?: string`（作者 / 导演视角可见，我的视角与公开简介不显示；实现时作为 profile JSON 约定即可，无需新列）；若产品稳定后需要机器可校验的公开度，再考虑 facts / threads 的 `visibility` 字段。
+  - `source?: "manual" | "demo" | "workshop"`（首页 / 编辑器 / 导出标注来源；缺省视为 manual / demo 现状。**不用 `origin`**，避免与既有 `chapters.origin` / `scenes.origin`（manual | generated）同名不同义；首页卡片展示来源徽章）；
+  - `tags?: string[]`（题材 / 基调标签；首页卡片与编辑器资料编辑显示 / 可改，属新增小改动）；
+  - `workshop?: { draftVersion: 1; draftId: string; seed: Seed; templateId?: string; model?: string; generatedAt?: string; edited: boolean }`（来源记录 / 复现 / 幂等查重；不参与游玩；随 `.lspkg` 导出）。
+  - 角色隐藏信息：`profile.privateNotes?: string`（作者 / 导演视角可见，我的视角与公开简介不显示；实现时作为 profile JSON 约定即可，无需新列；编辑器人物 Tab 可编辑）；若产品稳定后需要机器可校验的公开度，再考虑 facts / threads 的 `visibility` 字段。
+  - **必须同步**：`types.ts` 的 `ScriptMeta`、`repo.updateScriptMeta`（保留未知字段 + 合并新字段）、`package.ts` 的 `SCRIPT_FIELDS` 白名单（否则 `.lspkg` 导入被拒）与 manifest（可带 `source` / `workshop` 摘要）、`.lspkg` 往返测试。
 - 复用：`mode`（immersive / director）、`playerCharacterId`、`style`、`narratorTone`、`rules`、`intro`（公开 Markdown）、`premise`；`chapters` / `scenes` / `characters` / `locations` / `lore` / `threads` / `facts` 全部沿用现有表。
 - **字段归属约束**：`title / premise / intro / tags / style / narratorTone / rules` 只能来自公开引子；`profile.description / role / speechStyle` 公开；`profile.privateNotes`、隐藏 facts、threads.note 属于隐藏区；公开引子与隐藏区不得出现同一段未公开文本。
 
@@ -190,7 +193,7 @@
     "narratorTone": "第三人称冷峻，只写可见可闻",
     "rules": ["不替玩家角色做决定", "隐藏真相不得主动剧透"],
     "locations": [{ "ref": "l1", "name": "旧钟楼", "description": "…" }],
-    "cast": [{ "ref": "c1", "name": "沈砚", "role": "归乡的验尸人", "publicBio": "…", "personality": "…", "speechStyle": "…", "tier": "lead", "playable": true, "initialLocationRef": "l1", "mood": "警觉", "goals": ["…"], "inventory": ["…"], "initialKnownFactRefs": ["f0"], "onstage": true }],
+    "cast": [{ "ref": "c1", "name": "沈砚", "role": "归乡的验尸人", "publicBio": "…", "personality": "…", "speechStyle": "…", "tier": "lead", "playable": true, "initialLocationRef": "l1", "mood": "警觉", "goals": ["…"], "inventory": ["…"], "onstage": true }],
     "openingScene": { "title": "潮汐钟楼", "locationRef": "l1", "time": "退潮时分", "mood": "潮冷", "goal": "…", "entryCondition": "…", "exitCondition": "…", "onstageRefs": ["c1", "c2"], "ensemble": ["…"] },
     "starterLore": [{ "ref": "lore1", "title": "潮汐钟楼的旧闻", "content": "公开设定…", "keys": ["钟楼", "潮汐"], "constant": false }],
     "starterFacts": [{ "ref": "f0", "content": "潮水退去后钟楼会响三声", "certainty": 0.9 }]
@@ -198,7 +201,7 @@
   "hidden": {
     "facts": [{ "ref": "f1", "content": "账簿被藏在钟楼中层的零件柜里", "certainty": 0.9, "knownByRefs": ["c3"] }],
     "threads": [{ "ref": "t1", "title": "失踪的账簿", "status": "open", "note": "账簿被白禾藏进零件柜，为了不让父亲背锅。", "relatedRefs": ["c1", "c3"] }],
-    "secrets": [{ "ref": "s1", "ownerRef": "c3", "text": "白禾知道账簿的下落，也清楚父亲当年替谁修过钟。" }],
+    "secrets": [{ "ref": "s1", "subjectRef": "c3", "text": "白禾知道账簿的下落，也清楚父亲当年替谁修过钟。", "knownByRefs": ["c4"] }],
     "revealPlan": [{ "stage": "hook", "text": "退潮时指针倒走三格" }, { "stage": "mid", "text": "无灯船与账簿去向" }, { "stage": "twist", "text": "地契签字人" }]
   }
 }
@@ -206,27 +209,28 @@
 
 - `ref` 仅在草案内部使用（`c1`、`l1`、`f1`、`t1`…）；确认发布时由服务端映射为正式 id（或保留 `ref` 作为 id，需全局唯一；工坊每次建新剧本，正式 id 可用 `c-<uuid>` 或短 slug；草案内不直接信任客户端 id）。
 - 数量与长度限制（服务端校验，MVP）：人物 3–5（至少 2 位公开简介完整、至少 1 位 `playable=true`）；地点 2–4；设定 ≤ 6；公开事实 ≤ 3；隐藏事实 ≤ 5；线索 ≤ 4；秘密 ≤ 5；揭晓节奏 ≤ 4 条；标题 ≤ 40 字；前提 ≤ 80；intro ≤ 1200；人物名 ≤ 20；publicBio ≤ 200；scene.goal ≤ 200；fact / thread note ≤ 300；禁止引用草案外的 id。
-- `starterFacts`（公开事实，≤3）默认加入玩家初始 `knows`；`hidden.facts` 只加入 `knownByRefs` 指定角色的 `knows`，玩家初始不包含；人物初始 `initialKnownFactRefs` 只能引用 `starterFacts`（隐藏事实归属由隐藏区 `knownByRefs` 统一控制，避免两处冲突）。
-- **可扮演约束**：`playable=true` 的角色初始 `initialKnownFactRefs` 只能引用 `starterFacts`，且不得出现在 `hidden.facts[].knownByRefs`、`hidden.secrets[].ownerRef` 中（其 knows 不含任何隐藏事实）；至少 1 位 `playable`，推荐主角。Step 3 只能从 `playable=true` 中选 `myCharacterRef`；NPC 可持有隐藏 knows。
+- `starterFacts`（公开事实，≤3）**自动加入所有 cast 的初始 `knows`**（公开公知）；`hidden.facts` 只加入 `knownByRefs` 指定角色的 `knows`，玩家初始不包含。**不设 `initialKnownFactRefs` 字段**（与「公开事实默认全知」重复且易错）。
+- **可扮演约束**：`playable=true` 的角色不得出现在任何 `hidden.facts[].knownByRefs` 或 `hidden.secrets[].knownByRefs` 中（其 knows 不含任何隐藏事实）；**可以作为 `hidden.secrets[].subjectRef`**（秘密关于 ta 而 ta 不知情）；至少 1 位 `playable`，推荐主角。Step 3 只能从 `playable=true` 中选 `myCharacterRef`；NPC 可持有隐藏 knows。
+- **隐藏事实可达性（warning，非阻断）**：每条 `hidden.facts` 至少应被一位 NPC 的 `knownByRefs` 知道，或被某条 `thread.note` / `secret.text` / `revealPlan.text` 提到；否则主演出模型没有任何途径看到这条真相（状态卡只按 `knows` 注入事实，`context.ts`），后续无法一致铺垫 / 揭晓。校验产出 `warnings[]` 但允许发布（作者可自行修正或忽略）。
 
 ### 7.3 发布落库映射
 
 | 草案字段 | 落库 | 说明 |
 | --- | --- | --- |
-| public.title / premise / intro / tags / style / narratorTone / rules | scripts.meta（含 `mode`、`playerCharacterId`、`origin: workshop`、`workshop` 元数据） | `mode` 由 Step 3 决定 |
+| public.title / premise / intro / tags / style / narratorTone / rules | scripts.meta（含 `mode`、`playerCharacterId`、`source: "workshop"`、`workshop` 元数据） | `mode` 由 Step 3 决定 |
 | public.cast | characters + initial_state | profile：role / description=publicBio / personality / speechStyle / privateNotes（取自 hidden.secrets）；state：location / mood / goals / inventory / aliveStatus=alive / knows（starter + 自己的隐藏 facts）；lifecycle=active |
 | public.locations | locations | name / description；exits 可留空或后续由动态导演补充 |
 | 第一章 + public.openingScene | chapters（1 条）+ scenes（1 条，ord 0） | chapter title 例如「第一章 · 退潮之后」；scene.chapterId 指向新章；cast = onstageRefs 映射；ensemble 保留；state=open |
 | public.starterLore | lore | title / content / keys / constant（保持公开设定） |
 | hidden.facts | facts | content / certainty；id 生成；不自动写入玩家 knows；knownByRefs 映射到角色初始 knows |
 | hidden.threads | threads | title / status / note（作者真相备注）、relatedCharacters；我的视角只显示标题与状态 |
-| hidden.secrets | characters.profile.privateNotes | 我的视角不显示；导演视角 / 作者编辑器可见；不进公开 intro / 简介 |
+| hidden.secrets | characters.profile.privateNotes（写到 `subjectRef` 对应角色） | 一条秘密可对应多个 subject；同一角色多条秘密拼接写入 `<subjectRef>.profile.privateNotes`；我的视角不显示；导演视角 / 作者编辑器可见；不进公开 intro / 简介 |
 | hidden.revealPlan / seed / model / edited | scripts.meta.workshop | 来源 / 审计 / 可选重抽参考；不参与游玩注入；可随 `.lspkg` 导出 |
 | public.cast[].playable | 仅草案 / 校验用（可选写入 scripts.meta.workshop.playableRefs） | 不落为角色字段；Step 3 与发布校验使用 |
 | 我的角色（Step 3） | scripts.meta.playerCharacterId + mode | 只能从 `public.cast` 中 `playable=true` 且初始 knows 不含隐藏事实的角色里选；选了我的视角：mode=immersive；不设 / 选导演模式：导演视角；校验见 §8.3 |
 
-- **事务**：发布在一个事务里写完上述表行 + 初始状态 + `origin`，成功后返回 `{ scriptId, branchId, firstSceneId, firstChapterId }`；任一步失败全部回滚（不产生半个剧本）。0 回合、0 事件（设计决定）；第一场等待用户第一条输入（或由现有舞台提供「让 AI 演开场」按钮）。
-- **重复发布**：请求带 `draftId` / 幂等键；同一会话重复点击只创建一次（前端按钮 loading 禁用 + 服务端 409 / 返回已创建 id）。
+- **事务**：发布在一个事务里写完上述表行 + 初始状态 + `source`，成功后返回 `{ scriptId, branchId, firstSceneId, firstChapterId }`；任一步失败全部回滚（不产生半个剧本）。0 回合、0 事件（设计决定）；第一场等待用户第一条输入（或由现有舞台提供「让 AI 演开场」按钮）。
+- **重复发布（幂等，不建内存表）**：请求带 `draft`（含 `draftId`）；服务端先按 `meta.workshop.draftId` 查现有剧本，命中直接返回同一 `{ scriptId, branchId, firstChapterId, firstSceneId }`（200，幂等，重启后仍有效）；未命中再事务 `createScript`。前端按钮 loading 禁用兜底并发；同 `draftId` 并发双写以事务内查重 + 唯一性检查兜底（409 可重试）。
 
 ## 8. LLM 生成与校验设计
 
@@ -235,7 +239,7 @@
 - 使用 `summaryModel || scribeModel || stageModel` 档位（现有模型设置；不新增档位）；温度 0.7–0.8（创意）；输出 JSON（无 Markdown fence；解析器容错 code fence / 前后说明）；超时 90s / 次。
 - **推荐 2 次调用（分阶段降低漂移）**：
   1. `performWorkshopPremise`：输入 seed → 输出 `public.title / premise / intro / tags / style / narratorTone / rules / locations / cast（公开部分）/ openingScene（含地点、目标）/ starterLore / starterFacts`；SSE 阶段 `premise`。
-  2. `performWorkshopTruth`：输入公开区 + seed（+ 可选已编辑的公开区摘要）→ 输出 `hidden.facts / threads / secrets / revealPlan` + 每人物初始 knows（引用已有 ref）、每人物 `playable` 标记（至少 1 位 true）；可另给 `suggestedPlayerRef` 建议，但以确定校验为准；SSE 阶段 `truth`。
+  2. `performWorkshopTruth`：输入公开区 + seed（+ 可选已编辑的公开区摘要）→ 输出 `hidden.facts / threads / secrets / revealPlan` + `knownByRefs`（引用已有 ref）、每人物 `playable` 标记（至少 1 位 true）；可另给 `suggestedPlayerRef` 建议，但以确定校验为准；SSE 阶段 `truth`。
   - 备选单次调用输出完整 `public + hidden`（省 1 次、JSON 复杂、失败率高、重抽要全重写）；MVP 建议 2 次，失败只重试失败阶段；重抽公开区时隐藏区重新校验或要求同步重生成（防公开与隐藏不一致）。
 - SSE 事件（建议）：`phase`（understand / premise / cast / truth / validate / done）、`preview`（可选）、`draft`（完整草案）、`error`（可重试 / 不可重试）；`POST /api/workshop/draw` 可返回 SSE 或非流式 JSON（与现有 `turns` / `auto-run` 风格一致）；取消为协作式（客户端断开 / cancel 标记）。重抽单区用 `POST /api/workshop/redraw`。
 - 成本提示（UI）：`约 1–2 次摘要档位调用（推荐分阶段 2 次）· 10–30 秒`；重抽单区约 1 次调用。记录 `workshop` 元数据（model / generatedAt）但不暴露密钥。
@@ -245,8 +249,8 @@
 - 你是互动叙事剧本的工坊编剧：根据用户的灵感种子，创作一部**原创**短篇互动剧本种子（输出语言按 seed）；必须原创，不模仿 / 不引用任何现有作品、角色、IP、真实人物；不输出外部作品名 / 角色名 / 台词改写。
 - 只输出严格 JSON（按 §7.2 schema）；不要 Markdown 代码块 / 解释 / 前后缀；遵守所有长度与数量限制。
 - **公开 / 隐藏强制分开**：`public` 只写首页 / 剧本介绍 / 玩家第一眼能看到的钩子与公开人物简介；不得出现隐藏事实、线索真相、人物秘密、揭晓节奏或「真相是…」；`hidden` 集中写真相、谁知道什么、线索备注、人物秘密、揭晓节奏；`public` 与 `hidden` 不得出现同一段未公开文本。
-- 人物 3–5；公开简介 ≤ 2 句且不得泄露秘密；至少 1 位主角建议作为我的角色；`initialKnownFactRefs` 仅限公开 starter facts；隐藏事实 `knownByRefs` 只给应当知道的角色（可无人知道）。
-- 可扮演性：给 `public.cast[]` 标 `playable`；仅初始 knows 全部来自公开 starter facts、适合玩家代入的角色可标 true（至少 1 位，通常为主角）；初始 knows 含隐藏事实的角色（如知情者 / 清算者）标 false 作为 NPC。不要为了凑可扮演数量而把知道秘密的角色标 true。
+- 人物 3–5；公开简介 ≤ 2 句且不得泄露秘密；至少 1 位主角建议作为我的角色；所有人物默认知道全部公开 `starterFacts`；隐藏事实 `knownByRefs` 只给应当知道的 NPC（可无人知道，但应尽量让每条隐藏事实至少被一位 NPC 知道或在线索 / 秘密 / 揭晓节奏中提及）；秘密 `knownByRefs` 只给知情 NPC。
+- 可扮演性：给 `public.cast[]` 标 `playable`；仅初始 knows 不含任何隐藏事实、适合玩家代入的角色可标 true（至少 1 位，通常为主角）；知情者 / 清算者标 false 作为 NPC。秘密的 `subjectRef` 可以是 playable（如玩家角色的身世），但 `knownByRefs` 不得含 playable。不要为了凑可扮演数量而把知道秘密的角色标 true。
 - 一致性：不得让未出场角色出现在初始场上；不安排主角开局死亡或失能；线索 note 与事实一致；不凭空添加未列 ID；固定 1 章 1 场；地点引用已有 refs。
 - 内容分级：按 seed.rating 控制语言与暴力程度；拒绝违法、仇恨、露骨性内容、真实人物 / 现实事件指控。
 - 重抽单区：只重新生成该区；保留用户已改内容 / 锁定标记（`locks`）；不得修改未指定重抽的区块。
@@ -254,10 +258,12 @@
 ### 8.3 确定性校验（服务端，LLM 返回后与发布前各跑一次）
 
 1. JSON 可解析、对象 / 字段类型 / 数量 / 长度符合 §7.2；不合法 → 重试 1 次；仍失败 → 422 可读错误 + 回退（手动 / 空白）。
-2. 引用校验：cast.initialLocationRef / openingScene.locationRef ∈ locations；onstageRefs / knownByRefs / relatedRefs / ownerRef ∈ cast；initialKnownFactRefs 只引用 starterFacts；不存在未知 ref；每个 ref 唯一。
-3. **公开 / 隐藏隔离**：遍历 hidden 的 facts.content / secrets.text / threads.note / revealPlan.text（长度 ≥ 4 的规范化字符串）与公开区字段（title / premise / intro / tags / publicBio / openingScene 各字段 / starterLore.content）；若公开区出现隐藏文本（原文或连续 ≥ 8 字 / 80% 重叠）→ 视为泄露，拒绝并重试 1 次；仍失败返回 422。公开人物简介中不应出现 privateNotes / secret 内容。
-4. 初始状态校验：每个 cast 有初始位置、aliveStatus=alive、lifecycle=active；至少 1 位 `playable=true`；`playable=true` 角色不得出现在 `hidden.facts[].knownByRefs` 中且其 `initialKnownFactRefs` 只引用 starterFacts；第一场 onstage 至少 1 人；无重复姓名；隐藏事实不得出现在 starterFacts；knownByRefs 不引用不存在角色。
-5. 发布时再次校验：草案结构 / 引用 / 隔离 / `myCharacterRef` 为空或为 `playable=true` 的人物 / mode 合法；任何编辑后需重新通过校验；失败不改库。
+2. 引用校验：cast.initialLocationRef / openingScene.locationRef ∈ locations；onstageRefs / facts[].knownByRefs / secrets[].subjectRef / secrets[].knownByRefs / relatedRefs ∈ cast；不存在未知 ref；每个 ref 唯一。
+3. **公开 / 隐藏隔离（确定性口径）**：先把 public 与 hidden 两侧统一 mask 掉 cast 姓名 / 别名、地点名、`starterFacts` 原文（隐藏文本里提到公开人物名 / 地名是正常的，不能当泄露），再去空白与标点规范化；若公开区字段（title / premise / intro / tags / publicBio / openingScene 各字段 / starterLore.content）中出现任一隐藏文本（facts.content / secrets.text / threads.note / revealPlan.text）的**连续 ≥ 8 字重合或 ≥ 80% 字符覆盖** → 视为泄露，拒绝并重试 1 次；仍失败返回 422。公开人物简介中不应出现 privateNotes / secret 内容。语义级改写泄露无法靠确定性规则兜底，由提示词 + 重试 + 人工抽检负责。
+4. 初始状态校验：每个 cast 有初始位置、aliveStatus=alive、lifecycle=active；至少 1 位 `playable=true`；`playable=true` 角色不得出现在 `hidden.facts[].knownByRefs` 与 `hidden.secrets[].knownByRefs` 中（可作为 `subjectRef`）；第一场 onstage 至少 1 人；无重复姓名；隐藏事实不得与 starterFacts 重复；knownByRefs / subjectRef 不引用不存在角色。
+5. **`playable` 确定性派生兜底**：`eligible = cast 中不出现在任何 hidden.facts[].knownByRefs / hidden.secrets[].knownByRefs 的角色`；若模型标记的 `playable=true` 集合与 eligible 无交集（或缺失），取首个 eligible（优先 tier=lead）置为 `playable=true`；若 eligible 为空 → 校验失败重试 1 次。任何情况下不把知情 NPC 标为可扮演。
+6. **可达性 warning**：每条 `hidden.facts` 至少被一位 NPC `knownByRefs` 知道，或被某条 `thread.note` / `secret.text` / `revealPlan.text` 提到；否则记入 `warnings[]`（不阻断发布）。
+7. 发布时再次校验：草案结构 / 引用 / 隔离 / `playable` 规则 / `myCharacterRef` 为空或为 `playable=true` 的人物 / mode 合法（`myCharacterRef` 非空且 mode=immersive 才进我的视角；mode=immersive 但无 `myCharacterRef` → 400）；任何编辑后需重新通过校验；失败不改库；返回 `warnings[]`。
 
 ### 8.4 失败、重试与成本
 
@@ -274,7 +280,7 @@
 | `POST /api/workshop/draw` | 抽卡（SSE 或 JSON） | `{ seed, locks?, draftId? }` | SSE：`phase` / `draft` / `error`；或 `{ draft, usage?, warnings? }` |
 | `POST /api/workshop/redraw` | 单区 / 整卡重抽 | `{ draftId?, draft, section: public\|cast\|scene\|hidden\|all, locks?, seed }` | 更新后的 `draft` / `{ draft, usage?, warnings? }`；已编辑区默认保留（`locks`） |
 | `POST /api/workshop/validate`（可选） | 编辑后的实时校验 | `{ draft, myCharacterRef?, mode? }` | `{ ok, errors[], warnings[], publicLeak: bool }` |
-| `POST /api/workshop/publish` | 确认创建剧本 | `{ draft, myCharacterRef?: string\|null, mode: immersive\|director, idempotencyKey? }` | 201 `{ scriptId, branchId, firstChapterId, firstSceneId }`；400/409/422 错误 JSON |
+| `POST /api/workshop/publish` | 确认创建剧本 | `{ draft, myCharacterRef?: string\|null, mode: immersive\|director }` | 201（新建）/ 200（同 `draftId` 幂等返回已有）`{ scriptId, branchId, firstChapterId, firstSceneId, warnings? }`；400/409/422 错误 JSON |
 | `GET /api/workshop/drafts`（可选） | 本地 / 服务端恢复草稿 | — | 草稿列表（后续服务端会话；MVP 前端 localStorage 可不需要） |
 - 错误风格沿用现有 `{ error: string }`（英文界面错误映射在实现时定）；安全：请求体上限沿用 JSON 上限；提示输入截断；intro Markdown 延续现有 `marked + DOMPurify`；图片不在 MVP；日志仅结构（耗时 / 模型 / 错误码），不记内容 / 密钥。
 - 模型适配：`LLMAdapter` 新增可选 `performWorkshopPremise? / performWorkshopTruth?`（或 `performWorkshop` 单次）；`runtimeScriptedAdapter` 提供确定性草案供测试 / 演示；`openAIAdapter` 使用 summaryModel 档位；模仿 `performDraft` / `performReview` 的解析 + JSON 失败重试模式。
@@ -282,7 +288,8 @@
 ## 10. 状态、草稿保存与异常
 
 - **前端状态机**：`idle → drawing → result → casting → draft → confirming → publishing → done | error`；任何阶段可回上一步（保留数据）；`drawing` 可取消（协作式，最多等当前调用返回 / 断开 SSE）。
-- **本地草稿**：`localStorage["lsp-workshop-draft"]`（或索引列表，最多 3 份）：编辑防抖保存（≤ 1 次 / 500ms）；工坊入口显示「继续上次草稿（标题 / 时间）」；发布成功或明确丢弃后清除；不使用服务端表（MVP），不污染 `data/` SQLite。
+- **本地草稿**：`localStorage["lsp-workshop-drafts"]`（列表，最多 3 份，带 `schemaVersion: 1`）：编辑防抖保存（≤ 1 次 / 500ms）；工坊入口显示「继续上次草稿（标题 / 时间）」；发布成功或明确丢弃后清除；不使用服务端表（MVP），不污染 `data/` SQLite；草案自身小（无封面）不担心配额。
+- **编辑标记与重抽基线**：草案每个可编辑字段 / 区块记录 `generatedBaseline`（模型上次生成值）；`edited = 当前值 !== baseline`（改回原值自动解除锁定，不用 touch 布尔）；单区重抽只覆盖 `edited=false` 的字段并刷新 baseline；整卡重抽先把当前草案压入本地 `previousDrafts`（≤3 份）再生成，可恢复上一版。
 - **离开 / 变更确认**：有未保存修改时关闭 / 返回 → 弹层「保存到本机草稿并离开 / 离开 / 继续编辑」；发布中不允许退出（或确认放弃但保留草案）。
 - **刷新**：草稿恢复；发布成功后不再恢复（或记录 scriptId 引导前往）。
 - **空 / 失败态**：无草稿 / 抽卡失败 / 校验失败 / 发布失败 / 网络断开；每个状态有明确文案与下一步（重试 / 返回修改 / 空白创建 / 返回剧本库）。
@@ -296,7 +303,8 @@
 - [ ] 生成结果含公开引子与隐藏真相分离；隐藏原文不在 public 区出现（确定性校验）。
 - [ ] 编辑：所有字段可改；修改后重抽单区 / 整卡不覆盖已编辑（或显式确认覆盖）；保留上一版可恢复。
 - [ ] 人物选择：3–5 位候选，至少 1 位 `playable`；只能从 playable 中选我的角色（其余 NPC 灰置禁用）；发布后 playerCharacterId / mode=immersive / 默认 player 视角正确；不设角色走导演视角。
-- [ ] 草案总览显示全部结构，发布检查有效；确认后事务创建 1 章 1 场 + 人物 + 地点 + 设定 + 线索 + 事实 + 初始状态（0 回合 / 0 事件），进入第一场可读；origin=workshop；失败不产生半成品。
+- [ ] 草案总览显示全部结构，发布检查有效；确认后事务创建 1 章 1 场 + 人物 + 地点 + 设定 + 线索 + 事实 + 初始状态（0 回合 / 0 事件），进入第一场可读；`ScriptMeta.source=workshop`；失败不产生半成品；同 `draftId` 重复发布返回同一剧本。
+- [ ] 所有 cast 初始 knows 含全部公开 starterFacts；hidden facts 只给 knownByRefs；秘密 `subjectRef` 可为 playable、`knownByRefs` 不含 playable；`playable` 确定性兜底生效。
 - [ ] 我的视角：玩家初始 knows 不含隐藏事实；线索备注 / 人物 privateNotes / 其他角色档案隐藏；切导演视角有确认；不防技术型读取的说明在 UI 可见。
 - [ ] 本地草稿：切页 / 刷新后恢复；发布后清除；离开确认生效。
 - [ ] i18n：新增 UI 文案全部有 `__t` key 与英文条目；i18n-en.ts / docs/i18n-glossary.md 更新；测试通过；中 / 英切换后工坊全英文（数据 / 生成内容除外）。
@@ -307,9 +315,9 @@
 ### 11.2 测试计划（实现时新增，建议 `tests/m4-workshop.test.mts`）
 
 - **纯函数**：parseWorkshopDraft（容错 code fence / 前后说明 / 非法 JSON / 缺字段 / 超长截断）、validateWorkshopDraft（引用 / 数量 / 长度 / 隔离 / 初始 knows / playable 约束）、buildWorkshopPublicPreview（只显示公开区）。
-- **隔离**：隐藏事实 / 线索 note / 秘密原文出现在公开字段 → 拒绝；不同公开字段组合不误报；public 中允许 public starter facts。
+- **隔离**：隐藏事实 / 线索 note / 秘密原文出现在公开字段 → 拒绝；人物名 / 别名 / 地点名 / starterFacts 原文在两侧同时出现不误报（先 mask 再比对）；连续 ≥ 8 字 / ≥ 80% 覆盖判定；public 中允许 public starter facts。
 - **HTTP / SSE**：mock LLM（performWorkshopPremise / performWorkshopTruth）→ 抽卡进度 / draft / 校验；失败重试；单区重抽保留编辑；取消；422 错误不落库。
-- **发布**：mock draft → POST /api/workshop/publish 建本 → 快照 1 章 1 场、人物 knows、facts / threads、初始状态、默认视角；失败回滚；重复提交幂等；.lspkg 导出导入保留 origin / workshop。
+- **发布**：mock draft → POST /api/workshop/publish 建本 → 快照 1 章 1 场、人物 knows（starterFacts 全体 + hidden knownByRefs）、facts / threads、初始状态、默认视角；失败回滚；同 draftId 重复提交幂等（200 返回同一 scriptId）；.lspkg 导出导入保留 source / tags / workshop。
 - **真实模型冒烟（人工验收）**：固定 3 个 seed（悬疑 / 温情 / 荒诞；中文 / 英文各 1）抽卡 2 次；人工评审一致性 / 知识泄露（公开区是否泄露隐藏）/ 文风 / 可玩性；记录报告 `docs/audit/m4-workshop-*.md`。
 - **UI 验收**：1440 / 390 截图；五步可点击；Console 0 错误；键盘 & 主题；中 / 英切换；离开 / 刷新恢复。
 
@@ -334,19 +342,21 @@
 - **P1（有反馈后）**：服务端会话 / 跨设备草稿；更精细的局部重抽锁；多套演出模板 / 题材预设；示例灵感库；发布后可一键「让 AI 演开场」；质量评分 / 复用上一季角色。
 - **P2 / 后置**：多章多场长剧本、更多语言输出、图像 / 配音（仍后置）、按视角过滤与隐藏检查器（产品稳定后再评估，不承诺）、草稿分享、内容审核自动化。
 
-## 14. 待确认决策（实现前请产品 owner 确认）
+## 14. 待确认决策（2026-12-30 评审通过，已定稿）
 
-1. 是否允许「导演剧本 + 我的角色」组合，还是选了我的角色就强制沉浸剧本？本稿建议：**默认沉浸；允许切导演剧本文本但默认导演视角**。
-2. 是否必须选我的角色才能发布？本稿建议：**不必须**；不设角色 → 导演视角；主路径推荐设置。
-3. 抽卡用 2 次调用（公开 → 隐藏）还是 1 次？本稿建议 **2 次**；若成本敏感可先 1 次 + 重试。
-4. 人物秘密落库字段：`profile.privateNotes`（推荐，无 schema 变更）还是专用字段？
-5. `ScriptMeta` 增加 `origin` / `tags` / `workshop`：放 meta JSON（推荐，无需 DB 列）还是 schema v9 列？
-6. 本地草稿保留多份 / 是否要服务端会话？本稿建议 MVP 本地 1–3 份，服务端后续。
-7. 是否生成开场回合？本稿建议 **不生成**（0 回合起步）；可选进舞台后点「让 AI 演开场」。
-8. 是否生成首页封面？本稿建议 **不生成**（留空渐变，可后续编辑器上传 / 工坊预置封面）。
-9. `playable` 可扮演范围：设计稿目前只允许初始 knows 不含隐藏事实的候选（示例中只有沈砚）被选为我的角色，其余 NPC 不可扮演（防选完即剧透）；是否允许把知情角色也作为可扮演人物（选择时明确提示将看到隐藏真相）？本稿建议 **MVP 保持 playable 限制**；如要放宽，需在 Step 3 对知情角色做剧透确认，并在校验中改为显式标记。
-10. 输出语言是否独立于界面语言？建议独立（seed.outputLanguage：中文 / English）。
-11. `public.cast[].playable` 的生成方式：由模型标记 + 确定性校验兜底（推荐，写入 §7.2 schema），还是由程序按「初始 knows 不含隐藏事实」自动派生？本稿建议模型标记、校验强制，避免模型把知情 NPC 标为可扮演。
+> 评审记录：[docs/audit/m4-workshop-design-review-20261230.md](audit/m4-workshop-design-review-20261230.md)。11 项全部确认如下（含评审修正），实现按此执行。
+
+1. 选定「我的角色」后默认 `mode=immersive`、默认我的视角；允许改选导演剧本（`mode=director`，保留我的角色但默认导演视角）；不设我的角色 → 强制导演视角。
+2. 不必须选我的角色才能发布；主路径推荐设置。发布校验拒绝「`mode=immersive` 但无 `myCharacterRef`」。
+3. 抽卡 **2 次调用**（`performWorkshopPremise` 公开区 → `performWorkshopTruth` 隐藏区）；失败只重试失败阶段；单区重抽 1 次；重抽公开区后重跑隔离校验。
+4. 人物秘密落 `profile.privateNotes`（无 schema 变更；我的视角不显示；编辑器人物 Tab 可编辑）；一条秘密对象可为多人，按 `subjectRef` 写入；语义区分 `subjectRef`（谁是秘密对象，可为 playable）与 `knownByRefs`（谁知道，不含 playable）。
+5. `ScriptMeta` 新增 `source?: "manual" | "demo" | "workshop"` / `tags?: string[]` / `workshop?: {...}`，放 meta JSON（schema 保持 v8）；字段名用 `source` 不用 `origin`；同步 `types.ts / updateScriptMeta / package.ts SCRIPT_FIELDS / manifest / .lspkg 往返测试`；`tags` 在首页与资料编辑可改。
+6. 本地草稿只走 `localStorage["lsp-workshop-drafts"]`（≤3 份 + schemaVersion + `generatedBaseline` + `previousDrafts`），无服务端会话。
+7. 不生成开场回合：0 回合 0 事件起步，不伪造只追加历史。
+8. 不生成首页封面：留空渐变，可后续编辑器上传。
+9. `playable` 仅给初始 knows 不含任何隐藏事实的角色（MVP 不放开知情角色）；秘密对象可以是 playable，但 `knownByRefs` 不得含 playable；playable 可多位，至少 1 位，不得为凑数放宽。
+10. 输出语言独立于界面语言：`seed.language: "zh" | "en"`；提示词强制输出语言；长度上限统一按字符计。
+11. `playable` 由模型标记 + 确定性校验兜底：`eligible = 不在任何 hidden knownByRefs 中的角色`；模型标记与 eligible 无交集或缺失 → 取首个 eligible（优先 lead）；eligible 为空 → 重试 1 次；任何情况下不把知情 NPC 标为可扮演。
 
 ## 15. 设计产物索引
 
@@ -357,4 +367,6 @@
 - 截图备注：整页截图（result / draft）为临时取消固定底栏遮挡的静态布局拍摄，页面实际交互仍为固定底栏；真实浏览器验收 Chromium 1440×900 与 390×844，Console 0 错误。
 - 关联：`ROADMAP.md`（M4 工坊条目）、`DESIGN.md`（全局设计 / M3 已有能力）、`design-system/living-stage/`（tokens）、`design/prototype/NOTES.md`（设计稿截图说明）
 
-> 注：本文件只记录设计；所有 schema / API / 组件细节在实现前可再调整。实现从确认 §14 与设计图评审通过后开始（另起实现任务）。
+- 评审记录：[docs/audit/m4-workshop-design-review-20261230.md](audit/m4-workshop-design-review-20261230.md)（2026-12-30 通过，§14 已定稿）。
+
+> 注：§14 已确认，开始按本稿实现 M4 剧本工坊 MVP；实现细节可再按代码现状微调，但不再改变信息边界与已确认决策。

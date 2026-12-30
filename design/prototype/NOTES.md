@@ -286,4 +286,4 @@
   - `shots/m4-workshop-mobile-390.png` 390×844 移动端第 1 屏（顶部换行 / 步骤条横向滚动 / 底部动作条）
   - `shots/m4-workshop-mobile-result-390.png` 移动端第 2 屏（单列、文本框自适应，无横向溢出）
   - `shots/m4-workshop-mobile-done-390.png` 移动端第 5 屏成功页
-- 说明：设计图为方案稿而非实现；数据模型 / API 以 `docs/M4-WORKSHOP.md` 为准，实现前待确认 §14（`playable` 可扮演范围、草案保留 / 撤销、字段锁与完整编辑器范围等）。
+- 说明：设计图为方案稿而非实现；数据模型 / API 以 `docs/M4-WORKSHOP.md` 为准；§14 已于 2026-12-30 评审定稿（评审记录 `docs/audit/m4-workshop-design-review-20261230.md`），进入实现。
