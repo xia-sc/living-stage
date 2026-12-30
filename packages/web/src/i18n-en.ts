@@ -1290,4 +1290,9 @@ export const EN_MESSAGES: Record<string, string> = {
   "重抽方向（可选）": "Redraw direction (optional)",
   "告诉模型想在哪方面微调，例如：更克制、少对白、加强悬念…": "Tell the model how to fine-tune, e.g. more restrained, less dialogue, stronger suspense…",
   "仅本次重抽使用；不会覆盖上面的隔离与引用规则。": "Used for this redraw only; it does not override the isolation and reference rules above.",
+  "默认折叠以防剧透；展开前会再次确认。": "Collapsed by default to avoid spoilers; expanding asks for confirmation again.",
+  "展开隐藏真相确认": "Confirm revealing hidden truth",
+  "隐藏真相包含剧透": "Hidden truth contains spoilers",
+  "展开后将显示隐藏事实、线索真相、人物秘密与揭晓节奏；如果你正在以「我的视角」游玩，请确认你想提前看到答案。": "Expanding will show hidden facts, thread truths, character secrets, and the reveal plan; if you are playing in My View, confirm you want to see the answers in advance.",
+  "确认展开": "Reveal",
 };
