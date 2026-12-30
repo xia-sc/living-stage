@@ -39,6 +39,11 @@ export interface SuggestionRequest {
 }
 export interface SuggestionResponse { options: SuggestionOption[]; raw?: string; usage?: TokenUsage }
 
+export interface WrapHintRequest { script: ScriptMeta; scene: SceneMeta; turnsText: string; openThreads: string[] }
+export interface WrapHintResponse { ready: boolean; reason: string; evidence?: string; raw?: string; usage?: TokenUsage }
+export interface DirectorDraftRequest { kind: "scene" | "chapter"; script: ScriptMeta; contextText: string; chapters: { id: string; title: string }[]; locations: { id: string; name: string }[]; characters: { id: string; name: string; tier: string; lifecycle: string }[]; baseChapterId?: string }
+export interface DirectorDraftResponse { draft: unknown; raw?: string; usage?: TokenUsage }
+
 export interface LLMAdapter {
   readonly name: string;
   /** M2-3：可选 onToken 接收原始流式分片（仅用于展示，最终仍须整段 JSON 校验） */
@@ -48,6 +53,10 @@ export interface LLMAdapter {
   performSummary?(req: SummaryRequest): Promise<SummaryResponse>;
   /** M3-3 每轮行动建议（独立调用，只输出选项，不改状态） */
   performSuggestions?(req: SuggestionRequest): Promise<SuggestionResponse>;
+  /** M3-A 动态章节导演：本场可收尾建议（仅建议，不结束本场） */
+  performWrapHint?(req: WrapHintRequest): Promise<WrapHintResponse>;
+  /** M3-A 动态章节导演：下一场 / 下一章草案（JSON 对象，由服务端校验引用后存草案） */
+  performDraft?(req: DirectorDraftRequest): Promise<DirectorDraftResponse>;
 }
 
 export const ALLOWED_OPS = [
@@ -305,6 +314,64 @@ export function parseSuggestionOptions(raw: string): SuggestionOption[] | null {
   return out.length >= 2 ? out : null;
 }
 
+export interface WrapHintPrompt { system: string; user: string }
+/** M3-A 收尾建议提示：只看本场公开正文 / 目标 / 进入退出条件 / 未结线索，只给建议不替用户结束。 */
+export function buildWrapHintPrompt(req: WrapHintRequest): WrapHintPrompt {
+  const system = [
+    "你是互动叙事剧本的导演助理。只根据给出的本场目标、进入与退出条件、已发生的正文与未结线索，判断现在是否适合收尾本场；这只是给用户的建议，不得替用户结束本场、不得改写剧情或做决定。",
+    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"ready\":true|false,\"reason\":\"...\",\"evidence\":\"...\"}。ready 为布尔值；reason ≤80 字说明理由；evidence 引用本场正文中 1–2 句依据（ready=false 时可为空）。",
+  ].join("\n");
+  const user = [
+    "【剧本】" + req.script.title + " — " + req.script.premise,
+    "【本场】" + req.scene.title + (req.scene.goal ? "｜目的：" + req.scene.goal : "") + (req.scene.entryCondition ? "｜进入条件：" + req.scene.entryCondition : "") + (req.scene.exitCondition ? "｜退出条件：" + req.scene.exitCondition : ""),
+    "【未结线索】" + (req.openThreads.join("；") || "（暂无）"),
+    "【本场回合正文】\n" + (req.turnsText || "（暂无）"),
+  ].join("\n");
+  return { system, user };
+}
+export interface DirectorDraftPrompt { system: string; user: string }
+/** M3-A 草案提示：scene 只选已有章节 / 地点 / 人物 id；chapter 输出标题 / 目标 / 梗概。只输出 JSON。 */
+export function buildDraftPrompt(req: DirectorDraftRequest): DirectorDraftPrompt {
+  const kindLine = req.kind === "scene"
+    ? "生成『下一场』草案：输出格式 {\"title\":\"...\",\"chapterId\":\"...\",\"locationId\":\"...\",\"time\":\"...\",\"mood\":\"...\",\"goal\":\"...\",\"entryCondition\":\"...\",\"exitCondition\":\"...\",\"cast\":[\"角色id\"],\"ensemble\":[\"群像文本\"]}。chapterId 必须从已有章节 id 中选；locationId 从已有地点 id 中选（可为空字符串）；cast 只能使用已有 character id 且只列仍活跃 / 未归档的在场角色；title ≤40 字，其余字段 ≤200 字；默认放在 baseChapterId 所指章节（若无更好选择）。"
+    : "生成『下一章』草案：输出格式 {\"title\":\"...\",\"goal\":\"...\",\"synopsis\":\"...\"}；title ≤40 字，goal ≤120 字，synopsis ≤300 字。";
+  const system = [
+    "你是互动叙事剧本的编剧 / 导演助理。基于给出的前情摘要（M2）、关键事实、线索、人物状态、章 / 场与地点列表，为剧本生成下一场或下一章草案；必须与既有事实、人物生死 / 归档状态一致，只能引用给出的 id，不得编造不存在的章节 / 地点 / 人物 id。",
+    "草案只是建议，将由用户编辑确认后才落库；不要替用户直接创建。",
+    kindLine,
+    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。",
+  ].join("\n");
+  const user = [
+    "【剧本】" + req.script.title + " — " + req.script.premise + (req.kind === "scene" && req.baseChapterId ? "｜建议章：" + req.baseChapterId : ""),
+    "【前情与现状】\n" + (req.contextText || "（暂无）"),
+    "【已有章节】" + (req.chapters.map(c => c.id + "=" + c.title).join("；") || "（暂无）"),
+    "【已有地点】" + (req.locations.map(l => l.id + "=" + l.name).join("；") || "（暂无）"),
+    "【人物表】" + (req.characters.map(c => c.id + "=" + c.name + "(" + c.tier + "," + c.lifecycle + ")").join("；") || "（暂无）"),
+  ].join("\n");
+  return { system, user };
+}
+/** 从 LLM 文本中提取 JSON 对象（容忍 markdown 代码块 / 前后说明）；不是对象返回 null。 */
+export function parseDirectorJson(raw: string): unknown | null {
+  const text = String(raw || "").trim();
+  let obj: unknown;
+  try { obj = JSON.parse(text); } catch {
+    const a = text.indexOf("{"); const b = text.lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    try { obj = JSON.parse(text.slice(a, b + 1)); } catch { return null; }
+  }
+  return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : null;
+}
+/** 解析并归一化收尾建议（ready 必须布尔；reason 非空 ≤200；evidence ≤300）。 */
+export function parseWrapHint(raw: string | unknown): WrapHintResponse | null {
+  const obj = typeof raw === "string" ? parseDirectorJson(raw) : raw;
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const r = obj as Record<string, unknown>;
+  if (typeof r.ready !== "boolean") return null;
+  const reason = typeof r.reason === "string" ? r.reason.trim().slice(0, 200) : "";
+  if (!reason) return null;
+  const evidence = typeof r.evidence === "string" ? r.evidence.trim().slice(0, 300) : "";
+  return { ready: r.ready, reason, evidence };
+}
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
@@ -340,6 +407,28 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       const options = parseSuggestionOptions(result.content);
       if (!options) throw new Error("行动建议输出不是 2–3 个合法选项 JSON：" + String(result.content || "").slice(0, 200));
       return { options, raw: result.content, usage: result.usage };
+    },
+    async performWrapHint(req) {
+      const prompt = buildWrapHintPrompt(req);
+      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const result = await callChat(cfg, model, [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ], 0.2);
+      const hint = parseWrapHint(result.content);
+      if (!hint) throw new Error("收尾建议输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+      return { ...hint, raw: result.content, usage: result.usage };
+    },
+    async performDraft(req) {
+      const prompt = buildDraftPrompt(req);
+      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const result = await callChat(cfg, model, [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ], 0.6);
+      const draft = parseDirectorJson(result.content);
+      if (!draft) throw new Error("草案输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+      return { draft, raw: result.content, usage: result.usage };
     },
     async performScribe(req) {
       const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");

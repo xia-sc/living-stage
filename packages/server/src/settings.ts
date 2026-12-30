@@ -121,6 +121,13 @@ export function runtimeScriptedAdapter(): LLMAdapter {
     async performSuggestions() {
       return { options: [{ text: "（脚本化演示）观察灯塔方向的动静", cost: "可能错过身后" }, { text: "（脚本化演示）追问身边的人", cost: "可能暴露意图" }] };
     },
+    async performWrapHint() { return { ready: false, reason: "（脚本化演示）本场仍可继续探索，暂不建议收尾", evidence: "" }; },
+    async performDraft(req) {
+      if (req.kind === "chapter") return { draft: { title: "（脚本化）下一章", goal: "继续追查", synopsis: "脚本化适配器生成的章草案，可编辑后确认。" } };
+      const chapterId = req.baseChapterId && req.chapters.some(c => c.id === req.baseChapterId) ? req.baseChapterId : (req.chapters[req.chapters.length - 1]?.id || "");
+      const cast = req.characters.filter(c => c.lifecycle !== "archived").slice(0, 1).map(c => c.id);
+      return { draft: { title: "（脚本化）下一场", chapterId, locationId: req.locations[0]?.id || "", time: "夜", mood: "平静", goal: "继续调查", entryCondition: "", exitCondition: "", cast, ensemble: [] } };
+    },
   };
 }
 

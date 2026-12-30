@@ -213,3 +213,11 @@
 - `shots/m3-atmosphere-avatar-1440.png` 编辑器「人物」Tab：角色头像预览、上传头像 / 立绘、移除头像（本机 PNG 压缩为 JPEG data URL）
 - `shots/m3-atmosphere-transition-1440.png` 重新进入带素材章节时的章 / 场转场覆盖层（章名 / 场名 / 地点 · 时间，背景优先使用章幕背景，1.6s 自动淡出）
 - `shots/m3-atmosphere-mobile-390.png` 移动端 390px：有背景场头 + 环境音按钮在视口内，无横向溢出（scrollWidth 390）
+
+### 10.14 M3-A 动态章节导演（2026-12-30；真实 OpenKudo 1214 + Magpie）
+
+- `shots/m3-director-wrap-hint-1440.png` 我的视角舞台「收尾建议」结果面板：「可考虑收尾 / 第 3/3 次评估 / 收起」+ 理由 + 依据引文 +「结束本场…」按钮与说明（点击只打开结束确认弹层，不自动结束本场；同回合再点返回缓存）
+- `shots/m3-director-drafts-1440.png` 编辑器「动态导演」Tab：草案列表（新「灯塔地窖 · 账本与塔上脚步」AI 草案与「灯塔地窖 · 账本与楼上的脚步声（我改）」已编辑旧稿并存，重抽保留旧稿）+ 下一场草案表单（场次标题 / 所属章 / 地点 / 时间 / 氛围 / 目的 / 入场 / 出场 / 初始在场角色 checkbox / 群像）+ 保存草案修改 / 确认落库为下一场 / 废弃草案
+- `shots/m3-director-chapter-1440.png` 「动态导演」Tab 的下一章草案（真实模型输出「第三章 · 楼梯上的脚步」：章标题 / 目标 / 梗概，可编辑）
+- `shots/m3-director-origin-1440.png` 确认落库后的「场」Tab：新场次来源显示「来源：草案生成（generated）」，既有场次为「来源：手动创建（manual）」
+- `shots/m3-director-generated-stage-1440.png` 关闭编辑器后在舞台切到新生成的场次「灯塔地窖 · 账本与楼上的脚步声（我改）」（进行中，我的视角 · 雷伊，收尾建议按钮可用）

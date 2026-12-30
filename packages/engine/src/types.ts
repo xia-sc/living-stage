@@ -41,12 +41,12 @@ export interface SummaryMeta {
 /** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
 export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
 export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string; /** 我的角色：只有用户本人能在「本轮说者」中扮演它，主演出与场记不得替 ta 发言或做决定；未设置则不启用 */ playerCharacterId?: string; /** M2-4 剧本类型：director = 导演剧本（现玩法，缺省）、immersive = 沉浸剧本（以「我的角色」为中心，默认我的视角）；仅类型元数据，不影响既有数据与事件 */ mode?: "director" | "immersive"; style: string; narratorTone: string; rules: string[] }
-export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null; /** M3-10 章幕背景（preset:… 或图片 data URL）；空 = 无 */ background?: string }
+export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null; /** M3-10 章幕背景（preset:… 或图片 data URL）；空 = 无 */ background?: string; /** M3-A 动态章节导演：来源 manual = 手动创建，generated = 草案确认生成 */ origin?: "manual" | "generated" }
 export interface SceneMeta {
   id: string; scriptId: string; chapterId: string; title: string; locationId: string;
   time: string; mood: string; goal: string; entryCondition: string; exitCondition: string;
   cast: string[]; ensemble?: string[]; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null; order: number;
-  /** M3-10 场头背景（preset:… 或图片 data URL）；空 = 无 */ background?: string; /** M3-10 场次环境音（"" = 关；fog / rain / drone = 内置合成） */ ambient?: string;
+  /** M3-10 场头背景（preset:… 或图片 data URL）；空 = 无 */ background?: string; /** M3-10 场次环境音（"" = 关；fog / rain / drone = 内置合成） */ ambient?: string; /** M3-A 动态章节导演：来源 manual / generated */ origin?: "manual" | "generated";
 }
 export interface LocationMeta { id: string; name: string; description: string; exits: string[]; conditions: string[] }
 export interface LoreEntry { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }

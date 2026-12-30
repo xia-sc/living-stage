@@ -125,13 +125,13 @@ export class Repo {
   }
   listChapters(scriptId: string): ChapterMeta[] {
     return (this.db.prepare("SELECT * FROM chapters WHERE script_id = ? ORDER BY ord").all(scriptId) as Record<string, string>[]).map(r => ({
-      id: r.id!, scriptId, title: r.title!, goal: r.goal || "", synopsis: r.synopsis || "", state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", background: (r.background as string) || "",
+      id: r.id!, scriptId, title: r.title!, goal: r.goal || "", synopsis: r.synopsis || "", state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", background: (r.background as string) || "", origin: (r.origin === "generated" ? "generated" : "manual"),
     }));
   }
   listScenes(scriptId: string): SceneMeta[] {
     return (this.db.prepare("SELECT * FROM scenes WHERE script_id = ? ORDER BY ord").all(scriptId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId, chapterId: r.chapter_id!, title: r.title!, locationId: r.location_id || "", time: r.time || "", mood: r.mood || "", goal: r.goal || "",
-      entryCondition: r.entry_condition || "", exitCondition: r.exit_condition || "", cast: JSON.parse(r.cast_json || "[]"), ensemble: JSON.parse(r.ensemble_json || "[]"), state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", background: (r.background as string) || "", ambient: (r.ambient as string) || "", order: Number(r.ord) || 0,
+      entryCondition: r.entry_condition || "", exitCondition: r.exit_condition || "", cast: JSON.parse(r.cast_json || "[]"), ensemble: JSON.parse(r.ensemble_json || "[]"), state: (r.state === "done" ? "done" : "open"), summary: r.summary || "", background: (r.background as string) || "", ambient: (r.ambient as string) || "", origin: (r.origin === "generated" ? "generated" : "manual"), order: Number(r.ord) || 0,
     }));
   }
   getScene(scriptId: string, sceneId: string): SceneMeta | null { return this.listScenes(scriptId).find(s => s.id === sceneId) || null; }
@@ -368,11 +368,12 @@ export class Repo {
     this.db.prepare("UPDATE scripts SET meta_json = ? WHERE id = ?").run(JSON.stringify(next), scriptId);
     return next;
   }
-  addChapter(scriptId: string, input: { title: string; goal?: string; synopsis?: string }): ChapterMeta {
+  addChapter(scriptId: string, input: { title: string; goal?: string; synopsis?: string; origin?: "manual" | "generated" }): ChapterMeta {
     const id = newId("chapter");
     const ordRow = this.db.prepare("SELECT COALESCE(MAX(ord), -1) + 1 AS n FROM chapters WHERE script_id = ?").get(scriptId) as { n: number };
-    this.db.prepare("INSERT INTO chapters(id, script_id, title, goal, synopsis, state, summary, ord) VALUES(?,?,?,?,?,?,?,?)").run(id, scriptId, input.title, input.goal || "", input.synopsis || "", "open", "", ordRow.n);
-    return { id, scriptId, title: input.title, goal: input.goal || "", synopsis: input.synopsis || "", state: "open", summary: "" };
+    const origin = input.origin === "generated" ? "generated" : "manual";
+    this.db.prepare("INSERT INTO chapters(id, script_id, title, goal, synopsis, state, summary, ord, origin) VALUES(?,?,?,?,?,?,?,?,?)").run(id, scriptId, input.title, input.goal || "", input.synopsis || "", "open", "", ordRow.n, origin);
+    return { id, scriptId, title: input.title, goal: input.goal || "", synopsis: input.synopsis || "", state: "open", summary: "", origin };
   }
   updateChapter(scriptId: string, chapterId: string, patch: Record<string, unknown>): ChapterMeta {
     const sets: string[] = []; const vals: unknown[] = [];
@@ -383,6 +384,7 @@ export class Repo {
     if (patch.state === "open" || patch.state === "done") put("state", patch.state);
     if (typeof patch.summary === "string") put("summary", patch.summary);
     if (typeof patch.background === "string") put("background", patch.background);
+    if (patch.origin === "manual" || patch.origin === "generated") put("origin", patch.origin);
     if (sets.length) { vals.push(scriptId, chapterId); this.db.prepare("UPDATE chapters SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
     const ch = this.listChapters(scriptId).find(c => c.id === chapterId); if (!ch) throw new Error("章不存在：" + chapterId); return ch;
   }
@@ -393,17 +395,18 @@ export class Repo {
     this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'chapter' AND ref_id = ?").run(scriptId, chapterId);
     this.deleteSearchDoc(scriptId, "summary", "chapter:" + chapterId);
   }
-  addScene(scriptId: string, input: { chapterId: string; title: string; locationId?: string; time?: string; mood?: string; goal?: string; cast?: string[]; ensemble?: string[] }): SceneMeta {
+  addScene(scriptId: string, input: { chapterId: string; title: string; locationId?: string; time?: string; mood?: string; goal?: string; entryCondition?: string; exitCondition?: string; cast?: string[]; ensemble?: string[]; origin?: "manual" | "generated" }): SceneMeta {
     const id = newId("scene");
     const ordRow = this.db.prepare("SELECT COALESCE(MAX(ord), -1) + 1 AS n FROM scenes WHERE script_id = ?").get(scriptId) as { n: number };
-    this.db.prepare("INSERT INTO scenes(id, script_id, chapter_id, title, location_id, time, mood, goal, entry_condition, exit_condition, cast_json, ensemble_json, state, summary, ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(id, scriptId, input.chapterId, input.title, input.locationId || "", input.time || "", input.mood || "", input.goal || "", "", "", JSON.stringify(input.cast || []), JSON.stringify(input.ensemble || []), "open", "", ordRow.n);
+    const origin = input.origin === "generated" ? "generated" : "manual";
+    this.db.prepare("INSERT INTO scenes(id, script_id, chapter_id, title, location_id, time, mood, goal, entry_condition, exit_condition, cast_json, ensemble_json, state, summary, ord, origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, scriptId, input.chapterId, input.title, input.locationId || "", input.time || "", input.mood || "", input.goal || "", input.entryCondition || "", input.exitCondition || "", JSON.stringify(input.cast || []), JSON.stringify(input.ensemble || []), "open", "", ordRow.n, origin);
     return this.getScene(scriptId, id)!;
   }
   updateScene(scriptId: string, sceneId: string, patch: Record<string, unknown>): SceneMeta {
     const sets: string[] = []; const vals: unknown[] = [];
     const put = (col: string, v: unknown) => { sets.push(col + " = ?"); vals.push(v); };
-    const map: [string, string][] = [["chapterId", "chapter_id"], ["title", "title"], ["locationId", "location_id"], ["time", "time"], ["mood", "mood"], ["goal", "goal"], ["entryCondition", "entry_condition"], ["exitCondition", "exit_condition"], ["state", "state"], ["summary", "summary"], ["order", "ord"], ["background", "background"], ["ambient", "ambient"]];
+    const map: [string, string][] = [["chapterId", "chapter_id"], ["title", "title"], ["locationId", "location_id"], ["time", "time"], ["mood", "mood"], ["goal", "goal"], ["entryCondition", "entry_condition"], ["exitCondition", "exit_condition"], ["state", "state"], ["summary", "summary"], ["order", "ord"], ["background", "background"], ["ambient", "ambient"], ["origin", "origin"]];
     for (const [k, col] of map) if (patch[k] !== undefined) put(col, patch[k]);
     if (Array.isArray(patch.cast)) put("cast_json", JSON.stringify(patch.cast.map(String)));
     if (Array.isArray(patch.ensemble)) put("ensemble_json", JSON.stringify(patch.ensemble.map(String)));

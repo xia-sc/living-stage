@@ -17,6 +17,7 @@ import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } fro
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
+import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDraft, updateDirectorDraft, confirmDirectorDraft, discardDirectorDraft, DirectorError } from "./director.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -225,6 +226,45 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     const branch = branchForRequest(repo, req, scriptId);
     const chars = repo.listCharacters(scriptId);
     const charNames: Record<string, string> = {}; for (const c of chars) charNames[c.id] = c.name;
+
+    // ---- M3-A 动态章节导演：本场收尾建议（只建议、不自动结束、不写库；同回合缓存 / 每场上限 3 次） ----
+    if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "wrap-hint" && method === "POST") {
+      try { const r = await askWrapHint(repo, llmFor(), scriptId, branch.id, seg[4]!); sendJson(res, 200, r); }
+      catch (e) { if (e instanceof DirectorError) throw new HttpError(e.status, e.message); throw e; }
+      return;
+    }
+    // ---- M3-A 动态章节导演：草案（不污染章 / 场 / 回合 / 事件；确认后才落库 origin=generated） ----
+    if (seg[3] === "director" && seg[4] === "drafts") {
+      if (seg.length === 5 && method === "GET") { sendJson(res, 200, { drafts: listDirectorDrafts(repo, scriptId) }); return; }
+      if (seg.length === 6 && seg[5] === "scene" && method === "POST") {
+        const body = await readJson(req);
+        const baseSceneId = typeof body.baseSceneId === "string" && body.baseSceneId ? body.baseSceneId : undefined;
+        try { const draft = await generateSceneDraft(repo, llmFor(), scriptId, branch.id, baseSceneId); sendJson(res, 201, { draft }); }
+        catch (e) { if (e instanceof DirectorError) throw new HttpError(e.status, e.message); throw e; }
+        return;
+      }
+      if (seg.length === 6 && seg[5] === "chapter" && method === "POST") {
+        try { const draft = await generateChapterDraft(repo, llmFor(), scriptId, branch.id); sendJson(res, 201, { draft }); }
+        catch (e) { if (e instanceof DirectorError) throw new HttpError(e.status, e.message); throw e; }
+        return;
+      }
+      if (seg.length === 6 && method === "PATCH") {
+        const body = await readJson(req);
+        try { const draft = updateDirectorDraft(repo, scriptId, seg[5]!, body.payload); sendJson(res, 200, { draft }); }
+        catch (e) { if (e instanceof DirectorError) throw new HttpError(e.status, e.message); throw e; }
+        return;
+      }
+      if (seg.length === 7 && seg[6] === "confirm" && method === "POST") {
+        try { const r = confirmDirectorDraft(repo, scriptId, seg[5]!); sendJson(res, 200, r); }
+        catch (e) { if (e instanceof DirectorError) throw new HttpError(e.status, e.message); throw e; }
+        return;
+      }
+      if (seg.length === 7 && seg[6] === "discard" && method === "POST") {
+        const ok = discardDirectorDraft(repo, scriptId, seg[5]!);
+        if (!ok) throw new HttpError(404, "草案不存在或已结束");
+        sendJson(res, 200, { ok: true }); return;
+      }
+    }
 
     if (seg.length === 3 && method === "GET") { sendJson(res, 200, buildSnapshot(repo, scriptId, branch.id)); return; }
 

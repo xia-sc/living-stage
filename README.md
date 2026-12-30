@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动、M3-4/5 建议 4/5 用户 persona 与内心独白、M3-7 建议 7 章末第一人称回顾、M3-10 建议 10 场景氛围层已完成；沉浸感建议 1–10 全部完成）；下一项 M3 动态章节导演与生态与打磨
+## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动、M3-4/5 建议 4/5 用户 persona 与内心独白、M3-7 建议 7 章末第一人称回顾、M3-10 建议 10 场景氛围层已完成；沉浸感建议 1–10 全部完成；M3-A 动态章节导演已完成）；下一项 M3 生态与打磨
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -46,7 +46,8 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
 - **M3-5 内心独白（已完成，建议 5）**：schema v6 新表 `inner_monologues` + `GET/POST/DELETE /api/scripts/:id/monologues`（仅当前分支 + 当前我的角色；无我的角色 GET 空、POST 400；保存不写回合 / 事件 / 状态）；输入区新增「心声 / 独白」模式（我的角色存在时可用；切模式后显示「本轮心声 · 我 · 角色名（仅你可见）」与专属 placeholder，保存调 `submitMonologue`）；右栏新增「心声」Tab（仅我的视角 + 我的角色可见；显示场次 / 时间 / 正文 / 删除；切导演视角自动隐藏并回角色 Tab）。「我的视角」公开回合把当前场最近 3 条心声作为私密【你的心声（仅你可见，其他角色不可知）】注入主演出 `manifest.systemText`（`manifest.privateNoteCount`），不进入公开 blocks / 场记 / 事件 / stateResult，非我的视角不读取。真实 OpenKodo 实测：记录心声后 turns/events 不变、feed 无心声；公开回合 `privateNoteCount: 1`、systemText 含心声、公开正文不含心声原句；UI 回看 / 删除成功。
 - **M3-7 章末第一人称回顾（已完成，建议 7）**：复用 `summaries` 表（`kind = "recap:<角色id>"`、scope chapter/scene、来源区间与 M2 摘要同源），不写回章/场摘要、不进 FTS。`POST /api/scripts/:id/chapters/:chapterId/recap` / `.../scenes/:sceneId/recap`（仅在场 / 章结束后生成 / 重生成；我的角色有效）、`PATCH` 同路径 `{ text }` 编辑（保留来源区间与 model）。素材只用公开回合正文 + 玩家可知信息（`knows` 事实、未结线索标题、自己的目标 / 携带 / 关系），不含未公开事实、线索备注、他人状态或第三方摘要；`buildSummaryPrompt(kind:"recap")` 要求第二人称「你」、不是中立的第三方摘要、不得泄漏未给出的隐藏事实。快照按当前我的角色返回章/场 `recap / recapMeta`；编辑器「章 / 场」行新增「第一人称回顾（你的角色视角）」生成 / 重生成 / 保存按钮，我的视角舞台显示「章末回顾 · 你的视角」卡片（导演视角隐藏）。新增 4 项测试；真实 OpenKodo UI 实测：结束第一场（M2 场/章摘要生成）→ 生成章末回顾（以「你」叙述、无隐藏事实、区间 #1–#2 与章摘要一致）→ 编辑保存 → 重生成（新文本、区间保持、textarea 刷新）→ 我的视角舞台卡片显示 / 导演视角隐藏。
 - **M3-10 场景氛围层（已完成，建议 10）**：schema v7 新列 `chapters.background`、`scenes.background` / `scenes.ambient`、`characters.avatar`（快照 / `.lspkg` 往返保留）；PATCH 校验背景（空 / `preset:…` / png·jpeg·webp·gif data URL ≤2MB）、环境音（"" / fog / rain / drone）、头像（图片 data URL ≤2MB，空串清除）。`atmosphere.ts`：4 个内置 SVG 背景预设（海雾码头 / 夜雨窗灯 / 炉火余温 / 雪原远山，全本地 data URL 无外链）+ 3 个环境音预设；`ambient.ts`：WebAudio 本地合成环境音（海雾风 / 夜雨 / 钟楼低鸣），默认关、必须点击才播放、无外链，`stop()` 渐隐。舞台场头背景（无素材保持原样式）、进入 / 切场次的 `.scene-transition` 转场动画（章名 / 场名 / 地点·时间，优先章幕背景，1.6s 自动消失，`prefers-reduced-motion` 隐藏）、`♪ 环境音：开/关` 一键开启 / 静音（离场自动停止；切换带环境音场次自动换音色）。角色头像显示于在场 chip / 对白 / 角色卡；编辑器新增「人物」Tab（头像上传 / 移除）与章 / 场行氛围背景（预设 / 上传 / 移除；场行加环境音下拉）。新增 3 项测试；真实 UI 实测背景、转场、环境音开与静音（toast「环境音已开启：夜雨」/「环境音已静音」）、头像显示、390px 移动端无横向溢出，控制台 0 错误。
-**下一项**：M3 动态章节导演与生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）；沉浸感建议 1–10 已全部完成；状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M3-A 动态章节导演（已完成，原候选 A）**：schema v8 新增 `chapters.origin` / `scenes.origin`（manual / generated）与 `director_drafts` 草案表（不随 `.lspkg` 导出、不参与分支）；Repo 新增 / 更新支持 origin、入场 / 出场条件，`.lspkg` 导入保留 origin。LLM 新增收尾建议与草案提示词 / 解析（`performWrapHint` / `performDraft`，summaryModel 档位；脚本化适配器同步）；`packages/server/src/director.ts`：`askWrapHint`（只建议、不写库、不自动结束；同回合缓存、需新可用回合才再评估、每场最多 3 次，超出返回缓存并 `limitReached`，失败 502 不占次数）；草案生成 / 重抽 / 编辑 / 确认 / 废弃——未确认不入章场 / 回合 / 事件；引用校验（章 / 地点 / 角色必须存在，非法 AI 输出 502、非法编辑 400）；编辑标记 `edited`，重抽不覆盖已编辑草案（保留旧稿 + 另存新草案）；确认时再校验，场草案 `addScene(origin: generated)`（所属章若已结束则重新打开），章草案 `addChapter(origin: generated)`；废弃只改草案状态。HTTP：`POST /api/scripts/:id/scenes/:sceneId/wrap-hint`、`GET /api/scripts/:id/director/drafts`、`POST .../director/drafts/scene`（可带 `baseSceneId`）/`chapter`、`PATCH .../director/drafts/:draftId`、`POST .../confirm`、`POST .../discard`。前端：舞台 `.stage-actions` 新增「收尾建议」（`wrap-hint` 面板显示是否可收尾、理由、依据、评估次数 / 缓存 / 冷却；ready 只出现「结束本场…」按钮打开现有 EndSceneModal 二次确认，不自动结束；切场 / 返回首页 / 结束本场清空）；编辑器新增「动态导演」Tab（`packages/web/src/director-panel.tsx`：草案列表可切换已编辑旧稿、下一场 / 下一章表单、生成 / 重抽、保存修改、确认落库、废弃）；章 / 场行显示来源（手动创建 / 草案生成）。真实 OpenKudo 1214 实测：收尾建议 1/3 不 ready → 缓存 → 第 2/3 不 ready → 新回合后第 3/3 ready →「结束本场…」仅打开确认弹层（s1 仍 open）→ 确认结束触发真实 M2 摘要；生成 / 编辑 / 重抽（保留已编辑旧稿）/ 确认下一场 → 新场 origin=generated（场 2→3，章 / 回合 / 事件不变、旧场仍 done）；生成 / 编辑 / 确认下一章 → 新章 origin=generated（章 2→3）；废弃草案不创建内容；切到新场次舞台标题正确、收尾建议可用；控制台 0 错误；`tests/m3-director.test.mts` 4 项，全量 78 项通过；详见 [DESIGN.md §19.8](docs/DESIGN.md) 与 [ROADMAP.md](ROADMAP.md)。
+**下一项**：M3 生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）；沉浸感建议 1–10 与动态章节导演已完成；状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -91,8 +92,8 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
-packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts
-packages/web/src/       main.tsx App.tsx manage.tsx api.ts view.ts atmosphere.ts ambient.ts types.ts sprite.ts styles.css（React + Vite）
+packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts summaries.ts director.ts
+packages/web/src/       main.tsx App.tsx manage.tsx director-panel.tsx api.ts view.ts atmosphere.ts ambient.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
@@ -107,4 +108,4 @@ scripts/m0-acceptance.mts
 ## 下一步（M3 余下）
 
 - M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）、建议 7（章末第一人称回顾）、建议 10（场景氛围层）已完成——沉浸感与玩家视角建议 1–10 全部完成；
-- 下一项：M3 动态章节导演与生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- 下一项：M3 生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）；沉浸感建议 1–10 与动态章节导演已完成；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。

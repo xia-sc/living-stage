@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -26,6 +26,8 @@ const TABLES = [
   `CREATE INDEX IF NOT EXISTS idx_summaries_ref ON summaries(scope, ref_id, kind)`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(script_id UNINDEXED, kind UNINDEXED, ref_id UNINDEXED, grams)`,
   `CREATE TABLE IF NOT EXISTS inner_monologues (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, character_id TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS director_drafts (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', payload_json TEXT NOT NULL, source_json TEXT, edited INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_director_drafts_script ON director_drafts(script_id, kind, status, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_monologues_branch ON inner_monologues(branch_id, character_id, created_at)`,
 ];
 
@@ -79,6 +81,9 @@ export function migrate(db: Db): void {
     ensureColumn(db, "scenes", "background", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "scenes", "ambient", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "characters", "avatar", "TEXT NOT NULL DEFAULT ''");
+    // v8（M3-A 动态章节导演）：章 / 场来源 + 草案表。
+    ensureColumn(db, "chapters", "origin", "TEXT NOT NULL DEFAULT 'manual'");
+    ensureColumn(db, "scenes", "origin", "TEXT NOT NULL DEFAULT 'manual'");
     if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }

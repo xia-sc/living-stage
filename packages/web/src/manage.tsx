@@ -4,6 +4,7 @@ import type { ChangeEvent, ReactNode } from "react";
 import { unzipSync, strFromU8 } from "fflate";
 import { api } from "./api.ts";
 import { AMBIENT_PRESETS, BACKGROUND_PRESETS, backgroundImageFor } from "./atmosphere.ts";
+import { DirectorPanel } from "./director-panel.tsx";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot, UserPersona } from "./types.ts";
 
 function Ico({ name, sm }: { name: string; sm?: boolean }) {
@@ -398,7 +399,7 @@ export function PersonaModal({ onClose, showToast }: { onClose: () => void; show
   );
 }
 export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
-  const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "characters" | "locations" | "lore" | "threads" | "facts">("script");
+  const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "director" | "characters" | "locations" | "lore" | "threads" | "facts">("script");
   const [cover, setCover] = useState(snap.script.cover || "");
   const chapters = snap.chapters; const scenes = snap.scenes; const characters = snap.characters; const locations = snap.locations;
   const recapPlayerReady = !!snap.script.playerCharacterId && characters.some(c => c.id === snap.script.playerCharacterId);
@@ -436,7 +437,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   const tabBtn = (id: typeof tab, label: string) => <button key={id} className="rail-tab" type="button" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>;
   return (
     <Dlg wide title="剧本资料" sub="增删改章、场、地点、设定、线索、事实与剧本信息；所有修改即时落本机 SQLite。" onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>关闭</button>}>
-      <div className="manage-tabs" role="tablist" aria-label="剧本资料分区">{tabBtn("script", "剧本信息")}{tabBtn("chapters", "章")}{tabBtn("scenes", "场")}{tabBtn("characters", "人物")}{tabBtn("locations", "地点")}{tabBtn("lore", "设定")}{tabBtn("threads", "线索")}{tabBtn("facts", "事实")}</div>
+      <div className="manage-tabs" role="tablist" aria-label="剧本资料分区">{tabBtn("script", "剧本信息")}{tabBtn("chapters", "章")}{tabBtn("scenes", "场")}{tabBtn("director", "动态导演")}{tabBtn("characters", "人物")}{tabBtn("locations", "地点")}{tabBtn("lore", "设定")}{tabBtn("threads", "线索")}{tabBtn("facts", "事实")}</div>
 
       {tab === "script" ? (
         <div className="manage-row" data-row><div className="manage-fields">
@@ -456,13 +457,15 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           <label>文风<input name="style" defaultValue={snap.script.style} /></label>
           <label>旁白口吻<input name="narratorTone" defaultValue={snap.script.narratorTone} /></label>
           <label className="mf-full">剧本类型<select name="mode" defaultValue={snap.script.mode === "immersive" ? "immersive" : "director"}><option value="director">导演剧本（全知视角）</option><option value="immersive">沉浸剧本（以我的角色为中心）</option></select></label>
-          <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>剧本类型用于剧本库标记与筛选（导演 / 沉浸）。沉浸的「我的视角」信息隐藏、提示词约束与动态章节导演排在 M3，当前不改动游玩与校验流程；沉浸剧本建议同时设置「我的角色」。</div>
+          <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>剧本类型用于剧本库标记与筛选（导演 / 沉浸）。沉浸剧本建议同时设置「我的角色」；动态章节导演草案在「动态导演」分区生成、编辑，确认后才落库。</div>
           <label className="mf-full">我的角色（只有你能扮演；AI 不会替 ta 说话或做决定）<select name="playerCharacterId" defaultValue={snap.script.playerCharacterId || ""}><option value="">不设置（只当导演或旁观）</option>{snap.characters.map(c => <option key={c.id} value={c.id}>{c.name}{c.tier === "bit" ? "（场次人物）" : ""}</option>)}</select></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>选中后，说者行会显示「我 · 角色名」；该人物需在当前场出场才能发言（可在右栏人物表召回或加入本场）。主演出与场记不会替 ta 发言或决定 ta 的行动；历史回合不受影响。</div>
           <label className="mf-full">硬规则（每行一条）<textarea name="rules" defaultValue={snap.script.rules.join("\n")}></textarea></label>
           <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScript(e.currentTarget.closest("[data-row]") as HTMLElement)}>保存剧本信息</button></div>
         </div></div>
       ) : null}
+
+      {tab === "director" ? <DirectorPanel scriptId={scriptId} snap={snap} onReload={onReload} showToast={showToast} /> : null}
 
       {tab === "characters" ? (<div>
         {characters.map(c => (
@@ -486,6 +489,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           const chapterEnded = ch.state === "done" || (chapterScenes.length > 0 && chapterScenes.every(s => s.state === "done"));
           return (
           <div className="manage-row" data-row key={ch.id}><div className="manage-fields">
+            <div className="mf-full director-origin">来源：{ch.origin === "generated" ? "草案生成（generated）" : "手动创建（manual）"}</div>
             <label>章标题<input name="title" defaultValue={ch.title} /></label>
             <label>目标<input name="goal" defaultValue={ch.goal} /></label>
             <label className="mf-full">梗概<textarea name="synopsis" defaultValue={ch.synopsis}></textarea></label>
@@ -526,6 +530,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           const sceneEnded = sc.state === "done";
           return (
           <div className="manage-row" data-row key={sc.id}><div className="manage-fields">
+            <div className="mf-full director-origin">来源：{sc.origin === "generated" ? "草案生成（generated）" : "手动创建（manual）"}</div>
             <label>场次标题<input name="title" defaultValue={sc.title} /></label>
             <label>所属章<select name="chapterId" defaultValue={sc.chapterId}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select></label>
             <label>地点<select name="locationId" defaultValue={sc.locationId}>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>

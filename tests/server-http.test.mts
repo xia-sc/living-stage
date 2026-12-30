@@ -25,7 +25,7 @@ function close(server: Server) { (server as unknown as { closeAllConnections?: (
 test("HTTP ① /api/health 与 /api/scripts + 演示种子", async () => {
   const { db, server, call } = await boot();
   const h = await call("GET", "/api/health");
-  assert.equal(h.status, 200); assert.equal(h.json.ok, true); assert.equal(h.json.schemaVersion, 7);
+  assert.equal(h.status, 200); assert.equal(h.json.ok, true); assert.equal(h.json.schemaVersion, 8);
   const list = await call("GET", "/api/scripts");
   assert.equal(list.status, 200); assert.equal(list.json.scripts.length, 1);
   assert.equal(list.json.scripts[0].title, "雾港谜案");

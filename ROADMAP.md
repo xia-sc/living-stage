@@ -1,6 +1,6 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：**M1、M2 已完成；M3 进行中，M3-1（建议 1 我的视角 / 导演视角）、M3-2（建议 2 第二人称叙述 +「你的」状态变化）、M3-3（建议 3 每轮「轮到你了」+ 可点选行动）、M3-4/5（建议 4/5 用户 persona 与内心独白）、M3-7（建议 7 章末第一人称回顾）、M3-10（建议 10 场景氛围层）已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
+> 更新：2026-12-30。当前：**M1、M2 已完成；M3 进行中，M3-1（建议 1 我的视角 / 导演视角）、M3-2（建议 2 第二人称叙述 +「你的」状态变化）、M3-3（建议 3 每轮「轮到你了」+ 可点选行动）、M3-4/5（建议 4/5 用户 persona 与内心独白）、M3-7（建议 7 章末第一人称回顾）、M3-10（建议 10 场景氛围层）、M3-A（动态章节导演）已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
 
 ## 状态速览
 
@@ -9,7 +9,7 @@
 | M0 骨架 | engine 纯函数 + SQLite 仓储 + 假 LLM 流水线 + 验收 | **已完成**（提交 `d35e8b8`） |
 | M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 + 首页剧本库 | **已完成（核心闭环 + 收尾批 + 首页/介绍）；分支/正文编辑/swipe/token 流式移入 M2** |
 | M2 长程记忆与可玩性补齐 | M2-1 摘要/FTS/压缩/模型档位（已完成）→ M2-2 回放/分支/回合编辑（已完成）→ M2-3 流式与成本（已完成）→ M2-4 `mode`/多 JSON 剧本包/导入导出/冒险书 | **M2 已完成（M2-1、M2-2、M2-3、M2-4）** |
-| M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式、沉浸感与玩家视角（1→2→3→4/5→7→10）、**动态章节导演（原候选 A）** | **进行中（建议 1、2、3、4/5、7、10 已完成）** |
+| M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式、沉浸感与玩家视角（1→2→3→4/5→7→10）、**动态章节导演（原候选 A）** | **进行中（建议 1、2、3、4/5、7、10 与动态章节导演已完成）** |
 | M4 后置 | **剧本工坊（原候选 B）**、**防技术型剧透后置项（产品稳定后；后端视角过滤/隐藏检查器等）**、桌面壳、原生供应商、扩展、语音图像地图、联机 | 后置 |
 
 范围门禁：每一阶段过不了验收不进入下一阶段；不把 M1 做成第二个 ST。
@@ -110,11 +110,14 @@
 - [ ] 严格知识模式：按角色分别调用、只注入该角色已知事实（成本更高）。
 - [ ] 连续自动演出（AI 连演数回合）及硬停止条件（最大回合、场景目标达成、用户打断）。
 - [ ] 人工评审：固定 10 轮长场景检查一致性、知识泄露、文风。
-- [ ] **动态章节导演（原候选 A；排期 M3，详见后文 A）**：LLM 提醒本场可收尾（带依据、冷却，只建议）→ 用户确认 → 场末摘要 → LLM 生成下一场草案（引用校验 / 可编辑 / 可重抽）→ 确认落库；再做下一章生成。
+- [x] **动态章节导演（原候选 A；M3-A，已完成，详见后文 A 与 docs/DESIGN.md §19.8）**：LLM 提醒本场可收尾（带依据、冷却，只建议）→ 用户确认 → 场末摘要 → LLM 生成下一场草案（引用校验 / 可编辑 / 可重抽）→ 确认落库；再做下一章生成。
+  - **M3-A 落地与验证（2026-12-30）**：schema v8：`chapters.origin` / `scenes.origin`（`manual` / `generated`，默认 manual）+ `director_drafts(id, script_id, kind, status, payload_json, source_json, edited, created_at, updated_at)`；Repo `addChapter` / `addScene` 接受 `origin`、`entryCondition` / `exitCondition`，`updateChapter` / `updateScene` 接受 `origin`；`.lspkg` 导入保留 origin。LLM：`llm.ts` 新增 `WrapHintRequest/Response`、`DirectorDraftRequest/Response`、`buildWrapHintPrompt`（只建议、不替用户结束；JSON `ready` / `reason` / `evidence`）、`buildDraftPrompt`（scene 只引用已有 `chapterId` / `locationId` / `cast`；chapter 输出 `title` / `goal` / `synopsis`）、`parseDirectorJson` / `parseWrapHint` 容错；openAIAdapter 与 runtimeScriptedAdapter 实现 `performWrapHint`（summaryModel 档位，temp 0.2）/ `performDraft`（temp 0.6）。`director.ts`：`askWrapHint`（不写库、不结束；进程内 WeakMap 缓存：同场同回合返回缓存，需至少 1 个新可用回合才再次评估；每场最多 3 次，超出返回缓存并 `limitReached`）、`listDirectorDrafts` / `generateSceneDraft`（以最近已结束场次为基准，可带 `baseSceneId`）/ `generateChapterDraft` / `updateDirectorDraft` / `confirmDirectorDraft` / `discardDirectorDraft`。草案阶段不写章 / 场 / 回合 / 事件；`normalizeSceneDraft` 引用校验（章存在、地点空或存在、cast 全为已有角色去重 ≤8、标题必填 ≤80）、`normalizeChapterDraft`（标题必填 ≤80）；AI 输出非法 → 502 且不新增草案；编辑标记 `edited` 并重跑引用校验；重抽仅替换最新且未编辑的同类型草案，已编辑草案保留并另存新草案；确认时再校验引用，场草案 `addScene({..., origin: "generated"})`（所属章若已 ended 则重新打开，旧场保持 done），章草案 `addChapter({..., origin: "generated"})`；确认 / 废弃后草案退出 active 列表；失败不改剧本数据，仍可手动新建章 / 场。HTTP：`POST /api/scripts/:id/scenes/:sceneId/wrap-hint`、`GET .../director/drafts`、`POST .../director/drafts/scene`（可带 `baseSceneId`）、`POST .../director/drafts/chapter`、`PATCH .../director/drafts/:draftId`（{payload}）、`POST .../director/drafts/:draftId/confirm`、`POST .../director/drafts/:draftId/discard`。前端：舞台 `.stage-actions` 新增「收尾建议」按钮（不自动结束；结果面板显示 ready / reason / evidence / 评估次数或缓存 / cooldown；ready 仅出现「结束本场…」按钮打开现有 EndSceneModal 二次确认；enterStage / goHome / 切分支 / 切场 / 结束清空）；编辑器新增「动态导演」Tab（`director-panel.tsx`）：草案列表（可切换已编辑旧稿）、下一场 / 下一章表单、生成 / 重抽、保存草案修改、确认落库、废弃；章 / 场行显示来源 manual / generated。`tests/m3-director.test.mts` 4 项；全量测试 78 项通过。
+  - **M3-A 真实 UI 验证（2026-12-30，OpenKudo deepseek-v4.1-flash-1214）**：舞台点「收尾建议」第一次 35.5s →「还可以继续探索 / 第 1/3 次评估」+ 依据（s1 仍 open、回合 2 未变、未写事件）；立即再点 0.5s 返回「缓存 · 未再次评估」与「需至少产生 1 个新回合后再评估」；新增真实回合后第 2 次评估 16.4s 仍建议继续；再推进一回合后第 3 次评估 14.0s →「可考虑收尾 / 第 3/3 次评估」+ 依据，出现「结束本场…」按钮；点击只打开「结束本场 · 人物确认」弹层、s1 仍 open；点「确认结束本场」后真实 M2 场 / 章摘要生成。编辑器「动态导演」生成下一场草案（~12.5s，引用现有 c1 / tower 与 3 名角色、群像 2 条），编辑标题 / 目标保存（toast「草案已保存并标记为已编辑…」、API `edited: true`）；重抽（~70s）保留已编辑旧稿并另存新草案；确认旧已编辑草案 → 新场「灯塔地窖 · 账本与楼上的脚步声（我改）」`origin: generated`（场 2→3，章 / 回合 / 事件不变，旧场仍 done；「场」Tab 来源 manual / manual / generated）；生成下一章草案（~75s，「第三章 · 楼梯上的脚步」，`source.baseChapterId = c2`），编辑标题 / 梗概保存并确认 → 新章「第三章 · 楼梯上的脚步（改）」`origin: generated`（章 2→3，场 / 回合 / 事件不变；「章」Tab 来源 manual / manual / generated）；废弃剩余场草案 → active 清空、不创建内容；关闭编辑器后可切到新生成场次，舞台标题正确且「收尾建议」可用；控制台 0 错误；测试 / tsc / M0 验收 / Web 构建 / 来源审计 0 命中均通过。截图：`design/prototype/shots/m3-director-wrap-hint-1440.png`、`m3-director-drafts-1440.png`、`m3-director-chapter-1440.png`、`m3-director-origin-1440.png`、`m3-director-generated-stage-1440.png`。
+  - **M3-A 边界**：收尾建议只作参考、不写库、不自动结束；每场最多 3 次、同回合返回缓存（缓存只在进程内 WeakMap，服务重启即清；按 `branch:scene` 隔离，不跨分支共享）；本场须未结束且至少有 1 个可用回合才可评估；模型不支持 / 失败 → 502 且不占次数；ready / reason 依提示词，模型可能误判，用户仍可随时手动结束。草案只在 `director_drafts`，不进入回合 / 事件 / 章场，确认后才创建且带 `origin = generated`；生成 / 重抽 / 确认时 AI 输出非法或引用不存在 → 502 / 400，不新增 / 修改草案（confirm 时重跑引用校验，若引用对象已被删除 → 400）；场草案确认不检查所属章是否 done（已 done 则重新打开）；重抽只覆盖最新且未编辑的同类型草案；草案为私有工作区，不随 `.lspkg` 导出、不参与分支；不做自动连续生成、不自动替用户创建章场；下一场草案以最近已结束场次为基准（或显式 `baseSceneId`），下一章无前置条件；提示词要求与既有事实 / 人物生死归档状态一致，但不做全自动语义一致性校验；草案表单的章 / 地点 / 人物下拉只提供现有 id，已失效引用显示「已失效引用」并须重选。
 
 ### 沉浸感与玩家视角（用户 2026-12-30 选定，按 1 → 2 → 3 → 4/5 → 7 → 10 顺序）
 
-> 来源：2026-12-30 对「我的角色」的延伸讨论；用户选定以下七项。1–3 先做（复用现有 `playerCharacterId` / `knows` / 状态变化 diff）；4/5 其次；7 依赖 M2 摘要；10 只使用用户上传或内置素材（不引入文生图 / TTS，仍后置）。**进展（2026-12-30）：建议 1（M3-1）、建议 2（M3-2）、建议 3（M3-3）、建议 4/5（M3-4/5）、建议 7（M3-7）、建议 10（M3-10）已完成；沉浸感建议 1–10 全部完成，下一项动态章节导演与生态与打磨。**
+> 来源：2026-12-30 对「我的角色」的延伸讨论；用户选定以下七项。1–3 先做（复用现有 `playerCharacterId` / `knows` / 状态变化 diff）；4/5 其次；7 依赖 M2 摘要；10 只使用用户上传或内置素材（不引入文生图 / TTS，仍后置）。**进展（2026-12-30）：建议 1（M3-1）、建议 2（M3-2）、建议 3（M3-3）、建议 4/5（M3-4/5）、建议 7（M3-7）、建议 10（M3-10）已完成；动态章节导演（M3-A）已完成；沉浸感建议 1–10 全部完成，剩 M3 生态与打磨（PNG/CHARX、输出后处理、严格知识模式、连续自动演出、人工评审）。**
 
 - [x] **建议 1 · 我的视角 / 导演视角开关（信息不对称；当前阶段只做普通用户体验层软锁）**：游玩默认以「我的角色」的认知呈现世界——右栏「线索与事实」只显示 ta 已知（`knows`）的事实、线索与关系变化，未知项留空 /「？？？」/ 传闻；`threads.note`、人物档案等可能带剧透的内容按视角隐藏；主演出提示词约束「未公开事实不得主动剧透」；顶栏可切「导演视角」（看全局），切回「我的视角」时警告 / 二次确认。**不防技术型剧透**：开发者工具、直接读快照 / 上下文检查器 / 解包剧本包得到全量信息是预期行为（快照与检查器当前保持全量）；后端按视角过滤返回、隐藏检查器全知内容、输出防泄露校验等属于更后期（产品稳定后再考虑，**不明确表示不做**）；与 M3「严格知识模式」衔接但不等价。验收：普通用户使用我的视角时默认不显示未公开事实 / 线索备注（界面层），导演视角恢复；不改变事件与事实真源。
   - **M3-1 落地与验证（2026-12-30）**：`packages/web/src/view.ts` 纯函数（defaultViewMode / resolvePlayerView / visibleFactsForView / visibleThreadsForView / visibleOthersForView / visibleDiffRows / relationshipsForView）；沉浸剧本 + 可用我的角色默认「我的视角」，导演剧本 / 无我的角色默认「导演视角」；顶栏 `.view-toggle` 双向 `window.confirm`（无我的角色点击只提示先设置）；「我的视角」下事实仅显示 `knows`，线索备注隐藏，他人档案 / tier / 目标 / 状况 / 携带 / 已知隐藏（只保留在场、地点、情绪、对你的关系），计划中人物隐藏；状态变化抽屉与回合「状态变化 · n」只留我的变化或他人对我的关系变化（`StateDiff.targetId`，撤销保留原始操作序号）；回合 `POST /turns` 与 `/retry` 的 `view: "player"` → `TurnRunner.playerView` → `buildStagePrompt` 仅在「有我的角色且我的视角」追加【我的视角】不主动剧透未公开事实 / 线索备注 / 他人秘密约束，`manifest.playerView` 记录；快照 / 上下文检查器 / 事件 / 事实真源保持全量。新增 `tests/m3-view.test.mts` 5 项（默认 / 回退、右栏过滤、diff 与 targetId、提示词、HTTP view 透传与快照全量），全量测试通过、`tsc`、`build:web`。真实 UI + OpenKodo `openkodo/deepseek-v4.1-flash-1214` 实测：初始导演视角；设置沉浸 + 我的角色雷伊后重新进入默认「我的视角 · 雷伊」；我的视角下角色 5 / 线索与事实 3（线索备注 0、已知事实 1/3、计划中魏斯隐藏）；双向切换 confirm 接受与拒绝保持；真实回合 `status: ok`、`manifest.playerView: true`，全部 12 项 diff 中玩家视角仅可见 2 项（雷伊得知事实，原序号 8/12、12/12），回复未出现未公开事实字符串；沉浸但取消我的角色 → 默认导演视角且点击提示先设置；控制台 0 错误。
@@ -146,11 +149,11 @@
 
 ## 玩法设计预案与排期（原「待评估候选」；2026-12-30 已排期）
 
-> 来源：「把章节导演委托给 LLM，让章节动态地活起来」与「剧本工坊：LLM 抽卡 + 挑选人物 + 锁定我的视角」。以下设计预案与依赖说明保留；**已排期：A 动态章节导演 → M3；B 剧本工坊 → M4**（B 依赖 M3 的 A 与「我的视角」体验层）。都还没有实现，细节在排期实现前可调整。
+> 来源：「把章节导演委托给 LLM，让章节动态地活起来」与「剧本工坊：LLM 抽卡 + 挑选人物 + 锁定我的视角」。以下设计预案与依赖说明保留；**A 动态章节导演已在 M3 实现并验收（M3-A，2026-12-30，见上方施工进展与 docs/DESIGN.md §19.8）；B 剧本工坊 → M4**（B 依赖 A 与「我的视角」体验层）。B 尚未实现，细节在排期实现前可调整。
 
-### A. 动态章节导演（LLM 提醒结束本场 → 用户确认 → LLM 生成下一场 / 下一章）
+### A. 动态章节导演（LLM 提醒结束本场 → 用户确认 → LLM 生成下一场 / 下一章）（M3-A 已完成，2026-12-30）
 
-**结论：可行；已排期 M3（在 M2 的摘要 / 压缩之后）。** 先做「本场结束建议 + 下一场草案」，再做「下一章」。 复用现有章 / 场表行、`Repo.addChapter / addScene / updateScene`、场末 `end-preview / end`；风险中等，核心不在「让模型写下一场」（结构生成本身不难），而在**前文记忆、用户控制权、一致性、可回退**。
+**结论：可行；已作为 M3-A 实现并验收（2026-12-30；实现与验证见上方施工进展与 docs/DESIGN.md §19.8）。** 先做「本场结束建议 + 下一场草案」，再做「下一章」；下述风险与边界保留作设计记录。 复用现有章 / 场表行、`Repo.addChapter / addScene / updateScene`、场末 `end-preview / end`；风险中等，核心不在「让模型写下一场」（结构生成本身不难），而在**前文记忆、用户控制权、一致性、可回退**。
 
 - **前置：前文不在现有上下文里。** 上下文的 `recent` 只带本场最近若干回合，`summaries` 字段存在但**摘要尚未自动生成**（`summaryModel` 已配置未调用；章 / 场 `summary` 靠手填），超预算还会裁剪最旧原文。没有 M2 的场末 / 章末摘要、压缩与 FTS 检索，生成下一场 / 章会缺前情、失忆或超预算。→ 必须先做 M2。
 - **离场 / 达标无法机器判断。** `scene.goal / exitCondition` 是自由文本，没有条件求值器；用户「明确离开当前场景」也要 NL 理解。LLM 的「可以结束了」只能是建议——需带理由与依据、走独立通道或主演出附加 `directorHint`（与正文分离校验）、有冷却 / 每场触发上限；**只有用户确认才可调用 end**，不能自动结束、不能抢导演权。误判会打断探索，所以默认非阻塞提示。

@@ -1,5 +1,5 @@
 // API 客户端：同源 /api（Vite dev 走 proxy，生产由 server 托管）。
-import type { ConnectionTestResult, InnerMonologue, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UserPersona } from "./types.ts";
+import type { ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UserPersona, WrapHintResult } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -27,6 +27,14 @@ export const api = {
   archive: (id: string, charId: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/archive", {}),
   recall: (id: string, charId: string, sceneId: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/recall", { sceneId }),
   suggestions: (id: string, payload: { sceneId: string; turnId?: string }) => request<{ options: SuggestionOption[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/suggestions", payload),
+  // M3-A 动态章节导演：收尾建议与草案
+  wrapHint: (id: string, sceneId: string) => request<WrapHintResult>("POST", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/wrap-hint", {}),
+  directorDrafts: (id: string) => request<{ drafts: DirectorDraft[] }>("GET", "/api/scripts/" + encodeURIComponent(id) + "/director/drafts"),
+  generateSceneDraft: (id: string, baseSceneId?: string) => request<{ draft: DirectorDraft }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/director/drafts/scene", baseSceneId ? { baseSceneId } : {}),
+  generateChapterDraft: (id: string) => request<{ draft: DirectorDraft }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/director/drafts/chapter", {}),
+  updateDirectorDraft: (id: string, draftId: string, payload: SceneDraftPayload | ChapterDraftPayload) => request<{ draft: DirectorDraft }>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/director/drafts/" + encodeURIComponent(draftId), { payload }),
+  confirmDirectorDraft: (id: string, draftId: string) => request<{ draft: DirectorDraft; scene?: SceneSnapshot; chapter?: ChapterSnapshot }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/director/drafts/" + encodeURIComponent(draftId) + "/confirm", {}),
+  discardDirectorDraft: (id: string, draftId: string) => request<{ ok: boolean }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/director/drafts/" + encodeURIComponent(draftId) + "/discard", {}),
   getPersona: () => request<UserPersona>("GET", "/api/settings/persona"),
   savePersona: (patch: Partial<UserPersona>) => request<UserPersona>("PUT", "/api/settings/persona", patch),
   monologues: (id: string) => request<{ monologues: InnerMonologue[] }>("GET", "/api/scripts/" + encodeURIComponent(id) + "/monologues"),

@@ -10,7 +10,7 @@ import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.
 import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
-import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot } from "./types.ts";
+import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -232,6 +232,8 @@ export function App() {
   const [busyMessage, setBusyMessage] = useState("");
   const [stagePreview, setStagePreview] = useState("");
   const [suggestionOptions, setSuggestionOptions] = useState<{ turnId: string; options: SuggestionOption[] } | null>(null);
+  const [wrapHint, setWrapHint] = useState<{ sceneId: string; result: WrapHintResult } | null>(null);
+  const [wrapHintLoading, setWrapHintLoading] = useState(false);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionsOn, setSuggestionsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-suggestions") !== "off"; } catch { return true; } });
   const [composerMode, setComposerMode] = useState<"act" | "monologue">("act");
@@ -268,7 +270,7 @@ export function App() {
   function enterStage(id: string) {
     const same = id === scriptId;
     viewInitRef.current = "";
-    resetSuggestions();
+    resetSuggestions(); resetWrapHint();
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setComposerMode("act"); setMonologues([]);
     if (!same) { setSnap(null); setSceneId(""); }
@@ -277,7 +279,7 @@ export function App() {
     if (same) void loadSnapshot(id, "").catch(e => setError("加载剧本失败：" + (e as Error).message));
   }
   function goHome() {
-    resetSuggestions();
+    resetSuggestions(); resetWrapHint();
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setView("home"); setIntroId(""); setDrawer(null); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
@@ -319,7 +321,7 @@ export function App() {
   }
   async function selectBranch(nextBranchId: string) {
     const prev = branchId;
-    resetSuggestions();
+    resetSuggestions(); resetWrapHint();
     setDialog(null); setDrawer(null); setEditTurnId(null);
     try { await loadSnapshot(scriptId, nextBranchId); showToast("已切换分支"); }
     catch (e) {
@@ -484,6 +486,17 @@ export function App() {
       if (!window.confirm("切回我的视角后，只显示" + myCharacter.name + "已知的事实、线索与关系；未公开信息将被隐藏。确定切换？")) return;
       setViewMode("player"); showToast("已切到我的视角 · " + myCharacter.name);
     }
+  }
+  function resetWrapHint() { setWrapHint(null); setWrapHintLoading(false); }
+  async function requestWrapHint() {
+    if (!scriptId || !scene || sceneDone) return;
+    setWrapHintLoading(true);
+    try {
+      const result = await api.wrapHint(scriptId, scene.id);
+      setWrapHint({ sceneId: scene.id, result });
+      if (result.cached) showToast(result.cooldown || "已复用上次收尾建议"); else showToast("收尾建议已生成（建议仅供参考，不会自动结束本场）");
+    } catch (e) { showToast("收尾建议失败：" + (e as Error).message); }
+    finally { setWrapHintLoading(false); }
   }
   function resetSuggestions() {
     suggestionSeq.current += 1;
@@ -803,7 +816,7 @@ export function App() {
                     {ch.synopsis ? <div className="chapter-meta">{ch.synopsis}</div> : null}
                     <div className="scene-list" id={"scenes-" + ch.id}>
                       {chScenes.map((s, i) => (
-                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { setSceneId(s.id); setMobileNav(false); setDrawer(null); }}>
+                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { setSceneId(s.id); resetWrapHint(); setMobileNav(false); setDrawer(null); }}>
                           <span className="scene-idx">{(["i", "ii", "iii", "iv", "v", "vi"][i] || String(i + 1))}</span><span>{s.title}</span>
                           <span className="scene-state">{scene?.id === s.id ? <><span className="dot warn"></span> 进行中</> : (s.state === "done" ? "已结束" : "未开场")}</span>
                         </button>
@@ -852,6 +865,7 @@ export function App() {
                     <div className="stage-actions">
                       <button className="btn sm ghost" type="button" onClick={() => setDialog("branches")} aria-label="分支与回放"><Icon name="branch" sm />分支</button>
                       <button className="btn sm ghost" type="button" onClick={() => void rollbackLatest()}><Icon name="undo" sm />回退</button>
+                      <button className="btn sm ghost wrap-hint-btn" type="button" disabled={sceneDone || !scene || wrapHintLoading} onClick={() => void requestWrapHint()} title="让 AI 依据本场进度建议是否适合收尾；只建议，不会自动结束本场"><Icon name="clock" sm />{wrapHintLoading ? "评估中…" : "收尾建议"}</button>
                       <button className="btn sm" type="button" disabled={sceneDone || !scene} onClick={() => { if (sceneDone) showToast("本场已结束"); else if (scene) setEndSceneOpen(true); }}><Icon name="flag" sm />{sceneDone ? "本场已结束" : "结束本场"}</button>
                       <button className={"btn sm ghost ambient-toggle" + (ambientActive ? " on" : "")} type="button" aria-pressed={ambientActive} aria-label={ambientActive ? "环境音已开启，点击一键静音" : stageAmbient ? "环境音已关闭，点击开启" : "本场未设置环境音"} disabled={!stageAmbient} title={stageAmbient ? "内置合成环境音（" + ambientLabel(stageAmbient) + "，无外链，默认关闭）" : "本场未设置环境音（在编辑剧本资料 → 场 里选择）"} onClick={toggleAmbient}><span aria-hidden="true">♪</span> 环境音：{ambientActive ? "开" : "关"}</button>
                     </div>
@@ -871,6 +885,19 @@ export function App() {
                     {onstage.length === 0 ? <span className="pill plain">本场未登记在场角色</span> : null}
                   </div>
                 </header>
+                {wrapHint && scene && wrapHint.sceneId === scene.id ? (
+                  <section className={"wrap-hint" + (wrapHint.result.hint.ready ? " ready" : "")} aria-label="本场可收尾建议" role="status">
+                    <div className="wrap-hint-head">
+                      <strong>{wrapHint.result.hint.ready ? "可考虑收尾" : "还可以继续探索"}</strong>
+                      <span className="pill plain">{wrapHint.result.cached ? "缓存 · 未再次评估" : "第 " + wrapHint.result.count + "/" + wrapHint.result.maxHints + " 次评估"}</span>
+                      <button className="btn sm ghost" type="button" onClick={() => setWrapHint(null)}>收起</button>
+                    </div>
+                    <p className="wrap-hint-reason">{wrapHint.result.hint.reason}</p>
+                    {wrapHint.result.hint.evidence ? <p className="wrap-hint-evidence">依据：{wrapHint.result.hint.evidence}</p> : null}
+                    {wrapHint.result.cooldown ? <p className="wrap-hint-note">{wrapHint.result.cooldown}{wrapHint.result.limitReached ? "（已达每场上限，未再次评估）" : ""}</p> : null}
+                    {wrapHint.result.hint.ready ? <div className="wrap-hint-actions"><button className="btn sm" type="button" onClick={() => setEndSceneOpen(true)}><Icon name="flag" sm />结束本场…</button><span className="wrap-hint-note">将打开结束确认与人物去留选择；取消不会结束本场</span></div> : null}
+                  </section>
+                ) : null}
                 {isPlayerView && myCharacter && chapter && chapter.recap ? (
                   <section className="chapter-recap" aria-label="章末第一人称回顾">
                     <div className="chapter-recap-head"><span>章末回顾 · 你的视角</span><span>{chapter.title}</span></div>
@@ -1171,7 +1198,7 @@ export function App() {
       </aside>
       {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
-      {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
+      {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); resetWrapHint(); }} showToast={showToast} /> : null}
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}
