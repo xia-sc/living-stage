@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化、M3-3 建议 3 每轮「轮到你了」+ 可点选行动、M3-4/5 建议 4/5 用户 persona 与内心独白、M3-7 建议 7 章末第一人称回顾、M3-10 建议 10 场景氛围层已完成；沉浸感建议 1–10 全部完成；M3-A 动态章节导演已完成；M3 生态 · PNG / CHARX 角色卡导入导出已完成；M3 生态 · 输出后处理 / 快捷指令 / 演出配置模板 / 主题已完成；M3 生态 · 严格知识模式已完成；M3 生态 · 连续自动演出已完成）；下一项 M3 生态与打磨余下项（人工评审 10 轮）
+## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；下一项：M4 剧本工坊 + 防技术型剧透后置项（产品稳定后再评估）+ 原有后置
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -51,7 +51,8 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
 - **M3 生态 · 输出后处理 / 快捷指令 / 演出配置模板 / 主题（已完成）**：`packages/web/src/polish.ts` 纯函数 / 数据（`normalizeStageText`：去角色名前缀（按已知说者名）、外层引号（仅对白）、Markdown 强调 / 行内代码 / 标题与列表标记、零宽字符、折叠空白；`characterColor(id, index?)` 8 色稳定色板（按人物顺序，哈希兜底）；`QUICK_DIRECTIONS` 5 条（推进时间 / 描写环境 / 制造波折 / 透露线索 / 收束本场）；`PERFORMANCE_TEMPLATES` 5 套（克制悬疑 / 细腻沉浸 / 快节奏 / 轻松日常 / 黑色电影，各含 style / narratorTone）。`App.tsx`：舞台渲染接入展示层清洗与 `.dialogue.colored` + `--speaker-color`（名字 / 左边框 / 头像描边；纸页主题 color-mix 加深；lead 金色被角色色覆盖）；模型与网关弹层新增「舞台显示（立即生效）」：输出后处理 / 按角色着色（默认开，localStorage `lsp-postprocess` / `lsp-colors`，即时生效 + toast）；输入区 `.quick-actions` 重构：「让某人开口」轮换在场角色、切回导演指令并填入「让{名}开口：…」；新增 5 个快捷指令按钮（只填输入框不自动发送，保留 重生成上回合 / 上下文）。`manage.tsx` 剧本信息新增「演出配置模板」按钮行（5 个），只填入 `style` / `narratorTone`，保存剧本信息（既有 PATCH）后生效，不改规则 / 人物 / 事件。主题沿用既有夜幕 / 纸页双主题并验证与角色着色兼容。真实 UI 实测：先用回合正文编辑把米拉第一句改为 `米拉：“**这个时辰不会有人来码头。**…”`（原始数据保留）→ 默认开启时 4 条 `.dialogue.colored`，米拉 `rgb(125,211,252)` / 雷伊 `rgb(134,239,172)` / 塞拉斯 `rgb(253,164,175)`，展示清洗为「这个时辰不会有人来码头。你到底在找什么，雷伊？」；设置里取消两项 → colored 0、名字回主题金 `rgb(233,185,73)`、脏文本原样显示，localStorage off；重新勾选恢复清洗与着色；快捷指令 8 个按钮均按预期填值 / 轮换 / 切回导演指令；细腻沉浸模板填入文风与旁白口吻、保存后 API 更新且 rules 不变；切纸页主题 `data-theme=paper`、4 条着色仍各自不同、切回夜幕；控制台 0 错误；`tests/m3-polish.test.mts` 3 项，全量 84 项通过；详见 [DESIGN.md §19.10](docs/DESIGN.md)。
 - **M3 生态 · 严格知识模式（已完成）**：`packages/server/src/strict.ts`（全局 settings key `strict_knowledge`；`buildStrictCharacterSystem` 单角色上下文：剧本 / 本场公开信息、在场人物名字、本人档案与状态、**仅该角色 `knows` 的事实内容**、本场已公开最近正文；不含世界事实全表 / 他人档案目标 / 线索备注 / 设定库 / 摘要）。`llm.ts` `StageRequest.strictCharacterId?` + `buildStagePrompt` 单人提示（只允许该角色一句 dialogue、只能用上文信息、可 `{blocks:[]}` 沉默）。`engine.ts`：开启时主演出只写旁白 / 动作（主演出的 dialogue 全部丢弃）；对 `scene.cast` 中非玩家、未归档、非 dead / missing / unconscious 的角色逐一调用主演出（单人上下文，每角色最多重试 2 次，仅接受该角色 dialogue 最多 2 条追加在主演出旁白动作之后）；记录 `manifest.strictKnowledge / strictCalls / strictCharacters（spoke / silent / failed）/ usage.strict`；失败或沉默不阻断回合；合并后照常场记校验一次。`onPhase` 增加 strict 阶段提示。HTTP `GET /api/settings/strict` / `PUT {enabled:boolean}`（非布尔 400）；`api.getStrict / saveStrict`；模型与网关弹层新增「严格知识模式（实验性）」checkbox（默认关，切换立即保存 + toast；说明成本约 1 次旁白 + 每角色 1 次 + 场记 1 次，全局开关不随 `.lspkg` 导出）。真实 UI 实测（OpenKudo 1214，清库，沉浸 + 我的角色雷伊）：设置勾选 → toast + API `{enabled:true}`；真实回合 123 秒 → Turn 03 仅主演出 3 条旁白 / 动作 + 米拉 / 塞拉斯各一条对白（无雷伊对白），`manifest.strictKnowledge=true`、`strictCalls=2`、`strictCharacters=[mira spoke, sela spoke]`、`usage.stage=1948 / strict=1829 / scribe=2130` tokens；刷新 UI 后 Turn 03 `.dialogue .name` = [米拉, 塞拉斯]；取消勾选 → toast + API false；控制台 0 错误；`tests/m3-strict.test.mts` 3 项，全量 87 项通过；详见 [DESIGN.md §19.11](docs/DESIGN.md)。
 - **M3 生态 · 连续自动演出（已完成）**：服务端 `POST /api/scripts/:id/auto-run`（SSE：start `{runId,maxTurns,stopOnGoal}` / turn `{index,maxTurns,status,turn,diff}` / stop `{reason,turnsRun,goalHint?,error?}`）：校验场次存在（404）且未结束（400），maxTurns 默认 3、必须 1–5 整数，stopOnGoal 默认 true；循环用导演指令「自动演出（第 i/M 回合）：延续当前情境…不要替玩家角色做决定或发言。」、speaker=director，调用 `TurnRunner.runTurn`（每回合照常走严格知识模式 / 我的视角 / 场记 / 事件 / 记忆压缩）；硬停止：达到 maxTurns（reason max）、`askWrapHint` 返回 ready（reason goal，带 goalHint，不自动结束本场）、用户停止（`POST /api/scripts/:id/auto-run/stop` `{runId}` 标记 cancelled → 下一回合前 aborted，未知 runId 404）、回合 status != ok（reason error，落库失败回合）、本场结束 / 删除（scene-done / error）、连接断开（协作式 stop）。`autoRuns` 为进程内存 runId 表（每回合后清理）；停止为协作式，当前进行中的回合可能完成并写入历史，但不再发起下一回合。`api.postAutoRun` / `api.stopAutoRun`；`App.tsx` 的 `AutoRunModal`：输入区「自动演出」按钮（busy / 已结束禁用）→ 设置最大回合 1–5（默认 3）与「可收尾建议返回可收尾时停止」（默认开）→ 运行中显示第 n/max 回合、已完成数、运行 ID，底部仅「停止自动演出」（Esc / 遮罩 / 关闭只触发停止）；每回合 turn 事件刷新舞台；结束后显示已完成回合数与停止原因（max / goal / aborted / error / scene-done），goal 展示可收尾建议卡片并提示需手动结束本场；关闭弹层仅结束后可用。真实 UI 实测（OpenKudo 1214，demo 沉浸 + 我的角色雷伊）：第一轮设 1 回合 / 关目标停止 → 完成后「已完成 1 回合 / 停止原因：达到最大回合数」，舞台新增 Turn 03（自动演出第 1/1 回合，status ok、10 块），turns 2→3，`s1` 仍 open；第二轮设 3 回合 / 关目标停止 → 运行中点击「停止自动演出」→ 当前第 1/3 回合完成（Turn 04，8 块，status ok）后显示「已完成 1 回合 / 停止原因：用户已停止」，turns 3→4 且等待 4 秒仍为 4（未开始第 2 回合），`s1` open；控制台 0 错误；`tests/m3-auto.test.mts` 3 项，全量 90 项通过；详见 [DESIGN.md §19.12](docs/DESIGN.md)。
-**下一项**：M3 生态与打磨最后一项「人工评审 10 轮长场景（一致性 / 知识泄露 / 文风）」；其余沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、生态打磨、严格知识模式与连续自动演出已完成；状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M3 生态 · 人工评审（已完成）**：`packages/server/src/review.ts`（固定 10 轮 `REVIEW_FIXED_TURNS`：7 条导演指令 + 3 条雷伊玩家行动，全部 view=player；`collectReviewTurn`、`reviewChecks` 确定性检查——状态 / 非法块 / 死亡或失踪 / 不在场 / 替玩家发言 / 角色说出自己不知道且未公开的事实（初始 knows / 事实表逐字匹配，公开后不误报）/ 旁白提前揭示玩家未知事实 / 未公开线索备注 / 重复句 / 格式残留 / 空回合 / 长度异常 / 重放不一致；`renderReviewMarkdown` 报告）。`llm.ts` 新增 `ReviewRequest / ReviewResponse`、`buildReviewPrompt`、`parseReviewResult` 与 `performReview`（OpenAI 适配器用 summaryModel temp 0.2；脚本化适配器确定性返回；容错 JSON、分数截断、缺 verdict 按分数推导）。`scripts/m3-review.mts`：内存库 `createScript(demoInput())` 0 回合 → 临时服务 → immersive + 雷伊 → 固定 10 轮 → `verifyReplay` → 确定性检查 → LLM 辅助评审 → 写 `docs/audit/m3-review-YYYYMMDD.md`（`--out` 可指定；不动磁盘 DB、不留服务）。真实运行（OpenKudo 1214）：10/10 回合 ok（块数 6/7/6/8/9/8/11/12/13/13、字数 354–810/回合、41–94 秒/轮，总计约 12 分钟），写入 10 回合；重放一致；确定性 一致性 0 / 知识泄露 0 / 文风 0；统计 93 块、旁白 2116 / 动作 1091 / 对白 1471 字、平均 468 字/回合、对白占比 31%。LLM 辅助评审 `warn`（88 / 80 / 80）；人工复核 **通过（WARN，非阻断）**：米拉提账本源于 Turn 09 固定输入要求（非越界）、括号格式为报告 `renderBlocks()` 展示包装假阳性；真实问题为动作 / 比喻重复与轻微调度 / 旁白补设定，记录为后续打磨项。报告：`docs/audit/m3-review-20261230.md`；`tests/m3-review.test.mts` 3 项，全量 93 项通过；详见 [DESIGN.md §19.13](docs/DESIGN.md)。
+**下一项**：M4 剧本工坊 + 防技术型剧透后置项（产品稳定后再评估，不是明确不做）+ 原有后置（详见 ROADMAP M4 与候选 B 设计）；M1–M3 全部已完成，状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -96,12 +97,12 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
-packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts summaries.ts director.ts cards.ts strict.ts
+packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts summaries.ts director.ts cards.ts strict.ts review.ts
 packages/web/src/       main.tsx App.tsx manage.tsx director-panel.tsx card-files.ts polish.ts api.ts view.ts atmosphere.ts ambient.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
-docs/                   设计文档 DESIGN.md、audit/ 审计记录
+docs/                   设计文档 DESIGN.md、audit/ 审计记录（含 m3-review-20261230.md）；scripts/m3-review.mts 人工评审脚本
 ROADMAP.md              路线图（M1–M4 与验收）
 AGENTS.md               项目规矩（版权红线 / 技术约束 / 验证命令）
 scripts/audit-source.mts  来源重合审计
@@ -109,7 +110,7 @@ tests/                  engine.test.mts server.test.mts server-http.test.mts m1-
 scripts/m0-acceptance.mts
 ```
 
-## 下一步（M3 余下）
+## 下一步（M4）
 
 - M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）、建议 7（章末第一人称回顾）、建议 10（场景氛围层）已完成——沉浸感与玩家视角建议 1–10 全部完成；
-- 下一项：M3 生态与打磨最后一项「人工评审 10 轮长场景（一致性 / 知识泄露 / 文风）」；其余沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、生态打磨、严格知识模式与连续自动演出已完成；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- 下一项：M4 剧本工坊（轻量版）与防技术型剧透后置项（产品稳定后再评估，不是明确不做）+ 原有后置；M1–M3 已全部完成（含人工评审 10 轮），剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。

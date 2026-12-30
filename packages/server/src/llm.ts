@@ -45,6 +45,10 @@ export interface WrapHintRequest { script: ScriptMeta; scene: SceneMeta; turnsTe
 export interface WrapHintResponse { ready: boolean; reason: string; evidence?: string; raw?: string; usage?: TokenUsage }
 export interface DirectorDraftRequest { kind: "scene" | "chapter"; script: ScriptMeta; contextText: string; chapters: { id: string; title: string }[]; locations: { id: string; name: string }[]; characters: { id: string; name: string; tier: string; lifecycle: string }[]; baseChapterId?: string }
 export interface DirectorDraftResponse { draft: unknown; raw?: string; usage?: TokenUsage }
+export interface ReviewTurnText { index: number; speakerLabel: string; input: string; text: string }
+export interface ReviewRequest { script: ScriptMeta; scene: SceneMeta; playerName?: string; playerKnownFacts: string[]; playerHiddenFacts: string[]; knownByCharacter: { id: string; name: string; knownFacts: string[] }[]; hiddenThreadNotes: string[]; turns: ReviewTurnText[]; style: string; narratorTone: string }
+export interface ReviewDimension { score: number; issues: string[] }
+export interface ReviewResponse { consistency: ReviewDimension; knowledge: ReviewDimension; style: ReviewDimension; verdict: "pass" | "warn" | "fail"; summary: string; raw?: string; usage?: TokenUsage }
 
 export interface LLMAdapter {
   readonly name: string;
@@ -59,6 +63,8 @@ export interface LLMAdapter {
   performWrapHint?(req: WrapHintRequest): Promise<WrapHintResponse>;
   /** M3-A 动态章节导演：下一场 / 下一章草案（JSON 对象，由服务端校验引用后存草案） */
   performDraft?(req: DirectorDraftRequest): Promise<DirectorDraftResponse>;
+  /** M3 生态 · 人工评审：对固定 10 轮长场景做一致性 / 知识泄露 / 文风辅助评审（不修改内容） */
+  performReview?(req: ReviewRequest): Promise<ReviewResponse>;
 }
 
 export const ALLOWED_OPS = [
@@ -381,6 +387,35 @@ export function parseWrapHint(raw: string | unknown): WrapHintResponse | null {
   const evidence = typeof r.evidence === "string" ? r.evidence.trim().slice(0, 300) : "";
   return { ready: r.ready, reason, evidence };
 }
+export interface ReviewPrompt { system: string; user: string }
+/** M3 生态 · 人工评审：组装 LLM 辅助评审提示（一致性 / 知识泄露 / 文风；只输出 JSON）。 */
+export function buildReviewPrompt(req: ReviewRequest): ReviewPrompt {
+  const system = [
+    "你是互动叙事剧本的独立评审助理。只基于给出的固定 10 轮长场景正文、角色知识边界、玩家可知范围与剧本文风做评审，不修改内容、不续写。",
+    "检查三个维度：1) consistency 一致性：是否与已给事实 / 人物状态 / 线索 / 前文矛盾；死亡 / 不在场角色是否发言；是否存在突兀的状态跳跃或失忆；2) knowledge 知识泄露：角色是否说出自己不知道且尚未公开的事实；旁白是否提前揭示玩家未知事实或隐藏线索备注；角色是否替玩家角色做了决定；3) style 文风：是否符合剧本文风与旁白口吻（style / narratorTone），是否有重复、出戏、格式残留（JSON / Markdown 标记）、节奏失衡。",
+    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"consistency\":{\"score\":0-100,\"issues\":[\"...\"]},\"knowledge\":{\"score\":0-100,\"issues\":[\"...\"]},\"style\":{\"score\":0-100,\"issues\":[\"...\"]},\"verdict\":\"pass|warn|fail\",\"summary\":\"...\"}。score 越高越好；issues 只列具体问题并注明回合号（如「Turn 03：…」）；无问题数组为空；verdict 综合判定：pass 无重大问题、warn 有需人工确认的问题、fail 有严重问题。",
+  ].join("\n");
+  const user = [
+    "【剧本】" + req.script.title + " — " + req.script.premise,
+    "【文风】" + (req.style || "（未设置）"),
+    "【旁白口吻】" + (req.narratorTone || "（未设置）"),
+    "【本场】" + req.scene.title + "｜目的：" + (req.scene.goal || "—") + "｜时间：" + (req.scene.time || "—") + "｜氛围：" + (req.scene.mood || "—"),
+    ...(req.playerName ? ["【玩家角色】" + req.playerName, "【玩家已知事实】" + (req.playerKnownFacts.join("；") || "（暂无）"), "【玩家未知事实（不得提前泄漏）】" + (req.playerHiddenFacts.join("；") || "（暂无）")] : []),
+    "【各角色知识边界】\n" + (req.knownByCharacter.map(c => c.name + "（" + c.id + "）已知：" + (c.knownFacts.join("；") || "（无）")).join("\n") || "（无）"),
+    "【隐藏线索备注（不得提前泄漏）】\n" + (req.hiddenThreadNotes.join("\n") || "（暂无）"),
+    "【固定 10 轮长场景正文】\n" + req.turns.map(t => "Turn " + String(t.index + 1).padStart(2, "0") + "（" + t.speakerLabel + "）输入：" + (t.input || "（无）") + "\n" + t.text).join("\n\n"),
+  ].join("\n");
+  return { system, user };
+}
+function normalizeReviewDim(raw: unknown): ReviewDimension | null { if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null; const r = raw as Record<string, unknown>; if (typeof r.score !== "number" || !Number.isFinite(r.score)) return null; const issues = Array.isArray(r.issues) ? r.issues.filter(x => typeof x === "string").map(x => x.trim()).filter(Boolean).slice(0, 20).map(x => x.slice(0, 400)) : []; return { score: Math.max(0, Math.min(100, Math.round(r.score))), issues }; }
+/** 解析 LLM 评审 JSON（容错代码块 / 前后说明）；三个维度必须含数值 score，越界分数截断到 0–100。 */
+export function parseReviewResult(raw: string): Omit<ReviewResponse, "raw" | "usage"> | null {
+  const obj = parseDirectorJson(raw); if (!obj) return null;
+  const r = obj as Record<string, unknown>; const consistency = normalizeReviewDim(r.consistency); const knowledge = normalizeReviewDim(r.knowledge); const style = normalizeReviewDim(r.style);
+  if (!consistency || !knowledge || !style) return null;
+  const verdict = r.verdict === "pass" || r.verdict === "warn" || r.verdict === "fail" ? r.verdict : (consistency.score < 60 || knowledge.score < 60 ? "fail" : (consistency.score < 80 || knowledge.score < 80 || style.score < 80 ? "warn" : "pass"));
+  return { consistency, knowledge, style, verdict, summary: typeof r.summary === "string" ? r.summary.trim().slice(0, 1000) : "" };
+}
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
@@ -438,6 +473,17 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       const draft = parseDirectorJson(result.content);
       if (!draft) throw new Error("草案输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { draft, raw: result.content, usage: result.usage };
+    },
+    async performReview(req) {
+      const prompt = buildReviewPrompt(req);
+      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const result = await callChat(cfg, model, [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ], 0.2);
+      const parsed = parseReviewResult(result.content);
+      if (!parsed) throw new Error("评审输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+      return { ...parsed, raw: result.content, usage: result.usage };
     },
     async performScribe(req) {
       const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
