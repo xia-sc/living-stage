@@ -227,3 +227,10 @@
 - `shots/m3-cards-export-1440.png` 编辑剧本资料「人物」Tab：雷伊行上传头像（toast「头像已更新」）后新增导出格式下拉（PNG 角色卡 / CHARX 角色卡 / CCv3 JSON）与「导出角色卡」链接
 - `shots/m3-cards-import-png-1440.png` 导入资料弹层：选择独立构造的 PNG 外部规范样例 card-visitor.png → 预览「雾港访客 / PNG（ccv3）」、1 个角色档案 + 1 条设定、导入按钮
 - `shots/m3-cards-import-charx-1440.png` 导入资料弹层：选择 CHARX 样例 card-icon.charx → 预览「带图标的访客 / CHARX（CCv3）」、图标缩略图（56px）、1 条设定、导入按钮
+
+### 10.16 M3 生态打磨（2026-12-30；真实 UI 验收，本地 scripted）
+
+- `shots/m3-polish-stage-1440.png` 舞台：按角色着色开启（米拉蓝 / 雷伊绿 / 塞拉斯粉，名字 / 左边框 / 头像描边），米拉被编辑过的含 `米拉：“**…**”` 对白在展示层清洗为「这个时辰不会有人来码头。你到底在找什么，雷伊？」；输入区快捷指令行（让某人开口 / 推进时间 / 描写环境 / 制造波折 / 透露线索 / 收束本场 / 重生成上回合 / 上下文）
+- `shots/m3-polish-settings-1440.png` 模型与网关弹层「舞台显示（立即生效）」：输出后处理 / 按角色着色两个 checkbox 默认勾选与说明
+- `shots/m3-polish-editor-template-1440.png` 编辑剧本资料 → 剧本信息：演出配置模板行（克制悬疑 / 细腻沉浸 / 快节奏 / 轻松日常 / 黑色电影），点击「细腻沉浸」后文风 / 旁白口吻输入框已填入对应文案
+- `shots/m3-polish-paper-1440.png` 纸页主题下舞台：data-theme=paper、4 条角色着色仍各自不同（color-mix 加深），快捷指令与输入区不变

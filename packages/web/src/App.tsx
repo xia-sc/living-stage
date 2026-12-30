@@ -1,6 +1,6 @@
 // 幕间 · M1 舞台（React + Vite）。界面按 design/prototype 定稿实现，数据来自 /api。
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
@@ -8,6 +8,7 @@ import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshi
 import type { ViewMode } from "./view.ts";
 import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.ts";
 import { parseCharacterCardFile, cardDataOf } from "./card-files.ts";
+import { QUICK_DIRECTIONS, characterColor, normalizeStageText } from "./polish.ts";
 import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
@@ -92,7 +93,7 @@ function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean
   );
 }
 
-function SettingsModal({ onClose, showToast }: { onClose: () => void; showToast: (m: string) => void }) {
+function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:3425/v1");
@@ -144,6 +145,10 @@ function SettingsModal({ onClose, showToast }: { onClose: () => void; showToast:
         <div className="tier-row"><span className="tier-name">max_tokens<small>0 = 不传（由模型决定）</small></span><input className="input" type="number" min={0} step={64} aria-label="输出 token 上限" value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
         <div className="tier-row"><span className="tier-name">reasoning<small>推理强度（reasoning_effort）</small></span><select className="input" aria-label="推理强度" value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">默认（不传）</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
         <div className="help">主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。</div></div>
+      <div className="field"><span className="flabel">舞台显示（立即生效）</span>
+        <label className="check-row"><input type="checkbox" checked={postprocessOn} onChange={(e) => onPostprocessChange(e.target.checked)} aria-label="输出后处理" /><span>输出后处理：清洗 AI 输出的角色名前缀、外层引号、Markdown 标记与多余空白（仅展示层，不改原文 / 存档）</span></label>
+        <label className="check-row"><input type="checkbox" checked={colorsOn} onChange={(e) => onColorsChange(e.target.checked)} aria-label="按角色着色" /><span>按角色着色：对白按角色使用不同颜色（名字 / 左边框 / 头像描边）；关闭则沿用主题金色</span></label>
+        <div className="help">两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。</div></div>
       <div className="field"><span className="flabel">连接测试</span>
         <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
           <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
@@ -247,6 +252,8 @@ export function App() {
   const [wrapHintLoading, setWrapHintLoading] = useState(false);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionsOn, setSuggestionsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-suggestions") !== "off"; } catch { return true; } });
+  const [postprocessOn, setPostprocessOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-postprocess") !== "off"; } catch { return true; } });
+  const [colorsOn, setColorsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-colors") !== "off"; } catch { return true; } });
   const [composerMode, setComposerMode] = useState<"act" | "monologue">("act");
   const [monologues, setMonologues] = useState<InnerMonologue[]>([]);
   const [ambientOn, setAmbientOn] = useState(false);
@@ -274,6 +281,7 @@ export function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const suggestionSeq = useRef(0);
+  const quickSpeakerRef = useRef(-1);
   const ambientRef = useRef<{ stop: () => void } | null>(null);
   const ambientSceneKeyRef = useRef("");
 
@@ -519,6 +527,14 @@ export function App() {
     try { localStorage.setItem("lsp-suggestions", enabled ? "on" : "off"); } catch { /* ignore */ }
     if (!enabled) resetSuggestions();
   }
+  function setPostprocess(enabled: boolean) {
+    setPostprocessOn(enabled); try { localStorage.setItem("lsp-postprocess", enabled ? "on" : "off"); } catch { /* ignore */ }
+    showToast(enabled ? "输出后处理已开启" : "输出后处理已关闭（显示原始文本）");
+  }
+  function setSpeakerColors(enabled: boolean) {
+    setColorsOn(enabled); try { localStorage.setItem("lsp-colors", enabled ? "on" : "off"); } catch { /* ignore */ }
+    showToast(enabled ? "按角色着色已开启" : "按角色着色已关闭");
+  }
   async function requestSuggestions(turnId: string, sceneIdArg: string) {
     if (!scriptId) return;
     const seq = suggestionSeq.current + 1; suggestionSeq.current = seq;
@@ -753,7 +769,7 @@ export function App() {
             </main>
           )}
         </div>
-        {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+        {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} /> : null}
         {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
         <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
       </>
@@ -936,15 +952,18 @@ export function App() {
                         {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? "导演" : turn.speaker === "narrator" ? "旁白" : ((turn.speaker === playerId ? "我 · " : "") + (characterMap.get(turn.speaker)?.name || "用户"))}</span><span>{turn.input}</span></div> : null}
                         <div className="blocks">
                           {turn.blocks.map((b, i) => {
-                            if (b.kind === "narration") return <p className="narration" key={i}>{b.text}</p>;
-                            if (b.kind === "action") return <p className="action" key={i}>{b.text}</p>;
+                            if (b.kind === "narration") { const text = postprocessOn ? normalizeStageText(b.text, "narration") : b.text; return <p className="narration" key={i}>{text || b.text}</p>; }
+                            if (b.kind === "action") { const text = postprocessOn ? normalizeStageText(b.text, "action") : b.text; return <p className="action" key={i}>{text || b.text}</p>; }
                             const c = characterMap.get(b.characterId);
                             const role = isPlayerView && b.characterId !== playerId ? "" : String((c?.profile as Record<string, unknown> | undefined)?.role || "");
+                            const speakerName = c?.name || b.characterId;
+                            const color = colorsOn ? characterColor(b.characterId, characters.findIndex(x => x.id === b.characterId)) : "";
+                            const lineText = postprocessOn ? normalizeStageText(b.text, "dialogue", speakerName) : b.text;
                             return (
-                              <div key={i} className={"dialogue" + (c?.tier === "lead" ? " lead" : "")}>
+                              <div key={i} className={"dialogue" + (c?.tier === "lead" ? " lead" : "") + (colorsOn ? " colored" : "")} style={color ? ({ "--speaker-color": color } as CSSProperties) : undefined}>
                                 <span className="avatar" aria-hidden="true">{c?.avatar ? <img src={c.avatar} alt="" /> : (c?.name || "?").slice(0, 1)}</span>
-                                <div><div className="speaker"><span className="name">{c?.name || b.characterId}</span>{role ? <span className="sub">{role}</span> : null}</div>
-                                  <p className="line">“{b.text}”</p></div>
+                                <div><div className="speaker"><span className="name">{speakerName}</span>{role ? <span className="sub">{role}</span> : null}</div>
+                                  <p className="line">“{lineText || b.text}”</p></div>
                               </div>
                             );
                           })}
@@ -1002,8 +1021,8 @@ export function App() {
                   placeholder={sceneDone ? (composerIsMonologue ? "本场已结束，不能再记录心声" : "本场已结束，不能再发送回合") : composerIsMonologue ? "写下「" + (myCharacter?.name || "你") + "」的心里话（仅你可见，不会出现在舞台正文，不影响状态）……（Ctrl + Enter 保存）" : playerId && speaker === playerId ? "以 " + (characterMap.get(speaker)?.name || "我的角色") + " 的身份说话或行动……（Ctrl + Enter 发送）" : "写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"}></textarea>
                 <div className="composer-foot">
                   <div className="quick-actions">
-                    <button className="quick" type="button" onClick={() => { setInput("推进时间：让场景自然过渡，写出环境的细微变化。"); if (inputRef.current) inputRef.current.focus(); }}><Icon name="clock" sm />推进时间</button>
-                    <button className="quick" type="button" onClick={() => { showToast("先选说者，再写一句让谁开口的指令"); if (inputRef.current) inputRef.current.focus(); }}><Icon name="users" sm />让某人开口</button>
+                    <button className="quick" type="button" aria-label="快捷指令：让某人开口" onClick={() => { const names = onstage.map(c => c.name); if (!names.length) { showToast("本场没有在场角色"); return; } quickSpeakerRef.current = (quickSpeakerRef.current + 1) % names.length; const nm = names[quickSpeakerRef.current]!; setComposerMode("act"); setSpeaker("director"); setInput("让" + nm + "开口：就当前的情境说一句自然的话。"); if (inputRef.current) inputRef.current.focus(); showToast("已填入：让 " + nm + " 开口"); }}><Icon name="users" sm />让某人开口</button>
+                    {QUICK_DIRECTIONS.map(q => <button key={q.id} className="quick" type="button" aria-label={"快捷指令：" + q.label} onClick={() => { setComposerMode("act"); setInput(q.text); if (inputRef.current) inputRef.current.focus(); }}><Icon name={q.icon} sm />{q.label}</button>)}
                     <button className="quick" type="button" onClick={() => { if (!latestTurn) { showToast("没有可重生成的回合"); return; } if ((latestTurn.stateResult?.status || "ok") === "replaced") { showToast("该回合已被替换"); return; } setRegenTurnId(latestTurn.id); }}><Icon name="refresh" sm />重生成上回合</button>
                     <button className="quick" type="button" onClick={() => setDrawer({ kind: "inspector" })}><Icon name="layers" sm />上下文</button>
                   </div>
@@ -1213,7 +1232,7 @@ export function App() {
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}
-      {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+      {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} /> : null}
       {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
     </>

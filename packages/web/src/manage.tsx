@@ -5,6 +5,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { api } from "./api.ts";
 import { AMBIENT_PRESETS, BACKGROUND_PRESETS, backgroundImageFor } from "./atmosphere.ts";
 import { DirectorPanel } from "./director-panel.tsx";
+import { PERFORMANCE_TEMPLATES } from "./polish.ts";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot, UserPersona } from "./types.ts";
 
 function Ico({ name, sm }: { name: string; sm?: boolean }) {
@@ -457,6 +458,13 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           </div>
           <label>文风<input name="style" defaultValue={snap.script.style} /></label>
           <label>旁白口吻<input name="narratorTone" defaultValue={snap.script.narratorTone} /></label>
+          <div className="mf-full perf-templates" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            <span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>演出配置模板（一键套用文风与旁白口吻，再点「保存剧本信息」生效）</span>
+            <div className="perf-template-row" style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+              {PERFORMANCE_TEMPLATES.map(t => <button key={t.id} className="btn sm ghost perf-template" type="button" title={t.hint + "｜文风：" + t.style + "｜旁白：" + t.narratorTone} aria-label={"套用演出模板：" + t.label} onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement | null; if (!row) return; const inputs = Array.from(row.querySelectorAll("input")); const styleEl = inputs.find(x => x.getAttribute("name") === "style") as HTMLInputElement | undefined; const toneEl = inputs.find(x => x.getAttribute("name") === "narratorTone") as HTMLInputElement | undefined; if (styleEl) styleEl.value = t.style; if (toneEl) toneEl.value = t.narratorTone; showToast("已套用演出模板：" + t.label + "（点「保存剧本信息」生效）"); }}>{t.label}</button>)}
+            </div>
+            <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>模板只填充「文风」与「旁白口吻」两个字段，不修改规则、人物或已有事件；保存后主演出提示词与后续回合采用新的演出口径。</span>
+          </div>
           <label className="mf-full">剧本类型<select name="mode" defaultValue={snap.script.mode === "immersive" ? "immersive" : "director"}><option value="director">导演剧本（全知视角）</option><option value="immersive">沉浸剧本（以我的角色为中心）</option></select></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>剧本类型用于剧本库标记与筛选（导演 / 沉浸）。沉浸剧本建议同时设置「我的角色」；动态章节导演草案在「动态导演」分区生成、编辑，确认后才落库。</div>
           <label className="mf-full">我的角色（只有你能扮演；AI 不会替 ta 说话或做决定）<select name="playerCharacterId" defaultValue={snap.script.playerCharacterId || ""}><option value="">不设置（只当导演或旁观）</option>{snap.characters.map(c => <option key={c.id} value={c.id}>{c.name}{c.tier === "bit" ? "（场次人物）" : ""}</option>)}</select></label>

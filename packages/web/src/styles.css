@@ -725,3 +725,12 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
   .draft-title { max-width: 150px; }
   .draft-item { flex-wrap: wrap; border-radius: 10px; }
 }
+
+/* M3 生态打磨：按角色着色 / 后处理设置 */
+.dialogue.colored { border-left: 2px solid var(--speaker-color, var(--border)); padding-left: 10px; }
+.dialogue.colored .avatar { border-color: var(--speaker-color, var(--border)); }
+.dialogue.colored .speaker .name { color: var(--speaker-color, var(--accent-2)); }
+.dialogue.colored.lead .speaker .name { color: var(--speaker-color, var(--accent-2)); }
+[data-theme="paper"] .dialogue.colored .speaker .name { color: color-mix(in srgb, var(--speaker-color, #333) 55%, #1a1a2e); }
+.check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-2); line-height: 1.6; margin: 4px 0; cursor: pointer; }
+.check-row input { width: auto; margin-top: 3px; flex: none; }
