@@ -7,14 +7,15 @@ import { ALLOWED_OPS, extractStagePreview, renderBlocks, type LLMAdapter, type S
 import { generateSceneMemory } from "./summaries.ts";
 import type { Repo } from "./repo.ts";
 import { getPersona } from "./persona.ts";
+import { buildStrictCharacterSystem, getStrictMode } from "./strict.ts";
 
 export interface RunTurnInput {
   scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
   budget?: Partial<Budget>;
   /** M2-3：主演出流式草稿回调（仅展示，不落库；最终以整段 JSON 校验为准） */
   onStagePreview?: (preview: string) => void;
-  /** M2-3：阶段提示（stage → scribe） */
-  onPhase?: (phase: "stage" | "scribe") => void;
+  /** M2-3：阶段提示（stage → strict → scribe） */
+  onPhase?: (phase: "stage" | "strict" | "scribe") => void;
   /** M3 建议 1：我的视角（主演出不主动剧透未公开事实 / 线索 / 他人秘密；不影响事件与事实真源） */
   playerView?: boolean;
   /** 用户/测试可显式给出操作，跳过场记调用（例如用户手改状态走 applyUserOps） */
@@ -31,6 +32,7 @@ export interface RunTurnResult {
 }
 
 const MAX_NEW_BIT_PER_SCENE = 3;
+function sumUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined { if (!b) return a; if (!a) return b; return { promptTokens: a.promptTokens + b.promptTokens, completionTokens: a.completionTokens + b.completionTokens, totalTokens: a.totalTokens + b.totalTokens }; }
 
 export class TurnRunner {
   private repo: Repo;
@@ -56,6 +58,7 @@ export class TurnRunner {
     const turns = this.repo.listTurns(branchId);
     const lore = this.repo.listLore(scriptId);
     const threads = this.repo.listThreads(scriptId);
+    const strictMode = getStrictMode(this.repo);
     const usableSceneTurns = turns.filter(t => t.sceneId === scene.id && ((((t.stateResult as { status?: string } | null)?.status) || "ok") === "ok"));
     // ---- M2 FTS5 设定检索：场次 / 地点 / 人物（含别名）文本 → bm25 排序；constant 设定始终保留，无命中回退旧关键词启发式 ----
     const locName = this.repo.listLocations(scriptId).find(l => l.id === scene.locationId)?.name || "";
@@ -108,16 +111,17 @@ export class TurnRunner {
       systemText += "\n\n【你的心声（仅你可见，其他角色不可知）】\n" + joined + "\n以上是你的内心活动，不是公开台词：其他角色不知道，不得在旁白、对白或舞台说明中引用、转述，或据此让任何 NPC 知晓或改变行为；只可作为你的心境背景。";
     }
 
+    if (strictMode) systemText += "\n\n【严格知识模式】本轮主演出只写旁白（narration）与舞台说明（action），不要输出任何 dialogue 块；各角色台词将由系统按角色各自独立的可知范围分别生成。";
     const turnIndex = turns.length;
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
       id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
-      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length }, createdAt: new Date().toISOString(),
+      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode }, createdAt: new Date().toISOString(),
     };
 
     let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;
     let stageErr = "";
-    const usage: { stage?: TokenUsage; scribe?: TokenUsage } = {};
+    const usage: { stage?: TokenUsage; scribe?: TokenUsage; strict?: TokenUsage } = {};
     for (let attempt = 0; attempt < 2 && !stageRes; attempt++) {
       let raw = "";
       try {
@@ -137,10 +141,35 @@ export class TurnRunner {
       this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: stageErr }] };
     }
-    const blockErrors = validateStageBlocks(state, scene.cast, stageRes.blocks, playerId ? [playerId] : []);
-    made.blocks = stageRes.blocks;
+    let mergedBlocks: StageBlock[] = stageRes.blocks;
+    if (strictMode) {
+      const merged: StageBlock[] = stageRes.blocks.filter(b => b.kind !== "dialogue");
+      const results: { id: string; name: string; status: string; usage?: TokenUsage }[] = [];
+      const eligibleIds = Array.from(new Set(scene.cast.filter(cid => cid !== playerId && (() => { const c = chars.find(x => x.id === cid); if (!c || c.lifecycle === "archived") return false; const cs = state.characters[cid]; return !!cs && cs.aliveStatus !== "dead" && cs.aliveStatus !== "missing" && cs.aliveStatus !== "unconscious"; })())));
+      const recentText = recent.slice(-6).map(t => "#" + t.index + " " + t.text).join("\n").slice(0, 3000);
+      input.onPhase?.("strict");
+      for (const cid of eligibleIds) {
+        const c = chars.find(x => x.id === cid)!; const cs = state.characters[cid];
+        const knownFacts = (cs?.knows || []).map(fid => state.facts[fid]?.content || "").filter(Boolean).slice(0, 30);
+        const strictSystem = buildStrictCharacterSystem({ script, scene, character: c, state: cs, knownFacts, recentText, castNames: scene.cast.map(id => characterNames[id] || id), locationName: locName });
+        let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
+        for (let attempt = 0; attempt < 2 && !got; attempt++) {
+          try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid }); } catch { /* retry once */ }
+        }
+        if (!got) { results.push({ id: cid, name: c.name, status: "failed" }); continue; }
+        if (got.usage) usage.strict = sumUsage(usage.strict, got.usage);
+        const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2);
+        for (const l of lines) merged.push({ kind: "dialogue", characterId: cid, text: l.text.trim() });
+        results.push({ id: cid, name: c.name, status: lines.length ? "spoke" : "silent", ...(got.usage ? { usage: got.usage } : {}) });
+      }
+      mergedBlocks = merged;
+      (made.manifest as Record<string, unknown>).strictCharacters = results;
+      (made.manifest as Record<string, unknown>).strictCalls = eligibleIds.length;
+    }
+    const blockErrors = validateStageBlocks(state, scene.cast, mergedBlocks, playerId ? [playerId] : []);
+    made.blocks = mergedBlocks;
     input.onPhase?.("scribe");
-    const turnText = renderBlocks(stageRes.blocks, characterNames).slice(0, 3000);
+    const turnText = renderBlocks(mergedBlocks, characterNames).slice(0, 3000);
 
     let scribeRaw: string | undefined = undefined;
     let scribeError = "";

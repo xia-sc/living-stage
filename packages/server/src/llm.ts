@@ -9,6 +9,8 @@ export interface StageRequest {
   playerId?: string;
   /** M3 建议 1：我的视角（只把玩家已知事实当确定信息，不主动剧透未公开事实 / 线索 / 他人秘密） */
   playerView?: boolean;
+  /** M3 生态 · 严格知识模式：本轮为单个角色单独调用时填写该角色 id（只允许输出该角色的一句对话） */
+  strictCharacterId?: string;
 }
 export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
 export interface StageResponse { blocks: StageBlock[]; raw?: string; usage?: TokenUsage }
@@ -223,6 +225,13 @@ export interface StagePrompt { system: string; user: string }
 
 /** 组装主演出的 system/user 消息：用户角色只由用户扮演（从 AI 可对白名单里排除并写明硬规则）；用户以该角色发言时调整输入标注。 */
 export function buildStagePrompt(req: StageRequest): StagePrompt {
+  if (req.strictCharacterId) {
+    const sid = req.strictCharacterId; const sname = req.characterNames[sid] || sid;
+    const system = req.systemText
+      + "\n\n【严格知识模式 · 单人视角】本轮只为角色「" + sname + "」（" + sid + "）生成对白。你只能使用上文列出的信息（该角色亲口知道的事实、自身状态、公开场景与本场已公开正文）；不得引用、猜中或暗示未列出的真相、他人秘密、线索备注、设定库或全知事实；不得替其他角色发言，不写旁白或动作。"
+      + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"dialogue\",\"characterId\":\"" + sid + "\",\"text\":\"...\"}]}；text 是一句符合该角色身份与处境的发言（≤80 字）；若本轮 ta 不适合开口，输出 {\"blocks\":[]}。";
+    return { system, user: "【本轮输入·" + req.speaker + "】" + req.userInput };
+  }
   const player = req.playerId && req.characterNames[req.playerId] ? { id: req.playerId, name: req.characterNames[req.playerId] } : null;
   const speakable = req.cast.filter(id => id !== req.playerId);
   const names = speakable.map(c => c + "=" + (req.characterNames[c] || c)).join("、") || "（无，可由 AI 扮演的对白角色为空）";

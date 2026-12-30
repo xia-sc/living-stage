@@ -17,6 +17,7 @@ import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } fro
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
+import { getStrictMode, setStrictMode } from "./strict.ts";
 import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDraft, updateDirectorDraft, confirmDirectorDraft, discardDirectorDraft, DirectorError } from "./director.ts";
 import { exportCharacterCard } from "./cards.ts";
 
@@ -175,6 +176,11 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (method === "PUT") { const body = await readJson(req); sendJson(res, 200, savePersona(repo, body)); return; }
       throw new HttpError(405, "方法不允许");
     }
+    if (seg[1] === "settings" && seg[2] === "strict") {
+      if (method === "GET") { sendJson(res, 200, { enabled: getStrictMode(repo) }); return; }
+      if (method === "PUT") { const body = await readJson(req); if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled 需为布尔值"); sendJson(res, 200, { enabled: setStrictMode(repo, body.enabled) }); return; }
+      throw new HttpError(405, "方法不允许");
+    }
     if (seg[1] === "scripts" && seg.length === 2 && method === "GET") {
       const scripts = repo.listScripts().map(s => {
         const scenes = repo.listScenes(s.id); const chapters = repo.listChapters(s.id); const characters = repo.listCharacters(s.id);
@@ -307,7 +313,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const result = await runner.runTurn({
           scriptId, branchId: branch.id, sceneId, speaker, input, playerView,
           onStagePreview: (preview) => { if (preview === lastPreview) return; lastPreview = preview; sendEvent("stage-preview", { preview }); },
-          onPhase: (phase) => { sendEvent("status", { phase, message: phase === "scribe" ? "主演出完成，场记校验中…" : "主演出流式生成中…" }); },
+          onPhase: (phase) => { sendEvent("status", { phase, message: phase === "scribe" ? "主演出完成，场记校验中…" : phase === "strict" ? "严格知识模式：按角色分别生成对白…" : "主演出流式生成中…" }); },
         });
         sendEvent("result", result);
         res.end(); return;

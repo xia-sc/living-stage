@@ -107,11 +107,19 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  const [strict, setStrict] = useState(false);
+  const [strictLoaded, setStrictLoaded] = useState(false);
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
       setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
     }).catch((e: Error) => setError("读取设置失败：" + e.message));
+    api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
   }, []);
+  async function toggleStrict(enabled: boolean) {
+    setStrict(enabled); setStrictLoaded(true);
+    try { const r = await api.saveStrict(enabled); setStrict(!!r.enabled); showToast(r.enabled ? "严格知识模式已开启（按角色分别调用；成本更高）" : "严格知识模式已关闭"); }
+    catch (e) { setStrict(!enabled); showToast("切换严格知识模式失败：" + (e as Error).message); }
+  }
   const optionsFor = (cur: string) => Array.from(new Set([...MODEL_OPTIONS, cur].filter(Boolean)));
   async function save() {
     setSaving(true); setError("");
@@ -149,6 +157,9 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
         <label className="check-row"><input type="checkbox" checked={postprocessOn} onChange={(e) => onPostprocessChange(e.target.checked)} aria-label="输出后处理" /><span>输出后处理：清洗 AI 输出的角色名前缀、外层引号、Markdown 标记与多余空白（仅展示层，不改原文 / 存档）</span></label>
         <label className="check-row"><input type="checkbox" checked={colorsOn} onChange={(e) => onColorsChange(e.target.checked)} aria-label="按角色着色" /><span>按角色着色：对白按角色使用不同颜色（名字 / 左边框 / 头像描边）；关闭则沿用主题金色</span></label>
         <div className="help">两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。</div></div>
+      <div className="field"><span className="flabel">严格知识模式（实验性）</span>
+        <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label="严格知识模式" /><span>按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）</span></label>
+        <div className="help">开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。</div></div>
       <div className="field"><span className="flabel">连接测试</span>
         <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
           <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
