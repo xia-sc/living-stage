@@ -178,6 +178,8 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 
 > M1 进度口径（2026-12-30）：按 ROADMAP，M1 已完成（核心闭环 + 收尾批 + 首页/封面 + 我的角色）。上表 M1 范围中的「回合编辑 / swipe」已移出 M1：只做了「重生成上回合」（正文编辑 / swipe 备选 / 独立重算状态未做，在 M2）；「真实模型从第一章演到三场」尚无单独验收记录（已实测为真实 Magpie 第一场的多轮演出 / 场记 / 重生成 / 撤销，其余由脚本化集成测试覆盖）。
 
+> M2 进度（2026-12-30）：M2-1 已完成（场末 / 章末摘要、FTS5 检索、自动压缩、摘要模型档位）；M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本、M2-4 剧本类型与私有剧本包尚未开始。详见 §18。
+
 ## 12. 测试与人工评估
 
 - engine 单元测试：delta schema、校验规则（死人/不在场/越权/幅度）、事件重放等于投影、上下文预算裁剪、设定检索、分支隔离。
@@ -280,3 +282,14 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - 现有 v1→v3 迁移代码属于历史遗留，可不维护；需要时删除本地 `data/` 清库并重新种子（演示库会自动重建）。
 - 因此上文「旧库 / 旧剧本包兼容 / 旧单文件保留读取」等承诺**取消**；新私有剧本包可直接替换当前单文件导出。
 - 1.0 后再谈兼容、迁移与版本化升级；在此之前，「兼容」只指公开规范（如 CCv3 解析）与第三方接口，不包括我们自己的旧数据 / 旧格式。
+
+## 18. M2 施工进展（2026-12-30）
+
+### 18.1 M2-1 长程记忆核心（已完成）
+
+- **摘要**：`summaries` 表存 `scope`（scene/chapter）、`ref_id`、`kind`（final/memory）、正文、起止 turn id、起止事件 seq、model、createdAt；final 摘要同步写回 `scenes.summary` / `chapters.summary` 并进入 FTS；`summaryMeta` 随快照 / 导出返回。`generateSceneSummary` / `generateChapterSummary` 走 `summaryModel` 档位（OpenAI 适配器 `performSummary`；脚本化 / 运行时适配器确定性实现），可重生成。场末 `POST /scenes/:id/end` 自动 best-effort 生成场摘要，同章全部场次 done 时再生成章摘要；失败只回传 `summaryErrors`，不阻断结束。章摘要优先使用各场 final 摘要，缺失则用可用回合正文。
+- **FTS5**：schema v4 新建 `summaries` 与 `search_fts(script_id UNINDEXED, kind UNINDEXED, ref_id UNINDEXED, grams)`。SQLite 默认分词器不切连续中文，索引列为应用层 grams（CJK 单字 + 二元组、拉丁 / 数字整词），查询由 `buildFtsQuery` 生成中文二元组 + 拉丁词的 OR MATCH，按 bm25 取 top-k；设定（createScript / addLoreEntries / updateLoreEntry / deleteLoreEntry）与 final 摘要的增改删同步索引。`TurnRunner` 用场次标题 / 地点名 / 目标 / 氛围 / 时间 / 在场角色 id、名字、别名、目的构造查询，`searchLoreByFts` 命中 + `constant` 设定始终保留；无命中或 FTS 失败回退旧 `retrieveLore` 启发式。摘要也进 FTS 可检索（`searchSummaryRefsByFts`）。向量检索仍后置。
+- **自动压缩**：`TurnRunner` 把可用的本场回合按 `RECENT_KEEP = 8` / `UNCOVERED_LIMIT = 12` 管理：未被 scene memory 覆盖的回合超过 12 条时，把超出最近 8 条的旧回合与已有前情摘要一起增量交给 `performSummary(kind=memory)`，结果写 `summaries`（kind=memory，来源区间覆盖整段前缀）；本轮上下文改用前情摘要 + 最近未覆盖回合；压缩失败回退旧的最近 12 条原文裁剪，不影响本轮。状态卡与事件流永不压缩；`buildContext` 的 `summary` 段支持 `sceneMemory`（优先于章 / 上场摘要）。
+- **模型档位**：摘要在设置 / 环境变量里用独立的 `summaryModel`（OpenAI 兼容任意模型），与主演出 / 场记分开配置。
+- **验证**：`tests/m2-memory.test.mts` 5 项（HTTP 摘要生成 / 重生成 / 来源区间 / 快照 / 导出、场末自动摘要、FTS 中文命中 + 增改删同步 + 上下文注入、摘要提示词、演示种子 + 98 轮 = 100 轮多次压缩后状态保持与重放一致）；全量 36 项通过、`tsc` 通过、Web 构建成功。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 实测：UI 生成场摘要（来源事件 #1–#2）、章摘要（来源事件 #1–#2）；真实回合 Turn 03 `status: ok`；上下文检查器显示「本章摘要 110/300」「设定检索 77/500」，系统提示含本章摘要与「海雾」设定；控制台 0 错误。证据截图 `design/prototype/shots/m2-scene-summary-1440.png`、`m2-chapter-summary-1440.png`、`m2-context-summary-1440.png`。
+- 边界：未做 M2-2（回放 / 分支 / 回合编辑）、M2-3（流式 / 成本）、M2-4（类型 / 剧本包）；FTS 未新增 lore 的场次 / 角色归属字段（由场次与人物文本构造检索）；`summary` / `memory` 摘要不替代事件与状态。

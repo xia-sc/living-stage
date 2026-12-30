@@ -29,7 +29,7 @@ export function estimateTokens(text: string): number {
 }
 
 export interface RecentTurn { index: number; text: string }
-export interface SummaryInput { chapter?: string; previousScene?: string }
+export interface SummaryInput { chapter?: string; previousScene?: string; /** 当前场次较旧回合被压缩后的前情摘要（M2 自动压缩） */ sceneMemory?: string }
 export interface BuildInput {
   script: ScriptMeta; chapter?: ChapterMeta; scene: SceneMeta;
   state: WorldState; characters: Record<string, CharacterState>;
@@ -148,7 +148,11 @@ export function buildContext(input: BuildInput): BuiltContext {
   }
 
   // 次带 6：摘要
-  const summaryRaw = [input.summaries.chapter ? "本章摘要：" + input.summaries.chapter : "", input.summaries.previousScene ? "上一场摘要：" + input.summaries.previousScene : ""].filter(Boolean).join("\n");
+  const summaryRaw = [
+    input.summaries.sceneMemory ? "本场前情摘要：" + input.summaries.sceneMemory : "",
+    input.summaries.chapter ? "本章摘要：" + input.summaries.chapter : "",
+    input.summaries.previousScene ? "上一场摘要：" + input.summaries.previousScene : "",
+  ].filter(Boolean).join("\n");
   let summaryText = "";
   if (summaryRaw) {
     const capped = trimTo(summaryRaw, budget.summary, "摘要");
@@ -189,4 +193,33 @@ export function retrieveLore(lore: LoreEntry[], scene: SceneMeta, characterNames
   for (const cid of scene.cast) { const n = characterNames[cid]; if (n) terms.add(n); }
   const hay = (e: LoreEntry) => (e.title + " " + e.keys.join(" ") + " " + e.content).toLowerCase();
   return lore.filter(e => e.constant || e.keys.some(k => [...terms].some(t => hay(e).includes(t.toLowerCase()))));
+}
+
+/** FTS5 索引文本：SQLite 默认分词器不会切分连续中文，先用应用层 grams（CJK 单字 + 二元组、拉丁/数字整词）建索引列。 */
+export function buildSearchGrams(text: string): string {
+  const s = String(text || "").toLowerCase();
+  const out: string[] = []; const seen = new Set<string>();
+  const add = (g: string) => { if (g && !seen.has(g)) { seen.add(g); out.push(g); } };
+  for (const m of s.matchAll(/[\u3400-\u9fff\uf900-\ufaff]+/g)) {
+    const run = m[0]!;
+    for (let i = 0; i < run.length; i++) { add(run[i]!); if (i + 1 < run.length) add(run.slice(i, i + 2)); }
+  }
+  for (const m of s.matchAll(/[a-z0-9_]+/g)) add(m[0]!);
+  return out.join(" ");
+}
+
+/** 从场次 / 人物等文本构造 FTS5 MATCH 查询：中文取二元组、拉丁词取整词，OR 连接，由 bm25 排序取 top-k。 */
+export function buildFtsQuery(texts: string[]): string | null {
+  const tokens = new Set<string>();
+  for (const src of texts) {
+    const s = String(src || "").toLowerCase();
+    for (const m of s.matchAll(/[\u3400-\u9fff\uf900-\ufaff]+/g)) {
+      const run = m[0]!;
+      if (run.length === 1) tokens.add(run);
+      else for (let i = 0; i + 1 < run.length; i++) tokens.add(run.slice(i, i + 2));
+    }
+    for (const m of s.matchAll(/[a-z0-9_]{2,}/g)) tokens.add(m[0]!);
+  }
+  if (!tokens.size) return null;
+  return [...tokens].slice(0, 64).map(t => '"' + t.replace(/"/g, '""') + '"').join(" OR ");
 }

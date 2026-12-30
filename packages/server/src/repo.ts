@@ -1,9 +1,10 @@
 // 仓储：读写 SQLite；所有状态变更走同一事务入口。动态状态 = 事件流投影。
 import { inTransaction, type Db } from "./db.ts";
 import { emptyState, applyOperations, replay, initCharacter, cloneState, invertOperations, type WorldState } from "../../engine/src/state.ts";
+import { buildFtsQuery, buildSearchGrams } from "../../engine/src/context.ts";
 import type {
   BranchMeta, ChapterMeta, CharacterLifecycle, CharacterMeta, CharacterScope, CharacterState, CharacterTier, DeltaOperation, EventRecord, FactMeta, LocationMeta, LoreEntry,
-  SceneMeta, ThreadMeta, TurnRecord, ScriptMeta,
+  SceneMeta, ThreadMeta, TurnRecord, ScriptMeta, SummaryMeta,
 } from "../../engine/src/types.ts";
 
 const nowIso = () => new Date().toISOString();
@@ -66,6 +67,7 @@ export class Repo {
       for (const e of input.lore || []) {
         this.db.prepare("INSERT INTO lore_entries(id, script_id, title, content, keys_json, constant) VALUES(?,?,?,?,?,?)")
           .run(e.id, scriptId, e.title, e.content, JSON.stringify(e.keys || []), e.constant ? 1 : 0);
+        this.upsertSearchDoc(scriptId, "lore", e.id, e.title + " " + (e.keys || []).join(" ") + " " + e.content);
       }
       for (const t of input.threads || []) {
         this.db.prepare("INSERT INTO threads(id, script_id, title, status, note, related_json) VALUES(?,?,?,?,?,?)")
@@ -307,6 +309,7 @@ export class Repo {
         const id = e.id || newId("lore");
         this.db.prepare("INSERT INTO lore_entries(id, script_id, title, content, keys_json, constant) VALUES(?,?,?,?,?,?)")
           .run(id, scriptId, e.title, e.content, JSON.stringify(e.keys || []), e.constant ? 1 : 0);
+        this.upsertSearchDoc(scriptId, "lore", id, e.title + " " + (e.keys || []).join(" ") + " " + e.content);
         out.push({ id, scriptId, title: e.title, content: e.content, keys: e.keys || [], constant: !!e.constant });
       }
     });
@@ -368,6 +371,8 @@ export class Repo {
     const n = (this.db.prepare("SELECT COUNT(*) AS n FROM scenes WHERE script_id = ? AND chapter_id = ?").get(scriptId, chapterId) as { n: number }).n;
     if (n > 0) throw new Error("该章下还有场次，请先删除或移动场次");
     this.db.prepare("DELETE FROM chapters WHERE script_id = ? AND id = ?").run(scriptId, chapterId);
+    this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'chapter' AND ref_id = ?").run(scriptId, chapterId);
+    this.deleteSearchDoc(scriptId, "summary", "chapter:" + chapterId);
   }
   addScene(scriptId: string, input: { chapterId: string; title: string; locationId?: string; time?: string; mood?: string; goal?: string; cast?: string[]; ensemble?: string[] }): SceneMeta {
     const id = newId("scene");
@@ -390,6 +395,8 @@ export class Repo {
     const n = (this.db.prepare("SELECT COUNT(*) AS n FROM turns WHERE script_id = ? AND scene_id = ?").get(scriptId, sceneId) as { n: number }).n;
     if (n > 0) throw new Error("该场次已有回合记录，无法删除");
     this.db.prepare("DELETE FROM scenes WHERE script_id = ? AND id = ?").run(scriptId, sceneId);
+    this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'scene' AND ref_id = ?").run(scriptId, sceneId);
+    this.deleteSearchDoc(scriptId, "summary", "scene:" + sceneId);
   }
   addLocation(scriptId: string, input: { name: string; description?: string; exits?: string[]; conditions?: string[] }): LocationMeta {
     const id = newId("loc");
@@ -412,9 +419,11 @@ export class Repo {
     if (Array.isArray(patch.keys)) put("keys_json", JSON.stringify(patch.keys.map(String)));
     if (patch.constant !== undefined) put("constant", patch.constant ? 1 : 0);
     if (sets.length) { vals.push(scriptId, loreId); this.db.prepare("UPDATE lore_entries SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
-    const e = this.listLore(scriptId).find(l => l.id === loreId); if (!e) throw new Error("设定不存在：" + loreId); return e;
+    const e = this.listLore(scriptId).find(l => l.id === loreId); if (!e) throw new Error("设定不存在：" + loreId);
+    this.upsertSearchDoc(scriptId, "lore", loreId, e.title + " " + e.keys.join(" ") + " " + e.content);
+    return e;
   }
-  deleteLoreEntry(scriptId: string, loreId: string): void { this.db.prepare("DELETE FROM lore_entries WHERE script_id = ? AND id = ?").run(scriptId, loreId); }
+  deleteLoreEntry(scriptId: string, loreId: string): void { this.db.prepare("DELETE FROM lore_entries WHERE script_id = ? AND id = ?").run(scriptId, loreId); this.deleteSearchDoc(scriptId, "lore", loreId); }
   addThreadRow(scriptId: string, input: { id?: string; title: string; status?: string; note?: string; relatedCharacters?: string[] }): ThreadMeta {
     const id = input.id || newId("thread");
     this.db.prepare("INSERT INTO threads(id, script_id, title, status, note, related_json) VALUES(?,?,?,?,?,?)").run(id, scriptId, input.title, input.status || "open", input.note || "", JSON.stringify(input.relatedCharacters || []));
@@ -429,5 +438,68 @@ export class Repo {
   }
   updateTurnStateResult(turnId: string, stateResult: unknown): void {
     this.db.prepare("UPDATE turns SET state_result_json = ? WHERE id = ?").run(JSON.stringify(stateResult ?? null), turnId);
+  }
+  // ---- M2：摘要（含来源区间）与 FTS5 检索 ----
+  private upsertSearchDoc(scriptId: string, kind: string, refId: string, text: string): void {
+    this.deleteSearchDoc(scriptId, kind, refId);
+    this.db.prepare("INSERT INTO search_fts(script_id, kind, ref_id, grams) VALUES(?,?,?,?)").run(scriptId, kind, refId, buildSearchGrams(text));
+  }
+  private deleteSearchDoc(scriptId: string, kind: string, refId: string): void {
+    this.db.prepare("DELETE FROM search_fts WHERE script_id = ? AND kind = ? AND ref_id = ?").run(scriptId, kind, refId);
+  }
+  /** FTS5（gram 索引 + bm25）top-k；中文用二元组，英文用整词。失败 / 无查询返回空，由调用方回退。 */
+  private searchFtsRefs(scriptId: string, kind: string, texts: string[], limit: number): string[] {
+    const q = buildFtsQuery(texts); if (!q) return [];
+    try {
+      const rows = this.db.prepare("SELECT ref_id, bm25(search_fts) AS rank FROM search_fts WHERE search_fts MATCH ? AND script_id = ? AND kind = ? ORDER BY rank LIMIT ?").all(q, scriptId, kind, limit) as { ref_id?: string }[];
+      return rows.map(r => r.ref_id!).filter(Boolean);
+    } catch { return []; }
+  }
+  /** FTS 检索设定（返回 LoreEntry，已按 bm25 排序）；无命中返回空数组。 */
+  searchLoreByFts(scriptId: string, texts: string[], limit = 5): LoreEntry[] {
+    const ids = this.searchFtsRefs(scriptId, "lore", texts, limit);
+    if (!ids.length) return [];
+    const all = new Map(this.listLore(scriptId).map(e => [e.id, e]));
+    return ids.map(id => all.get(id)).filter((e): e is LoreEntry => !!e);
+  }
+  /** FTS 检索已生成的摘要（ref 形如 scene:s1 / chapter:c1），返回 refId 列表。 */
+  searchSummaryRefsByFts(scriptId: string, texts: string[], limit = 3): string[] {
+    return this.searchFtsRefs(scriptId, "summary", texts, limit);
+  }
+  /** 保存摘要：final 会同步 scenes.summary / chapters.summary 并进 FTS；memory 为场景滚动前情压缩，不进 FTS。 */
+  saveSummary(scriptId: string, input: { scope: "scene" | "chapter"; refId: string; kind: "final" | "memory"; text: string; fromTurnId?: string | null; toTurnId?: string | null; fromSeq?: number | null; toSeq?: number | null; model?: string }): SummaryMeta {
+    const text = String(input.text || "").trim();
+    const id = "sum-" + input.scope + "-" + input.refId + "-" + input.kind;
+    const createdAt = nowIso();
+    const model = input.model || "";
+    const meta: SummaryMeta = { scope: input.scope, refId: input.refId, kind: input.kind, fromTurnId: input.fromTurnId ?? null, toTurnId: input.toTurnId ?? null, fromSeq: input.fromSeq ?? null, toSeq: input.toSeq ?? null, model, createdAt };
+    inTransaction(this.db, () => {
+      this.db.prepare("INSERT OR REPLACE INTO summaries(id, script_id, scope, ref_id, kind, text, from_turn_id, to_turn_id, from_seq, to_seq, model, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(id, scriptId, input.scope, input.refId, input.kind, text, meta.fromTurnId, meta.toTurnId, meta.fromSeq, meta.toSeq, model, createdAt);
+      if (input.kind === "final") {
+        if (input.scope === "scene") this.db.prepare("UPDATE scenes SET summary = ? WHERE script_id = ? AND id = ?").run(text, scriptId, input.refId);
+        else this.db.prepare("UPDATE chapters SET summary = ? WHERE script_id = ? AND id = ?").run(text, scriptId, input.refId);
+        this.upsertSearchDoc(scriptId, "summary", input.scope + ":" + input.refId, text);
+      }
+    });
+    return meta;
+  }
+  getSummaryMeta(scriptId: string, scope: "scene" | "chapter", refId: string, kind: "final" | "memory" = "final"): SummaryMeta | null {
+    const r = this.db.prepare("SELECT * FROM summaries WHERE script_id = ? AND scope = ? AND ref_id = ? AND kind = ?").get(scriptId, scope, refId, kind) as Record<string, string | number | null> | undefined;
+    if (!r) return null;
+    return { scope: r.scope as SummaryMeta["scope"], refId: r.ref_id as string, kind: r.kind as SummaryMeta["kind"], fromTurnId: (r.from_turn_id as string) || null, toTurnId: (r.to_turn_id as string) || null, fromSeq: r.from_seq == null ? null : Number(r.from_seq), toSeq: r.to_seq == null ? null : Number(r.to_seq), model: (r.model as string) || "", createdAt: r.created_at as string };
+  }
+  listSummaryMetas(scriptId: string): SummaryMeta[] {
+    return (this.db.prepare("SELECT * FROM summaries WHERE script_id = ?").all(scriptId) as Record<string, string | number | null>[]).map(r => ({
+      scope: r.scope as SummaryMeta["scope"], refId: r.ref_id as string, kind: r.kind as SummaryMeta["kind"],
+      fromTurnId: (r.from_turn_id as string) || null, toTurnId: (r.to_turn_id as string) || null,
+      fromSeq: r.from_seq == null ? null : Number(r.from_seq), toSeq: r.to_seq == null ? null : Number(r.to_seq), model: (r.model as string) || "", createdAt: r.created_at as string,
+    }));
+  }
+  /** 场景滚动前情摘要（自动压缩生成）；无则 null。 */
+  getSceneMemory(scriptId: string, sceneId: string): { text: string; meta: SummaryMeta } | null {
+    const meta = this.getSummaryMeta(scriptId, "scene", sceneId, "memory"); if (!meta) return null;
+    const r = this.db.prepare("SELECT text FROM summaries WHERE id = ?").get("sum-scene-" + sceneId + "-memory") as { text?: string } | undefined;
+    return r && r.text ? { text: r.text, meta } : null;
   }
 }

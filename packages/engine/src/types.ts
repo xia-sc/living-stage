@@ -25,12 +25,24 @@ export interface CharacterMeta {
   aliases: string[]; purpose: string; relatedThreads: string[];
   firstSeenSeq: number | null; lastSeenSeq: number | null;
 }
+export interface SummaryMeta {
+  scope: "scene" | "chapter";
+  refId: string;
+  kind: "final" | "memory";
+  fromTurnId: string | null;
+  toTurnId: string | null;
+  fromSeq: number | null;
+  toSeq: number | null;
+  model: string;
+  createdAt: string;
+}
+
 export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string; /** 我的角色：只有用户本人能在「本轮说者」中扮演它，主演出与场记不得替 ta 发言或做决定；未设置则不启用 */ playerCharacterId?: string; style: string; narratorTone: string; rules: string[] }
-export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string }
+export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null }
 export interface SceneMeta {
   id: string; scriptId: string; chapterId: string; title: string; locationId: string;
   time: string; mood: string; goal: string; entryCondition: string; exitCondition: string;
-  cast: string[]; ensemble?: string[]; state: "open" | "done"; summary: string; order: number;
+  cast: string[]; ensemble?: string[]; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null; order: number;
 }
 export interface LocationMeta { id: string; name: string; description: string; exits: string[]; conditions: string[] }
 export interface LoreEntry { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }

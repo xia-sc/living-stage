@@ -153,3 +153,9 @@
 - `shots/m1-player-1440.png` 右栏雷伊人物卡「我的角色」徽标与说者行金色「我 · 雷伊」、占位文案「以 雷伊 的身份说话或行动……」
 - `shots/m1-player-turn-1440.png` 以「我 · 雷伊」身份发一轮真实 Magpie 回合（Turn 03，AI 只让塞拉斯/米拉对白，无 rai 对白）
 - `shots/m1-editor-player-1440.png` 编辑剧本资料 → 剧本信息 的「我的角色（只有你能扮演）」下拉
+
+### 10.4 M2-1 长程记忆（2026-12-30；真实 OpenKodo 1214 + Magpie）
+
+- `shots/m2-scene-summary-1440.png` 编辑剧本资料 → 场：由 OpenKodo 生成的场摘要（来源事件 #1–#2，「重生成场摘要」）
+- `shots/m2-chapter-summary-1440.png` 章页：OpenKodo 生成的章摘要（来源事件 #1–#2）
+- `shots/m2-context-summary-1440.png` 上下文检查器：真实回合注入「本章摘要 110/300」「设定检索 77/500」（FTS5 命中的「海雾」设定）

@@ -11,6 +11,7 @@ import { TurnRunner } from "./engine.ts";
 import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModelConnection, runtimeScriptedAdapter } from "./settings.ts";
 import type { LLMAdapter } from "./llm.ts";
 import { seedDemo, demoInput } from "./demo.ts";
+import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary } from "./summaries.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -88,8 +89,10 @@ function buildSnapshot(repo: Repo, scriptId: string) {
   const branch = repo.getMainBranch(scriptId);
   const state = repo.stateAt(branch.id, Infinity);
   const characters = repo.listCharacters(scriptId).map(c => ({ ...c, state: state.characters[c.id] ?? null }));
-  const chapters = repo.listChapters(scriptId);
-  const scenes = repo.listScenes(scriptId).map(s => ({ ...s, ensemble: s.ensemble || [] }));
+  const summaryMetas = repo.listSummaryMetas(scriptId);
+  const finalMeta = (scope: "scene" | "chapter", refId: string) => summaryMetas.find(m => m.scope === scope && m.kind === "final" && m.refId === refId) || null;
+  const chapters = repo.listChapters(scriptId).map(c => ({ ...c, summaryMeta: finalMeta("chapter", c.id) }));
+  const scenes = repo.listScenes(scriptId).map(s => ({ ...s, ensemble: s.ensemble || [], summaryMeta: finalMeta("scene", s.id) }));
   const threads = repo.listThreads(scriptId).map(t => ({ ...t, status: (state.threads[t.id]?.status as typeof t.status) ?? t.status, note: state.threads[t.id]?.note ?? t.note }));
   const facts = Object.entries(state.facts).map(([id, f]) => ({ id, scriptId, content: f.content, certainty: f.certainty, knownBy: Object.values(state.characters).filter(c => c.knows.includes(id)).map(c => c.id) }));
   const lore = repo.listLore(scriptId);
@@ -118,7 +121,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("未找到资源（请先 npm run build:web）"); return;
     }
     const seg = path.split("/").filter(Boolean).map(decodeURIComponent); // ["api", ...]
-    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: 3 }); return; }
+    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: 4 }); return; }
     if (seg[1] === "settings" && seg[2] === "model") {
       if (method === "GET") { sendJson(res, 200, publicSettings(getModelSettings(repo))); return; }
       if (method === "PUT") { const body = await readJson(req); const saved = saveModelSettings(repo, body); sendJson(res, 200, publicSettings(saved)); return; }
@@ -295,6 +298,22 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const events = repo.listEvents(branch.id); sendJson(res, 200, { events }); return;
     }
 
+    // ---- M2 摘要：生成 / 重生成场摘要或章摘要（走 summaryModel 档位） ----
+    if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "summary" && method === "POST") {
+      const sceneId = seg[4]!;
+      if (!repo.getScene(scriptId, sceneId)) throw new HttpError(404, "场次不存在");
+      try { const r = await generateSceneSummary(repo, llmFor(), scriptId, sceneId, branch.id); sendJson(res, 200, { summary: r.text, meta: r.meta }); }
+      catch (e) { const m = String((e as Error).message || e); throw new HttpError(/还没有|不支持/.test(m) ? 400 : 502, m); }
+      return;
+    }
+    if (seg[3] === "chapters" && seg.length === 6 && seg[5] === "summary" && method === "POST") {
+      const chapterId = seg[4]!;
+      if (!repo.listChapters(scriptId).some(c => c.id === chapterId)) throw new HttpError(404, "章不存在");
+      try { const r = await generateChapterSummary(repo, llmFor(), scriptId, chapterId, branch.id); sendJson(res, 200, { summary: r.text, meta: r.meta }); }
+      catch (e) { const m = String((e as Error).message || e); throw new HttpError(/还没有|不支持/.test(m) ? 400 : 502, m); }
+      return;
+    }
+
     // ---- 结束本场：预览 / 确认 ----
     if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "end-preview" && method === "GET") {
       const scene = repo.getScene(scriptId, seg[4]!); if (!scene) throw new HttpError(404, "场次不存在");
@@ -321,8 +340,10 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         else { repo.updateCharacterMeta(scriptId, c.id, { lifecycle: "archived" }); cast = cast.filter(x => x !== c.id); }
         resolved.push({ id: c.id, name: c.name, action, suggestion });
       }
-      repo.updateScene(scriptId, scene.id, { state: "done", cast });
-      sendJson(res, 200, { scene: repo.getScene(scriptId, scene.id), resolved }); return;
+      const endedScene = repo.updateScene(scriptId, scene.id, { state: "done", cast });
+      // 场末摘要（best-effort）：失败只回传 summaryErrors，不影响本场结束。
+      const sums = await maybeSummarizeAfterSceneEnd(repo, llmFor(), scriptId, endedScene, branch.id);
+      sendJson(res, 200, { scene: repo.getScene(scriptId, scene.id), resolved, summary: sums.summary || null, chapterSummary: sums.chapterSummary || null, summaryErrors: sums.errors.length ? sums.errors : undefined }); return;
     }
 
     // ---- 世界书 JSON 导入（公开格式独立解析） ----

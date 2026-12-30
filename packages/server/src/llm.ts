@@ -19,10 +19,21 @@ export interface ScribeRequest {
 }
 export interface ScribeResponse { operations: unknown[]; raw?: string }
 
+export type SummaryKind = "scene" | "chapter" | "memory";
+export interface SummaryRequest {
+  script: ScriptMeta; kind: SummaryKind; title: string; goal?: string;
+  /** 已有前情摘要（memory 压缩时合并；可选） */
+  previousSummary?: string;
+  inputText: string;
+}
+export interface SummaryResponse { text: string; raw?: string }
+
 export interface LLMAdapter {
   readonly name: string;
   performStage(req: StageRequest): Promise<StageResponse>;
   performScribe(req: ScribeRequest): Promise<ScribeResponse>;
+  /** M2 摘要（场末 / 章末 / 前情压缩）；测试 / 脚本化适配器可实现为确定性输出 */
+  performSummary?(req: SummaryRequest): Promise<SummaryResponse>;
 }
 
 export const ALLOWED_OPS = [
@@ -63,6 +74,7 @@ export function parseStageResponse(raw: string): StageBlock[] | null {
 export interface OpenAIConfig {
   baseUrl: string; apiKey: string;
   stageModel: string; scribeModel: string;
+  summaryModel?: string;
   temperature?: number; timeoutMs?: number;
 }
 
@@ -104,6 +116,27 @@ export function buildStagePrompt(req: StageRequest): StagePrompt {
     : "【本轮输入·" + req.speaker + "】" + req.userInput;
   return { system, user };
 }
+export interface SummaryPrompt { system: string; user: string }
+
+/** 组装摘要调用的 system / user 消息（场景摘要、章节摘要、滚动前情压缩三种）。 */
+export function buildSummaryPrompt(req: SummaryRequest): SummaryPrompt {
+  const system = [
+    "你是剧本的摘要员。只根据提供的正文与已有摘要写摘要：不要编造新事实，不要输出 JSON、标题、列表或解释，只输出摘要正文。",
+    req.kind === "scene"
+      ? "写本场的摘要：2–4 句。保留关键事件、人物关系 / 目标变化、未解线索与关键事实；第三人称、克制，最多 180 字。"
+      : req.kind === "chapter"
+        ? "写本章的摘要：3–6 句，综合本章各场的摘要 / 正文，保留主线推进、关键转折、未解线索与人物关系变化；最多 280 字。"
+        : "这是超长场次的前情压缩：把旧正文与已有前情摘要合并成一份连贯的前情摘要，保留重要人物、目标、已发生事件、未解线索与关键事实；删掉重复与琐碎描写，不丢关键事实；最多 260 字。",
+    "不要包含「摘要：」之类的前缀。",
+  ].join("\n");
+  const user = [
+    "【类型】" + (req.kind === "scene" ? "本场摘要" : req.kind === "chapter" ? "本章摘要" : "前情压缩"),
+    "【标题】" + req.title + (req.goal ? "｜目标：" + req.goal : ""),
+    req.previousSummary ? "【已有前情摘要】" + req.previousSummary : "",
+    "【正文 / 旧回合】\n" + req.inputText,
+  ].filter(Boolean).join("\n");
+  return { system, user };
+}
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
@@ -116,6 +149,14 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       const blocks = parseStageResponse(raw);
       if (!blocks) throw new Error("演出输出不是合法舞台块 JSON：" + raw.slice(0, 200));
       return { blocks, raw };
+    },
+    async performSummary(req) {
+      const prompt = buildSummaryPrompt(req);
+      const raw = await callChat(cfg, cfg.summaryModel || cfg.scribeModel || cfg.stageModel, [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ], 0.2);
+      return { text: String(raw || "").trim(), raw };
     },
     async performScribe(req) {
       const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
@@ -151,8 +192,12 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   };
 }
 
-export interface ScriptedResponse { blocks?: StageBlock[]; operations?: unknown[]; failStage?: string; failScribe?: string }
-export type ScriptDir = (req: { kind: "stage"; userInput: string; turnIndex: number } | { kind: "scribe"; turnText: string; turnIndex: number }) => ScriptedResponse;
+export interface ScriptedResponse { blocks?: StageBlock[]; operations?: unknown[]; failStage?: string; failScribe?: string; summary?: string; failSummary?: string }
+export type ScriptDir = (req:
+  | { kind: "stage"; userInput: string; turnIndex: number }
+  | { kind: "scribe"; turnText: string; turnIndex: number }
+  | { kind: "summary"; summaryKind: string; title: string; inputText: string; userInput: string; turnText: string; turnIndex: number }
+) => ScriptedResponse;
 
 /** 假适配器：测试内固定脚本化响应，不调真实模型。 */
 export function scriptedAdapter(dir: ScriptDir): LLMAdapter {
@@ -167,6 +212,12 @@ export function scriptedAdapter(dir: ScriptDir): LLMAdapter {
       const r = dir({ kind: "scribe", turnText: req.turnText, turnIndex: 0 });
       if (r.failScribe) throw new Error(r.failScribe);
       return { operations: r.operations || [] };
+    },
+    async performSummary(req) {
+      const r = dir({ kind: "summary", summaryKind: req.kind, title: req.title, inputText: req.inputText, userInput: "", turnText: "", turnIndex: 0 });
+      if (r.failSummary) throw new Error(r.failSummary);
+      if (!r.summary) throw new Error("scripted adapter: 未提供 summary");
+      return { text: r.summary };
     },
   };
 }

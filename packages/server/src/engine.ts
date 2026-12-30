@@ -4,6 +4,7 @@ import { buildContext, retrieveLore, type Budget } from "../../engine/src/contex
 import { validateOperations, validateStageBlocks, normalizeOperations, type ValidationError } from "../../engine/src/validate.ts";
 import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { ALLOWED_OPS, renderBlocks, type LLMAdapter, type ScribeRequest } from "./llm.ts";
+import { generateSceneMemory } from "./summaries.ts";
 import type { Repo } from "./repo.ts";
 
 export interface RunTurnInput {
@@ -46,13 +47,49 @@ export class TurnRunner {
     const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : undefined;
     const chapter = this.repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
     const turns = this.repo.listTurns(branchId);
-    const recent = turns.filter(t => t.sceneId === scene.id).slice(-12).map(t => ({ index: t.index, text: renderBlocks(t.blocks, characterNames) }));
     const lore = this.repo.listLore(scriptId);
     const threads = this.repo.listThreads(scriptId);
-    const retrievedLore = retrieveLore(lore, scene, characterNames);
+    const usableSceneTurns = turns.filter(t => t.sceneId === scene.id && ((((t.stateResult as { status?: string } | null)?.status) || "ok") === "ok"));
+    // ---- M2 FTS5 设定检索：场次 / 地点 / 人物（含别名）文本 → bm25 排序；constant 设定始终保留，无命中回退旧关键词启发式 ----
+    const locName = this.repo.listLocations(scriptId).find(l => l.id === scene.locationId)?.name || "";
+    const queryTexts: string[] = [scene.title, locName, scene.goal, scene.mood, scene.time];
+    for (const cid of scene.cast) {
+      queryTexts.push(cid);
+      if (characterNames[cid]) queryTexts.push(characterNames[cid]!);
+      const c = chars.find(x => x.id === cid);
+      if (c) { queryTexts.push(...(c.aliases || [])); if (c.purpose) queryTexts.push(c.purpose); }
+    }
+    const ftsHits = this.repo.searchLoreByFts(scriptId, queryTexts, 4);
+    const constantLore = lore.filter(e => e.constant);
+    const seenLore = new Set(constantLore.map(e => e.id));
+    const mergedLore = [...constantLore, ...ftsHits.filter(e => !seenLore.has(e.id))];
+    const retrievedLore = mergedLore.length ? mergedLore : retrieveLore(lore, scene, characterNames);
+
+    // ---- M2 自动压缩：本场未覆盖回合超过窗口时，把较早回合增量压成前情摘要；失败回退旧的最近原文裁剪，不影响本轮 ----
+    const RECENT_KEEP = 8; const UNCOVERED_LIMIT = 12;
+    let memory = this.repo.getSceneMemory(scriptId, scene.id);
+    const memTo0 = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
+    if (memory && memTo0 && !usableSceneTurns.some(t => t.id === memTo0)) memory = null;
+    const memTo = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
+    let uncovered = memTo ? usableSceneTurns.slice(usableSceneTurns.findIndex(t => t.id === memTo) + 1) : usableSceneTurns;
+    if (uncovered.length > UNCOVERED_LIMIT && this.llm.performSummary) {
+      const oldUncovered = uncovered.slice(0, uncovered.length - RECENT_KEEP);
+      const keep = uncovered.slice(uncovered.length - RECENT_KEEP);
+      const prefixCount = usableSceneTurns.length - keep.length;
+      if (oldUncovered.length > 0) {
+        try {
+          const mem = await generateSceneMemory(this.repo, this.llm, scriptId, scene, oldUncovered, usableSceneTurns.slice(0, prefixCount));
+          if (mem) { memory = { text: mem.text, meta: mem.meta }; uncovered = keep; }
+        } catch { /* 压缩失败保留旧逻辑，不让本轮失败 */ }
+      }
+    }
+    const coveredTo = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
+    const coveredIdx = coveredTo ? usableSceneTurns.findIndex(t => t.id === coveredTo) : -1;
+    const recentForContext = coveredIdx >= 0 ? usableSceneTurns.slice(coveredIdx + 1) : usableSceneTurns.slice(-12);
+    const recent = recentForContext.map(t => ({ index: t.index, text: renderBlocks(t.blocks, characterNames) }));
     const built = buildContext({
       script, chapter, scene, state, characters: state.characters, threads, recent,
-      summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene) },
+      summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene), sceneMemory: memory?.text || undefined },
       lore, retrievedLore, budget: input.budget,
     });
 

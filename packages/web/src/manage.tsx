@@ -250,6 +250,10 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <label>章标题<input name="title" defaultValue={ch.title} /></label>
             <label>目标<input name="goal" defaultValue={ch.goal} /></label>
             <label className="mf-full">梗概<textarea name="synopsis" defaultValue={ch.synopsis}></textarea></label>
+            <div className="mf-full" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span>摘要：{ch.summary ? ch.summary : "（尚未生成）"}{ch.summaryMeta ? " · 来源事件 #" + (ch.summaryMeta.fromSeq ?? "?") + "–#" + (ch.summaryMeta.toSeq ?? "?") : ""}</span>
+              <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeChapter(scriptId, ch.id); await onReload(); showToast("章摘要已生成"); } catch (er) { showToast("生成章摘要失败：" + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.summary ? "重生成章摘要" : "生成章摘要"}</button></div>
+            </div>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => void act(() => api.updateChapter(scriptId, ch.id, { title: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "title"), goal: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "goal"), synopsis: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "synopsis") }), "章已保存")}>保存</button><button className="btn sm danger" type="button" onClick={(e) => { if (window.confirm("删除章「" + ch.title + "」？（其下不能有场次）")) void act(() => api.deleteChapter(scriptId, ch.id), "章已删除"); }}>删除</button></div>
           </div></div>
         ))}
@@ -267,6 +271,10 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <label className="mf-full">目的<input name="goal" defaultValue={sc.goal} /></label>
             <div className="mf-full"><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>初始在场角色</span><div className="cast-checks">{characters.map(c => <label key={c.id}><input type="checkbox" data-cast={c.id} defaultChecked={sc.cast.includes(c.id)} />{c.name}</label>)}</div></div>
             <label className="mf-full">群像（非角色，每行一条）<textarea name="ensemble" defaultValue={(sc.ensemble || []).join("\n")}></textarea></label>
+            <div className="mf-full" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span>摘要：{sc.summary ? sc.summary : "（尚未生成）"}{sc.summaryMeta ? " · 来源事件 #" + (sc.summaryMeta.fromSeq ?? "?") + "–#" + (sc.summaryMeta.toSeq ?? "?") : ""}</span>
+              <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeScene(scriptId, sc.id); await onReload(); showToast("场摘要已生成"); } catch (er) { showToast("生成场摘要失败：" + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.summary ? "重生成场摘要" : "生成场摘要"}</button></div>
+            </div>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScene(sc.id, e.currentTarget.closest("[data-row]") as HTMLElement)}>保存</button><button className="btn sm danger" type="button" onClick={() => { if (window.confirm("删除场次「" + sc.title + "」？（已有回合的场次不能删除）")) void act(() => api.deleteScene(scriptId, sc.id), "场次已删除"); }}>删除</button></div>
           </div></div>
         ))}

@@ -81,7 +81,7 @@ export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): M
 export function makeLlm(repo: Repo): LLMAdapter {
   if (process.env.LIVING_STAGE_LLM === "scripted") return runtimeScriptedAdapter();
   const s = getModelSettings(repo);
-  return openAIAdapter({ baseUrl: s.baseUrl, apiKey: s.apiKey, stageModel: s.stageModel, scribeModel: s.scribeModel, temperature: s.temperature });
+  return openAIAdapter({ baseUrl: s.baseUrl, apiKey: s.apiKey, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature });
 }
 
 /** 无网络演示 / 测试用的运行时脚本化适配器：只产出旁白 + 主角一句对白，场记不改变状态。 */
@@ -97,6 +97,10 @@ export function runtimeScriptedAdapter(): LLMAdapter {
       return { blocks };
     },
     async performScribe() { return { operations: [] }; },
+    async performSummary(req) {
+      const text = String(req.inputText || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      return { text: (req.kind === "memory" ? "前情摘要：" : req.kind === "chapter" ? "本章摘要：" : "本场摘要：") + text };
+    },
   };
 }
 
