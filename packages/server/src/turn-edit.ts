@@ -1,6 +1,6 @@
 // M2-2 回合编辑：手动正文校验、swipe 备选生成、最新回合独立重算状态（不删历史，只追加事件）。
 import { diffOperations, type StateDiff, type WorldState } from "../../engine/src/state.ts";
-import { normalizeOperations, validateOperations, validateStageBlocks, type ValidationError } from "../../engine/src/validate.ts";
+import { normalizeOperations, sanitizeModelOperations, validateOperations, validateStageBlocks, type ValidationError } from "../../engine/src/validate.ts";
 import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
 import { ALLOWED_OPS, renderBlocks, type LLMAdapter } from "./llm.ts";
@@ -139,7 +139,7 @@ export async function recomputeTurnState(repo: Repo, llm: LLMAdapter, scriptId: 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const sc = await llm.performScribe({ script, scene, state: stateBefore, characterNames: names, turnText, allowedOps: ALLOWED_OPS, playerId });
-      sob = normalizeOperations(sc.operations);
+      sob = sanitizeModelOperations(normalizeOperations(sc.operations));
       const val = validateOperations(stateBefore, sob, { cast: scene.cast, turnText, source: "model" });
       if (val.ok) { scribeOk = true; valErrors = []; break; }
       valErrors = val.errors;

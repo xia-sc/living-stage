@@ -63,7 +63,7 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
   return result;
 }
 
-/** M3 生态：连续自动演出（SSE：start / turn / stop）。每收到一个事件调用 onEvent；流结束 resolve。失败抛 ApiError。 */
+/** M3 生态：连续自动演出（SSE：start / phase / stage-preview / turn / stop）。每收到一个事件调用 onEvent；流结束 resolve。失败抛 ApiError。 */
 export async function postAutoRun(id: string, body: { sceneId: string; maxTurns: number; stopOnGoal: boolean; view?: "player" | "director" }, onEvent: (event: string, data: any) => void, opts?: ApiOptions): Promise<void> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
   if (opts && opts.branchId) headers["X-Branch-Id"] = opts.branchId;

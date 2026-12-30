@@ -232,7 +232,7 @@ export function BranchReplayModal({ scriptId, currentBranchId, branches, mainBra
           </button>
         ))}
       </div>
-      {selectedSeq === null ? <div className="insp-note">{__t("点击上方任一事件，预览「该序号时」的活状态，并可从该序号建分支或回退；也可以在顶部输入名字从当前尾部建分支。")}</div> : (
+      {selectedSeq === null ? <div className="insp-note">{__t("点击上方任一事件，预览「该序号时」的状态，并可从该序号建分支或回退；也可以在顶部输入名字从当前尾部建分支。")}</div> : (
         <div className="br-preview">
           {!preview ? <div className="rail-empty">{__t("读取回放状态…")}</div> : <>
             <div className="br-preview-title">{__t("事件 #{0}时的状态投影", [preview.seq])}<span>{__t("（此前 {0}条事件）", [preview.eventCount])}</span></div>

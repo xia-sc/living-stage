@@ -563,7 +563,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       const allowed = Object.values(req.state.characters).map(c => JSON.stringify(c)).join("\n");
       const sys = [
         "你是场记（chronicler）。只根据本轮正文提取状态变化；输出一个 JSON 对象：{\"operations\":[...]}，没有变化就输出 {\"operations\":[]}。不要 markdown 代码块，不要解释。",
-        "每个操作必须是形如 {\"id\":\"op-1\",\"op\":{...},\"evidence\":\"正文中逐字出现的依据片段\"} 的对象；外层 op 必须是对象（不能是字符串）。一条操作只写一个变化。",
+        "每个操作必须是形如 {\"id\":\"op-1\",\"op\":{...},\"evidence\":\"正文中逐字出现的依据片段\"} 的对象；外层 op 必须是对象（不能是字符串）。一条操作只写一个变化。evidence 只摘正文里足以支撑该变化的最短原句（约 8–30 字），逐字引用，不要复述整段，不要改写。",
         "在场且可行动的角色 id：" + castList + "。只能操作这些角色；不在场、已死亡的角色不能操作。",
         "已有事实 id：" + factList + "。不要编造不存在的 characterId、toLocationId、factId、threadId。",
         "允许的 op 类型与字段（只能用这些）：",
@@ -576,7 +576,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
         "- 全局新事实：{\"op\":\"addFact\",\"factId\":\"f-new-1\",\"content\":\"事实内容\",\"certainty\":0.8}；角色得知事实：{\"op\":\"learnFact\",\"characterId\":\"rai\",\"factId\":\"f-new-1\"}（同一批 addFact 后 learnFact 才合法；已有事实直接用已有 id）",
         "- {\"op\":\"advanceThread\",\"threadId\":\"t1\",\"status\":\"advanced\",\"note\":\"...\"}",
         "- 引入场次人物（仅当正文中出现了新的具名人物、且不是背景路人时；只有这一步可以新造人）：{\"op\":\"introduceCharacter\",\"characterId\":\"bit-<短英文id>\",\"name\":\"人物名\",\"role\":\"身份\",\"locationId\":\"dock\",\"purpose\":\"目的/一句话\"}；不得与已有角色同名，每场最多 3 人。背景路人不要建人物，只写在旁白里。",
-        "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op。",
+        "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op，也不要附加 evidence_note 之类的说明字段。",
         ...(req.playerId ? ["用户角色（" + req.playerId + "=" + (req.characterNames[req.playerId] || req.playerId) + "）由用户本人扮演：ta 说什么、做什么由用户决定；不要替 ta 发言或做决定，只记录 ta 行动造成的客观后果（位置、物品、受伤、情绪、学到事实等）。"] : []),
         "当前状态卡（仅供参考，不要原样输出）：", allowed,
       ].join("\n");

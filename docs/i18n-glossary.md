@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1019 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1023 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -53,7 +53,7 @@
 | 42 | ？将以逆操作追加一条 system 事件（历史保留），当前状态回到该序号投影。 | ? A system event will be appended as an inverse operation (history preserved), and current state will return to the projection at that seq. |
 | 43 | ” · 场末由你确认新具名场次人物的去向（模型只给建议） | ” · At scene end, you decide the fate of newly named scene characters (the model only suggests) |
 | 44 | （本场结束后可生成） | (Available after this scene ends) |
-| 45 | （本场尚未开始。在下方写下第一条导演指令，或先从右栏「活状态 → 角色」查看人物表与设定。） | (This scene hasn't started yet. Write the first director instruction below, or check the cast and lore in the right panel under "Live state → Characters".) |
+| 45 | （本场尚未开始。在下方写下第一条导演指令，或先从右栏「状态 → 角色」查看人物表与设定。） | (This scene hasn't started yet. Write the first director instruction below, or check the cast and lore in the right panel under "Status → Characters".) |
 | 46 | （本轮未记录系统提示文本） | (No system prompt text recorded for this turn) |
 | 47 | （草案生成） | (draft-generated) |
 | 48 | （草案生成）。已编辑的草案在重抽时保留、另存新草案；可废弃或切换后确认旧草案。 | (draft-generated). Edited drafts are kept when re-rolling, with a new draft saved separately; you can discard or switch and confirm an older draft. |
@@ -146,7 +146,7 @@
 | 135 | 本场未设置环境音 | No ambient sound set for this scene |
 | 136 | 本场未设置环境音（在「编辑剧本资料 → 场」的「环境音」里选择） | No ambient sound set for this scene (choose one under "Ambient Sound" in "Edit Script Data → Scenes") |
 | 137 | 本场未设置环境音（在编辑剧本资料 → 场 里选择） | No ambient sound set for this scene (choose in Edit Script Data → Scene) |
-| 138 | 本场未自动结束；如需收尾，请关闭本弹层后在舞台点击「结束本场」并确认。 | This scene was not ended automatically; to wrap up, close this dialog and click "End Scene" on the stage to confirm. |
+| 138 | 本场未自动结束；如需收尾，请关闭此通知后在舞台点击「结束本场」并确认。 | This scene was not ended automatically; to wrap up, close this notice and click "End Scene" on the stage to confirm. |
 | 139 | 本场已结束 | This scene has ended |
 | 140 | 本场已结束，不能再发送回合 | This scene has ended; no more turns can be sent |
 | 141 | 本场已结束，不能再记录心声 | This scene has ended; no more inner voice entries |
@@ -224,8 +224,8 @@
 | 213 | 场记 | Continuity |
 | 214 | 场记模型 | Scribe model |
 | 215 | 场记提取 · {0}条操作{1} | Extracted by script supervisor · {0} operations{1} |
-| 216 | 场景目标达成：每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响） | Scene goal reached: calls wrap hint after each turn; stops if it returns "consider wrapping" (does not end the scene automatically; subject to the limit of 3 evaluations per scene) |
-| 217 | 场景目标达成（可收尾建议返回可收尾） | Scene goal reached (wrap hint returns ready to wrap) |
+| 216 | 场景目标达成：除最后一回合外，每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响） | Scene goal reached: except on the last turn, calls wrap hint after each turn; stops if it returns "consider wrapping" (does not end the scene automatically; subject to the limit of 3 evaluations per scene) |
+| 217 | 场景目标已达成，可考虑收尾 | Scene goal reached — consider wrapping up |
 | 218 | 场末 | End of scene |
 | 219 | 场末 / 章末 | Scene end / chapter end |
 | 220 | 场末第一人称回顾内容 | End-of-scene first-person recap content |
@@ -264,9 +264,9 @@
 | 253 | 从当前尾部建分支 | Branch from current tail |
 | 254 | 从剧本包读取封面… | Read cover from script package… |
 | 255 | 达到上限立即停止，不会再发起下一回合（可选 1–5）。 | Stops immediately upon reaching the limit without starting another turn (1–5). |
-| 256 | 达到最大回合数 | Maximum turns reached |
+| 256 | 已按设定的回合数完成 | Completed the configured number of turns |
 | 257 | 打开 | Open |
-| 258 | 打开活状态面板 | Open live state panel |
+| 258 | 打开状态面板 | Open status panel |
 | 259 | 打开上下文检查器，已用  | Open context inspector, used  |
 | 260 | 打开章场导航 | Open chapter & scene navigation |
 | 261 | 代词 | Pronouns |
@@ -319,8 +319,8 @@
 | 308 | 第三人称冷峻，只描述可见可闻的事，不直接宣读人物心理 | Cool third-person: describe only what can be seen and heard; do not state characters' inner thoughts directly |
 | 309 | 第三人称冷峻而带宿命感，强调光影、雨雾与人物停顿 | Third-person, cold and fatalistic; emphasize light and shadow, rain and mist, and characters' pauses |
 | 310 | 第一人称回顾（你的角色视角，仅我的视角可见）{0} | First-person recap (your character's view, visible only in My View){0} |
-| 311 | 点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭弹层（Esc / 点击遮罩）在运行中等同于停止，不会直接关闭。 | After clicking "Stop Auto-Play", no further turn will start; the turn currently in progress may still finish and be written to history. Closing the dialog (Esc / clicking the overlay) while running is equivalent to stopping and will not close it directly. |
-| 312 | 点击上方任一事件，预览「该序号时」的活状态，并可从该序号建分支或回退；也可以在顶部输入名字从当前尾部建分支。 | Click any event above to preview the live state at that sequence, and create a branch or roll back from that point; you can also enter a name at the top to branch from the current tail. |
+| 311 | 点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭通知在运行中等同于停止，不会直接关闭。 | After clicking "Stop Auto-Play", no further turn will start; the turn currently in progress may still finish and be written to history. Closing the notice while running is treated as stopping, not dismissing. |
+| 312 | 点击上方任一事件，预览「该序号时」的状态，并可从该序号建分支或回退；也可以在顶部输入名字从当前尾部建分支。 | Click any event above to preview the state at that sequence, and create a branch or roll back from that point; you can also enter a name at the top to branch from the current tail. |
 | 313 | 点击右上角「＋ 新建剧本」，创建一本空白剧本开始搭建世界；也可以先建一本演示剧本看看示例，或导入 .lspkg 私有剧本包。 | Click “＋ New Script” in the top-right to create a blank script and start building your world; you can also create a demo script to see an example, or import a .lspkg private script package. |
 | 314 | 动态导演 | Dynamic Director |
 | 315 | 动态章节导演：本场收尾建议在舞台场头；这里生成下一场 / 下一章草案。草案只存在 | Dynamic Chapter Director: this scene's wrap hint is at the top of the stage; generate the next scene / next chapter draft here. Drafts are stored only in the |
@@ -397,7 +397,7 @@
 | 386 | 回合  | Turn  |
 | 387 | 回合 {0} | Turn {0} |
 | 388 | 回合 {0}· {1} | Turn {0} · {1} |
-| 389 | 回合失败 | Turn failed |
+| 389 | 本轮未能完成 | This turn could not be completed |
 | 390 | 回退 | Roll back |
 | 391 | 回退 = 追加 system 逆操作；不删除历史事件与回合。 | Rollback = appends a system inverse operation; historical events and turns are not deleted. |
 | 392 | 回退到此序号 | Roll back to this seq |
@@ -405,7 +405,6 @@
 | 394 | 回退失败： | Rollback failed:  |
 | 395 | 回退中… | Rolling back… |
 | 396 | 昏迷 | Unconscious |
-| 397 | 活状态 | Live State |
 | 398 | 或点击选择文件（CCv3 角色卡支持 .json / .png / .charx；世界书支持 .json）· 解析在本机完成 | Or click to choose a file (CCv3 character cards support .json / .png / .charx; worldbooks support .json) · Parsing happens locally |
 | 399 | 基于当前进度生成下一章的标题 / 目标 / 梗概 | Generate the next chapter's title, goal, and synopsis from current progress |
 | 400 | 基于最近已结束的场次与 M2 摘要 / 事实 / 线索 / 人物状态 | Based on the most recently ended scene plus M2 summaries, facts, threads, and character states |
@@ -479,7 +478,7 @@
 | 468 | 可考虑收尾 | Consider wrapping up |
 | 469 | 可收尾建议返回可收尾时停止 | Stop when wrap hint returns ready to wrap |
 | 470 | 可选 | Optional |
-| 471 | 可在右栏「活状态」的人物表里把 ta 召回 / 加入本场 | You can recall / add them to this scene from the cast list in Live State on the right |
+| 471 | 可在右栏「状态」的人物表里把 ta 召回 / 加入本场 | You can recall / add them to this scene from the cast list under "Status" on the right |
 | 472 | 克制、有画面感、第三人称冷峻 | Restrained, visual, cool third-person |
 | 473 | 克制悬疑 | Restrained suspense |
 | 474 | 口头禅 | Catchphrase |
@@ -652,7 +651,7 @@
 | 641 | 事实已保存 | Fact saved |
 | 642 | 视角 · 第三人称 | POV · Third person |
 | 643 | 收起 | Collapse |
-| 644 | 收起活状态面板 | Collapse live state panel |
+| 644 | 收起状态面板 | Collapse status panel |
 | 645 | 收束本场 | Wrap up this scene |
 | 646 | 收束本场：让场面朝本场目的自然收拢，并留下下一步的悬念。 | Wrap up this scene: let the scene naturally converge toward its purpose and leave a hook for what comes next. |
 | 647 | 收尾建议 | Wrap hint |
@@ -882,7 +881,7 @@
 | 871 | 用户档案已保存（跨剧本共用；导出剧本包会携带） | User profile saved (shared across scripts; included when exporting a script package) |
 | 872 | 用户档案已保存（跨剧本共用；导出剧本包默认不携带） | User profile saved (shared across scripts; not included by default when exporting a script package) |
 | 873 | 用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。 | Persona is stored only on this device and shared across scripts; it is injected into context as [Persona] within the rules budget (not injected if unset). Not included when exporting a script package by default; if checked, the package will contain persona.json. |
-| 874 | 用户已停止 | Stopped by user |
+| 874 | 已按你的操作提前结束 | Ended early at your request |
 | 875 | 用量 / 上限 | Usage / cap |
 | 876 | 预算内 · 无裁剪 | Within budget · no trimming |
 | 877 | 预算内 · 有裁剪 | Within budget · trimmed |
@@ -973,7 +972,7 @@
 | 962 | 自动演出 | Auto-play |
 | 963 | 自动演出没有返回事件流 | Auto-play did not return an event stream |
 | 964 | 自动演出失败： | Auto-play failed:  |
-| 965 | 自动演出已停止。每回合已写入历史与事件，可用回退 / 分支 / 回合编辑调整。 | Auto-Play stopped. Each turn has been written to history and events; you can adjust with rollback / branch / turn edit. |
+| 965 | 已完成的回合已写入历史与事件；可以继续在舞台游玩，或用回退 / 分支 / 回合编辑调整。 | Completed turns have been written to history and events; you can keep playing on the stage, or adjust with rollback / branch / turn edit. |
 | 966 | 自动演出最大回合数 | Max auto-play turns |
 | 967 | 最大回合数（硬停止） | Max turns (hard stop) |
 | 968 | 最近原文 | Recent text |
@@ -1028,3 +1027,12 @@
 | 1017 | 剧本包的 manifest.json 过大 | manifest.json in the script package is too large |
 | 1018 | CHARX ZIP 不合法： | Invalid CHARX ZIP:  |
 | 1019 |  · 摘要生成失败： |  · Summary generation failed:  |
+| 1020 | 严格知识模式：按角色分别生成对白… | Strict knowledge mode: generating dialogue per character… |
+| 1021 | 主演出完成，场记校验中… | Main performance complete; validating with the scene clerk… |
+| 1022 | 实时草稿 · 整段校验通过后写入历史 | Live draft · written to history only after the full response passes validation |
+| 1023 | 连续自动演出 · 实时草稿（整段校验通过并写入历史前仅作展示） | Continuous auto-play · live draft (display only until validation passes and it is written to history) |
+| 1024 | 正在评估是否可收尾… | Evaluating whether the scene is ready to wrap up… |
+| 1025 | 已等待 {0} 秒 | Waited {0}s |
+| 1026 | 调整状态栏宽度 | Resize status panel width |
+| 1027 | 拖动调整宽度（双击恢复默认） | Drag to resize (double-click to reset) |
+| 1028 | 展开全部（{0} 条） | Show all ({0}) |

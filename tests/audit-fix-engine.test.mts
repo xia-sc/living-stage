@@ -6,7 +6,7 @@ import {
   invertOperationAt, stateBeforeOperation, hydrateState, cloneState, isSafeId, getOwn, hasOwnKey,
 } from "../packages/engine/src/state.ts";
 import {
-  validateOperations, validateStageBlocks, normalizeOperations, normalizeOperationsChecked, normalizationErrorOf,
+  validateOperations, validateStageBlocks, normalizeOperations, normalizeOperationsChecked, normalizationErrorOf, sanitizeModelOperations,
 } from "../packages/engine/src/validate.ts";
 import {
   buildContext, buildSearchGrams, buildFtsQuery, estimateTokens, retrieveLore, personaLineForContext,
@@ -433,4 +433,25 @@ test("P3 引擎细节：未知字段、stance 必填、certainty 严格 number�
   // personaLineForContext 空档案不产生行
   assert.equal(personaLineForContext(undefined), "");
   assert.equal(personaLineForContext({}), "");
+});
+
+test("P2-1 补：模型多余的 evidence_note / op 内额外字段归一化时丢弃；evidence 标点/单字近似引用可通过，明显编造仍拒绝", () => {
+  const s = base();
+  const turnText = "雾贴着地面漫过门槛。偏门我量过了。进来的脚印踩在旧灰上，出去的没有——两天半里头，进去的人还没出来。";
+  const rawOps = [
+    { id: "op-1", evidence_note: "多写的说明", evidence: "进来的人还没出来", op: { op: "setMood", characterId: "rai", mood: "紧张", reason: "多写字段" } },
+    { id: "op-2", evidence: "偏门我量过了 进来的脚印踩在旧灰上 出去的没有", op: { op: "setMood", characterId: "mira", mood: "戒备" } },
+  ];
+  const clean = sanitizeModelOperations(rawOps) as { evidence_note?: string; op: { reason?: string; mood?: string } }[];
+  assert.equal(clean[0]!.evidence_note, undefined, "操作顶层多余字段应被丢弃");
+  assert.equal(clean[0]!.op.reason, undefined, "op 内多余字段应被丢弃");
+  assert.equal(clean[0]!.op.mood, "紧张", "已知字段保留");
+  const v = validateOperations(s, clean, { cast: ["rai", "mira"], turnText, source: "model" });
+  assert.equal(v.ok, true, JSON.stringify(v.errors));
+  const bad = validateOperations(s, [{ id: "op-bad", evidence: "进来的人已经全跑光了", op: { op: "setMood", characterId: "rai", mood: "害怕" } }], { cast: ["rai", "mira"], turnText, source: "model" });
+  assert.equal(bad.ok, false, "明显编造的依据仍应拒绝");
+  assert.ok(bad.errors.some(e => e.code === "evidence-not-found"));
+  // 保留归一化错误标记
+  const invalid = sanitizeModelOperations(normalizeOperations({ ops: [] }));
+  assert.ok(normalizationErrorOf(invalid));
 });

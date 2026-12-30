@@ -1,4 +1,4 @@
-// engine 类型：纯类型声明，无运行时依赖。所有“活状态”以事件流投影为准。
+// engine 类型：纯类型声明，无运行时依赖。所有状态以事件流投影为准。
 export type CharacterAliveStatus = "alive" | "injured" | "unconscious" | "dead" | "missing";
 export type Stance = "ally" | "friendly" | "neutral" | "wary" | "hostile";
 export interface Relationship { target: string; stance: Stance; trust: number }

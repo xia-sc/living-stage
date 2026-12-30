@@ -1,7 +1,8 @@
 // 幕间 · M1 舞台（React + Vite）。界面按 design/prototype 定稿实现，数据来自 /api。
 import { getLang, setLang as applyLanguage, type Lang, t as __t } from "./i18n.ts";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { RAIL_WIDTH_DEFAULT, RAIL_WIDTH_MIN, RAIL_WIDTH_STORAGE_KEY, clampRailWidth, parseStoredRailWidth, railWidthMaxFor } from "./rail-width.ts";
+import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { ApiReactContext, createApiClient, isAbortError, useApi } from "./api.ts";
@@ -282,7 +283,18 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
     </Modal>
   );
 }
-function AutoRunModal({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, onChanged }: { scriptId: string; sceneId: string; sceneTitle: string; isPlayerView: boolean; onClose: () => void; onChanged: () => Promise<void> | void }) {
+function AutoRunElapsed({ since }: { since: number }) {
+  const [sec, setSec] = useState(() => Math.max(0, Math.floor((Date.now() - since) / 1000)));
+  useEffect(() => {
+    const tick = () => setSec(Math.max(0, Math.floor((Date.now() - since) / 1000)));
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [since]);
+  return <>{__t("已等待 {0} 秒", [sec])}</>;
+}
+
+function AutoRunNotice({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, onChanged, onLivePreview }: { scriptId: string; sceneId: string; sceneTitle: string; isPlayerView: boolean; onClose: () => void; onChanged: () => Promise<void> | void; onLivePreview: (preview: string) => void }) {
   const api = useApi();
   const [maxTurns, setMaxTurns] = useState(3);
   const [stopOnGoal, setStopOnGoal] = useState(true);
@@ -294,6 +306,9 @@ function AutoRunModal({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, on
   const [goalHint, setGoalHint] = useState<WrapHintResult | null>(null);
   const [error, setError] = useState("");
   const [stopping, setStopping] = useState(false);
+  const [livePreview, setLivePreview] = useState("");
+  const [stagePhase, setStagePhase] = useState("");
+  const [phaseSince, setPhaseSince] = useState(0);
   const runningRef = useRef(false);
   const runIdRef = useRef("");
   const mountedRef = useRef(true);
@@ -303,19 +318,17 @@ function AutoRunModal({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, on
     mountedRef.current = true;
     return () => { mountedRef.current = false; try { abortRef.current?.abort(); } catch { /* ignore */ } abortRef.current = null; };
   }, []);
+  useEffect(() => () => { onLivePreview(""); }, [onLivePreview]);
+  function updateLivePreview(preview: string) { setLivePreview(preview); onLivePreview(preview); }
   async function stopRun() {
     if (!runningRef.current || !runIdRef.current || stopping) return;
     setStopping(true);
     try { await api.stopAutoRun(scriptId, runIdRef.current); } catch { /* 可能已经自然结束 */ }
     finally { if (mountedRef.current) setStopping(false); }
   }
-  function requestClose() {
-    if (runningRef.current) { void stopRun(); return; }
-    onClose();
-  }
   async function startRun() {
     if (runningRef.current) return;
-    setPhase("running"); setError(""); setStopReason(""); setGoalHint(null); setCurrent(0); setTurnsRun(0); setRunId(""); runIdRef.current = ""; runningRef.current = true;
+    setPhase("running"); setError(""); setStopReason(""); setGoalHint(null); setCurrent(0); setTurnsRun(0); setRunId(""); runIdRef.current = ""; runningRef.current = true; setStagePhase(""); setPhaseSince(Date.now()); updateLivePreview("");
     let stopped = false;
     try { abortRef.current?.abort(); } catch { /* ignore */ }
     const ctrl = new AbortController(); abortRef.current = ctrl;
@@ -323,46 +336,81 @@ function AutoRunModal({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, on
       await api.postAutoRun(scriptId, { sceneId, maxTurns, stopOnGoal, view: isPlayerView ? "player" : "director" }, (ev, data) => {
         if (!mountedRef.current) return;
         if (ev === "start") { runIdRef.current = String(data.runId || ""); setRunId(runIdRef.current); }
-        else if (ev === "turn") { setCurrent(Number(data.index || 0)); setTurnsRun(Number(data.index || 0)); void Promise.resolve(onChanged()).catch(() => undefined); }
-        else if (ev === "stop") { stopped = true; runningRef.current = false; setPhase("done"); setTurnsRun(Number(data.turnsRun || 0)); setStopReason(String(data.reason || "")); if (data.goalHint) setGoalHint(data.goalHint as WrapHintResult); if (data.error) setError(String(data.error)); void Promise.resolve(onChanged()).catch(() => undefined); }
+        else if (ev === "stage-preview") { updateLivePreview(String(data.preview || "")); }
+        else if (ev === "phase") { const ph = String(data.phase || ""); setStagePhase(ph); setPhaseSince(Date.now()); if (ph === "stage") updateLivePreview(""); }
+        else if (ev === "turn") { setCurrent(Number(data.index || 0)); setTurnsRun(Number(data.index || 0)); setStagePhase(""); setPhaseSince(Date.now()); updateLivePreview(""); void Promise.resolve(onChanged()).catch(() => undefined); }
+        else if (ev === "stop") { stopped = true; runningRef.current = false; setPhase("done"); setStagePhase(""); setPhaseSince(0); updateLivePreview(""); setTurnsRun(Number(data.turnsRun || 0)); setStopReason(String(data.reason || "")); if (data.goalHint) setGoalHint(data.goalHint as WrapHintResult); if (data.error) setError(String(data.error)); void Promise.resolve(onChanged()).catch(() => undefined); }
       }, { signal: ctrl.signal });
       if (abortRef.current === ctrl) abortRef.current = null;
-      if (!stopped && runningRef.current) { runningRef.current = false; if (mountedRef.current) setPhase("done"); }
+      if (!stopped && runningRef.current) { runningRef.current = false; if (mountedRef.current) { setPhase("done"); setStagePhase(""); setPhaseSince(0); updateLivePreview(""); } }
     } catch (e) {
       if (abortRef.current === ctrl) abortRef.current = null;
       runningRef.current = false;
-      if (mountedRef.current) { if (!isAbortError(e)) setError(__t("自动演出失败：") + (e as Error).message); setPhase("done"); }
+      if (mountedRef.current) { setStagePhase(""); setPhaseSince(0); updateLivePreview(""); if (!isAbortError(e)) setError(__t("自动演出失败：") + (e as Error).message); setPhase("done"); }
     }
   }
-  const reasonText = stopReason === "goal" ? __t("场景目标达成（可收尾建议返回可收尾）") : stopReason === "max" ? __t("达到最大回合数") : stopReason === "aborted" ? __t("用户已停止") : stopReason === "scene-done" ? __t("本场已结束或不可用") : stopReason === "error" ? __t("回合失败") : stopReason;
-  const footer = phase === "setup"
-    ? <><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" onClick={() => void startRun()}>{__t("开始自动演出")}</button></>
-    : phase === "running"
-      ? <button className="btn primary" type="button" disabled={stopping} onClick={() => void stopRun()}>{stopping ? __t("正在停止…") : __t("停止自动演出")}</button>
-      : <button className="btn primary" type="button" onClick={onClose}>{__t("关闭")}</button>;
+  const reasonText = stopReason === "goal" ? __t("场景目标已达成，可考虑收尾") : stopReason === "max" ? __t("已按设定的回合数完成") : stopReason === "aborted" ? __t("已按你的操作提前结束") : stopReason === "scene-done" ? __t("本场已结束") : stopReason === "error" ? __t("本轮未能完成") : stopReason;
+  const phaseLabel = stagePhase === "strict" ? __t("严格知识模式：按角色分别生成对白…") : stagePhase === "scribe" ? __t("主演出完成，场记校验中…") : stagePhase === "wrap-hint" ? __t("正在评估是否可收尾…") : stagePhase === "stage" ? __t("主演出流式生成中…") : "";
   return (
-    <Modal wide title={__t("连续自动演出")} sub={sceneTitle + __t(" · AI 连演数回合；硬停止：最大回合 / 场景目标达成 / 用户打断")} onClose={requestClose} footer={footer}>
-      {phase === "setup" ? (<div>
-        <div className="field"><label htmlFor="autoMaxTurns">{__t("最大回合数（硬停止）")}</label>
-          <select id="autoMaxTurns" className="input" aria-label={__t("自动演出最大回合数")} value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{__t("{0}回合", [n])}</option>)}</select>
-          <div className="help">{__t("达到上限立即停止，不会再发起下一回合（可选 1–5）。")}</div></div>
-        <div className="field"><span className="flabel">{__t("停止条件")}</span>
-          <label className="check-row"><input type="checkbox" checked={stopOnGoal} onChange={(e) => setStopOnGoal(e.target.checked)} aria-label={__t("可收尾建议返回可收尾时停止")} /><span>{__t("场景目标达成：每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响）")}</span></label>
-          <div className="help">{__t("其他硬停止：用户点击「停止自动演出」、回合失败 / 未通过校验、本场已结束或不可用。自动回合的说者固定为导演指令，不会替你的角色发言；每回合正常写入历史与事件，可用回退 / 分支 / 回合编辑处理。开启严格知识模式时会自动按角色分别调用。")}</div></div>
-      </div>) : phase === "running" ? (<div>
-        <div className="boot" role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span>{__t("正在自动演出：第 {0}/{1}回合…（已完成 {2}回合）", [current || 1, maxTurns, turnsRun])}</div>
-        <div className="insp-note">{__t("点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭弹层（Esc / 点击遮罩）在运行中等同于停止，不会直接关闭。")}</div>
-        <div className="help" style={{ marginTop: "8px" }}>{__t("运行 ID：{0}· 每个回合完成后舞台会刷新。", [runId || __t("等待开始…")])}</div>
-      </div>) : (<div>
-        <div className="auto-run-result">
-          <strong>{__t("已完成 {0}回合", [turnsRun])}</strong>
-          <span>{__t("停止原因：{0}", [reasonText])}</span>
+    <section className="auto-run-notice" role="region" aria-label={__t("连续自动演出")}>
+      <div className="auto-run-head">
+        <div>
+          <div className="auto-run-title">{__t("连续自动演出")}</div>
+          <div className="auto-run-sub">{sceneTitle + __t(" · AI 连演数回合；硬停止：最大回合 / 场景目标达成 / 用户打断")}</div>
         </div>
-        {goalHint ? <div className="wrap-hint ready" style={{ marginTop: "10px" }}><div className="wrap-hint-head"><strong>{__t("可考虑收尾")}</strong><span className="pill plain">{goalHint.cached ? __t("缓存 · 未再次评估") : __t("第 ") + goalHint.count + "/" + goalHint.maxHints + __t(" 次评估")}</span></div><p className="wrap-hint-reason">{goalHint.hint.reason}</p>{goalHint.hint.evidence ? <p className="wrap-hint-evidence">{__t("依据：{0}", [goalHint.hint.evidence])}</p> : null}<p className="wrap-hint-note">{__t("本场未自动结束；如需收尾，请关闭本弹层后在舞台点击「结束本场」并确认。")}</p></div> : null}
-        {error ? <div className="error-banner" role="alert" style={{ marginTop: "10px" }}>{error}</div> : null}
-        <div className="insp-note" style={{ marginTop: "10px" }}>{__t("自动演出已停止。每回合已写入历史与事件，可用回退 / 分支 / 回合编辑调整。")}</div>
-      </div>)}
-    </Modal>
+        {phase !== "running" ? <button className="iconbtn" type="button" aria-label={__t("关闭")} onClick={onClose}><Icon name="x" sm /></button> : null}
+      </div>
+      <div className="auto-run-body">
+        {phase === "setup" ? (<div>
+          <div className="field"><label htmlFor="autoMaxTurns">{__t("最大回合数（硬停止）")}</label>
+            <select id="autoMaxTurns" className="input" aria-label={__t("自动演出最大回合数")} value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{__t("{0}回合", [n])}</option>)}</select>
+            <div className="help">{__t("达到上限立即停止，不会再发起下一回合（可选 1–5）。")}</div></div>
+          <div className="field"><span className="flabel">{__t("停止条件")}</span>
+            <label className="check-row"><input type="checkbox" checked={stopOnGoal} onChange={(e) => setStopOnGoal(e.target.checked)} aria-label={__t("可收尾建议返回可收尾时停止")} /><span>{__t("场景目标达成：除最后一回合外，每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响）")}</span></label>
+            <div className="help">{__t("其他硬停止：用户点击「停止自动演出」、回合失败 / 未通过校验、本场已结束或不可用。自动回合的说者固定为导演指令，不会替你的角色发言；每回合正常写入历史与事件，可用回退 / 分支 / 回合编辑处理。开启严格知识模式时会自动按角色分别调用。")}</div></div>
+        </div>) : phase === "running" ? (<div>
+          <div className="auto-run-progress" role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span>{__t("正在自动演出：第 {0}/{1}回合…（已完成 {2}回合）", [current || 1, maxTurns, turnsRun])}</div>
+          {phaseLabel ? <div className="help" style={{ marginTop: "4px" }}>{phaseLabel}{phaseSince ? <span className="auto-run-elapsed"> · <AutoRunElapsed since={phaseSince} /></span> : null}</div> : null}
+          {livePreview ? <div className="auto-run-live" aria-live="polite"><div className="auto-run-live-head">{__t("实时草稿 · 整段校验通过后写入历史")}</div><pre className="auto-run-live-text">{livePreview}</pre></div> : null}
+          <div className="insp-note">{__t("点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭通知在运行中等同于停止，不会直接关闭。")}</div>
+          <div className="help" style={{ marginTop: "8px" }}>{__t("运行 ID：{0}· 每个回合完成后舞台会刷新。", [runId || __t("等待开始…")])}</div>
+        </div>) : (<div>
+          <div className="auto-run-result">
+            <strong>{__t("已完成 {0}回合", [turnsRun])}</strong>
+            {reasonText ? <span>{reasonText}</span> : null}
+          </div>
+          {goalHint ? <div className="wrap-hint ready" style={{ marginTop: "10px" }}><div className="wrap-hint-head"><strong>{__t("可考虑收尾")}</strong><span className="pill plain">{goalHint.cached ? __t("缓存 · 未再次评估") : __t("第 ") + goalHint.count + "/" + goalHint.maxHints + __t(" 次评估")}</span></div><p className="wrap-hint-reason">{goalHint.hint.reason}</p>{goalHint.hint.evidence ? <p className="wrap-hint-evidence">{__t("依据：{0}", [goalHint.hint.evidence])}</p> : null}<p className="wrap-hint-note">{__t("本场未自动结束；如需收尾，请关闭此通知后在舞台点击「结束本场」并确认。")}</p></div> : null}
+          {error ? <div className="error-banner" role="alert" style={{ marginTop: "10px" }}>{error}</div> : null}
+          {!error && stopReason !== "error" ? <div className="insp-note" style={{ marginTop: "10px" }}>{__t("已完成的回合已写入历史与事件；可以继续在舞台游玩，或用回退 / 分支 / 回合编辑调整。")}</div> : null}
+        </div>)}
+      </div>
+      <div className="auto-run-actions">
+        {phase === "setup"
+          ? <><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" onClick={() => void startRun()}>{__t("开始自动演出")}</button></>
+          : phase === "running"
+            ? <button className="btn primary" type="button" disabled={stopping} onClick={() => void stopRun()}>{stopping ? __t("正在停止…") : __t("停止自动演出")}</button>
+            : <button className="btn primary" type="button" onClick={onClose}>{__t("关闭")}</button>}
+      </div>
+    </section>
+  );
+}
+
+const KNOWN_FACTS_PREVIEW = 3;
+/** 角色卡「已知」事实：独立分区、逐条列出；超过预览条数时折叠，展开/收起状态按角色卡本地保存（不写库）。 */
+function KnownFacts({ facts }: { facts: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? facts : facts.slice(0, KNOWN_FACTS_PREVIEW);
+  return (
+    <div className="char-known">
+      <div className="char-known-head">
+        <span className="k">{__t("已知")}</span>
+        <span className="char-known-count">{__t("{0}条", [facts.length])}</span>
+        {facts.length > KNOWN_FACTS_PREVIEW ? <button type="button" className="char-known-toggle" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? __t("收起") : __t("展开全部（{0} 条）", [facts.length])}</button> : null}
+      </div>
+      <ul className="char-known-list" aria-label={__t("已知")}>
+        {shown.map((f, i) => <li key={i}>{f}</li>)}
+      </ul>
+    </div>
   );
 }
 
@@ -375,6 +423,8 @@ export function App() {
   const [lang, setLangUi] = useState<Lang>(() => getLang());
   const [railOpen, setRailOpen] = useState(false);
   const [railTab, setRailTab] = useState<"roles" | "lore" | "threads" | "inner">("roles");
+  const [railWidth, setRailWidth] = useState<number>(() => { try { return parseStoredRailWidth(localStorage.getItem(RAIL_WIDTH_STORAGE_KEY)); } catch { return RAIL_WIDTH_DEFAULT; } });
+  const [viewportW, setViewportW] = useState<number>(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
   const [dialog, setDialog] = useState<"settings" | "persona" | "import" | "branches" | null>(null);
   const [toast, setToast] = useState("");
@@ -383,6 +433,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
   const [stagePreview, setStagePreview] = useState("");
+  const [autoRunPreview, setAutoRunPreview] = useState("");
   const [suggestionOptions, setSuggestionOptions] = useState<{ turnId: string; options: SuggestionOption[] } | null>(null);
   const [wrapHint, setWrapHint] = useState<{ scriptId: string; branchId: string; sceneId: string; result: WrapHintResult } | null>(null);
   const [wrapHintLoading, setWrapHintLoading] = useState(false);
@@ -423,6 +474,10 @@ export function App() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const suggestionSeq = useRef(0);
   const quickSpeakerRef = useRef(-1);
+  const autoRunNearBottomRef = useRef(true);
+  const pendingStageScrollRef = useRef(false);
+  const workareaRef = useRef<HTMLDivElement | null>(null);
+  const railDragRef = useRef<{ pointerId: number; startX: number; startWidth: number; width: number } | null>(null);
   const ambientRef = useRef<{ stop: () => void } | null>(null);
   const ambientSceneKeyRef = useRef("");
   // 请求身份与取消：当前剧本 / 分支 / 场景用 ref 同步保存，异步回调必须校验上下文仍是发起时的值；
@@ -459,6 +514,47 @@ export function App() {
   function setBranchNow(id: string) { branchRef.current = id; setBranchId(id); }
   function setScriptNow(id: string) { scriptIdRef.current = id; setScriptId(id); }
   function setSceneNow(id: string) { sceneIdRef.current = id; setSceneId(id); }
+  const railWidthApplied = clampRailWidth(railWidth, viewportW);
+  /** 提交状态栏宽度：夹到当前视口可用范围，并写入 localStorage。 */
+  function commitRailWidth(next: number) {
+    const w = clampRailWidth(next, typeof window === "undefined" ? viewportW : window.innerWidth);
+    setRailWidth(w);
+    try { localStorage.setItem(RAIL_WIDTH_STORAGE_KEY, String(w)); } catch { /* ignore */ }
+  }
+  function onRailResizeStart(e: ReactPointerEvent<HTMLDivElement>) {
+    if (typeof window === "undefined" || window.innerWidth <= 1240) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    railDragRef.current = { pointerId: e.pointerId, startX: e.clientX, startWidth: railWidthApplied, width: railWidthApplied };
+    document.body.classList.add("rail-resizing");
+  }
+  function onRailResizeMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = railDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const next = clampRailWidth(drag.startWidth + (drag.startX - e.clientX), window.innerWidth);
+    drag.width = next;
+    // 拖动中直接写 CSS 变量（不触发整页 React 重渲染），松手后一次性落状态与 localStorage。
+    workareaRef.current?.style.setProperty("--rail-width", next + "px");
+  }
+  function onRailResizeEnd(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = railDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    railDragRef.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    document.body.classList.remove("rail-resizing");
+    commitRailWidth(drag.width);
+  }
+  /** 立即把舞台滚到最新内容（临时覆盖 CSS 的平滑滚动，避免流式草稿跟随滞后）。 */
+  function scrollStageToBottom() {
+    const el = document.getElementById("stageScroll");
+    if (!el) return;
+    const prev = el.style.scrollBehavior;
+    el.style.scrollBehavior = "auto";
+    el.scrollTop = el.scrollHeight;
+    el.style.scrollBehavior = prev;
+    autoRunNearBottomRef.current = true;
+  }
 
   async function reloadScripts() {
     setHomeError(""); setHomeLoading(true);
@@ -470,6 +566,7 @@ export function App() {
     const same = id === scriptIdRef.current;
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
     viewInitRef.current = "";
+    autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true;
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setComposerMode("act"); setMonologues([]); setInput(""); setStagePreview(""); setError("");
     if (!same) { setSnap(null); setSceneNow(""); }
@@ -478,6 +575,7 @@ export function App() {
     if (same) void loadSnapshot(id, "").catch(handleSnapshotLoadError);
   }
   function goHome() {
+    autoRunNearBottomRef.current = true; pendingStageScrollRef.current = false;
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setBranchNow(""); setEditTurnId(null);
@@ -523,6 +621,17 @@ export function App() {
     showToast(next === "en" ? "Switched to English" : "已切换为中文");
   }
   useEffect(() => { applyLanguage(lang); try { document.title = lang === "en" ? "Living Stage · Interactive Narrative" : "幕间 · Living Stage"; } catch { /* ignore */ } }, [lang]);
+  // 自动演出 / 手动回合实时草稿：用户本来就在底部附近时，随草稿增长自动贴底滚动（即时，不做平滑动画以免跟不上内容增长）。
+  useEffect(() => {
+    if ((!autoRunPreview && !stagePreview) || !autoRunNearBottomRef.current) return;
+    scrollStageToBottom();
+  }, [autoRunPreview, stagePreview]);
+  // 进入舞台 / 切场 / 切分支 / 新回合写入后的快照更新：消费 pending 标记，在 DOM 提交后立即滚到最新内容。
+  useLayoutEffect(() => {
+    if (view !== "stage" || !pendingStageScrollRef.current) return;
+    pendingStageScrollRef.current = false;
+    scrollStageToBottom();
+  }, [view, snap, sceneId]);
   /** 加载快照：请求令牌（序号）+ scriptId/branchId 校验；旧剧本/旧分支/被取消的响应一律丢弃，不覆盖当前视图。 */
   async function loadSnapshot(id: string, branch?: string): Promise<ScriptSnapshot | null> {
     if (scriptIdRef.current !== id) return null; // 旧剧本的刷新请求（旧回合 / 旧操作回调）不再影响当前视图
@@ -535,6 +644,8 @@ export function App() {
       if (mySeq !== snapSeqRef.current || scriptIdRef.current !== id) return null;
       if (useBranch && s.branchId && s.branchId !== useBranch) return null; // 期间已切到别的分支
       setBranchNow(s.branchId || "");
+      // 用户原本在底部附近（或刚进入 / 切换上下文，已重置为 true）时，快照刷新后贴到最新回合并重置视口。
+      if (autoRunNearBottomRef.current) pendingStageScrollRef.current = true;
       if (viewInitRef.current !== id) { viewInitRef.current = id; setViewMode(defaultViewMode(s.script, s.characters)); }
       setSnap(s);
       const nextScene = s.scenes.some(x => x.id === sceneIdRef.current) ? sceneIdRef.current : (s.scenes[0]?.id || "");
@@ -552,6 +663,7 @@ export function App() {
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
     setInput(""); setStagePreview(""); setError("");
     setDialog(null); setDrawer(null); setEditTurnId(null); setAutoRunOpen(false);
+    autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true;
     setBranchNow(nextBranchId);
     try {
       const s = await loadSnapshot(id, nextBranchId);
@@ -568,7 +680,7 @@ export function App() {
   useEffect(() => { try { const t = localStorage.getItem("lsp-theme"); if (t === "paper" || t === "night") setTheme(t); } catch { /* ignore */ } }, []);
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("lsp-theme", theme); } catch { /* ignore */ } }, [theme]);
   useEffect(() => {
-    const on = () => { const w = window.innerWidth; setNarrow(w <= 1240); setCompactNav(w <= 940); };
+    const on = () => { const w = window.innerWidth; setViewportW(w); setNarrow(w <= 1240); setCompactNav(w <= 940); };
     on(); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on);
   }, []);
   useEffect(() => () => {
@@ -579,6 +691,7 @@ export function App() {
     ctxAbortRef.current = new AbortController();
   }, []);
   useEffect(() => { document.body.classList.toggle("show-state", railOpen); return () => { document.body.classList.remove("show-state"); }; }, [railOpen]);
+  useEffect(() => () => { document.body.classList.remove("rail-resizing"); }, []);
   useEffect(() => { document.body.classList.toggle("show-nav", mobileNav); return () => { document.body.classList.remove("show-nav"); }; }, [mobileNav]);
 
   // 抽屉焦点管理 + Esc
@@ -697,6 +810,7 @@ export function App() {
     if (scripts.length <= 1) { showToast(__t("只有一个剧本")); return; }
     const idx = scripts.findIndex(s => s.id === scriptId);
     const next = scripts[(idx + 1) % scripts.length]!;
+    autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true;
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
     setInput(""); setStagePreview(""); setError("");
     setSceneNow(""); setBranchNow(""); setDrawer(null); setScriptNow(next.id);
@@ -1128,8 +1242,8 @@ export function App() {
               <span className="budget-short"><b>{usedTokens}</b> / {budget.total || 3500}</span>
               <span className="bar" aria-hidden="true"><i style={{ width: Math.min(100, Math.round(usedTokens / (budget.total || 3500) * 100)) + "%" }}></i></span>
             </button>
-            <button className="state-toggle" id="stateBtn" type="button" aria-label={railOpen ? __t("收起活状态面板") : __t("打开活状态面板")} aria-controls="rail" aria-expanded={railOpen} onClick={() => setRailOpen(v => !v)}>
-              <Icon name="users" sm /><span className="state-label">{__t("活状态")}</span>
+            <button className="state-toggle" id="stateBtn" type="button" aria-label={railOpen ? __t("收起状态面板") : __t("打开状态面板")} aria-controls="rail" aria-expanded={railOpen} onClick={() => setRailOpen(v => !v)}>
+              <Icon name="users" sm /><span className="state-label">{__t("状态")}</span>
             </button>
             <button className="iconbtn" type="button" aria-label={__t("事件日志")} onClick={() => setDrawer({ kind: "events" })}><Icon name="history" /></button>
             <button className="iconbtn" type="button" id="themeBtn" aria-label={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} aria-pressed={theme === "paper"} onClick={() => setTheme(theme === "night" ? "paper" : "night")}>
@@ -1141,7 +1255,7 @@ export function App() {
           </div>
         </header>
 
-        <div className="workarea">
+        <div className="workarea" ref={workareaRef} style={{ "--rail-width": railWidthApplied + "px" } as CSSProperties}>
           <aside className="sidebar" id="sidebar" aria-label={__t("剧本的章与场")} inert={compactNav && !mobileNav}>
             <div className="side-block">
               <div className="work-card">
@@ -1166,7 +1280,7 @@ export function App() {
                     {ch.synopsis ? <div className="chapter-meta">{ch.synopsis}</div> : null}
                     <div className="scene-list" id={"scenes-" + ch.id}>
                       {chScenes.map((s, i) => (
-                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { setSceneId(s.id); resetWrapHint(); setMobileNav(false); setDrawer(null); }}>
+                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true; setSceneNow(s.id); resetWrapHint(); setMobileNav(false); setDrawer(null); }}>
                           <span className="scene-idx">{(["i", "ii", "iii", "iv", "v", "vi"][i] || String(i + 1))}</span><span>{s.title}</span>
                           <span className="scene-state">{scene?.id === s.id ? <><span className="dot warn"></span> {__t("进行中")}</> : (s.state === "done" ? __t("已结束") : __t("未开场"))}</span>
                         </button>
@@ -1199,7 +1313,7 @@ export function App() {
           </aside>
 
           <section className="stage-col" aria-label={__t("舞台")}>
-            <div className="stage-scroll" id="stageScroll">
+            <div className="stage-scroll" id="stageScroll" onScroll={(e) => { const el = e.currentTarget; autoRunNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160; }}>
               <div className="stage-inner">
                 {sceneTransition > 0 && scene ? (
                   <div key={sceneTransition} className="scene-transition" aria-hidden="true" style={(chapterBgImage || sceneBgImage) ? { backgroundImage: "linear-gradient(120deg, rgba(7,8,16,.9), rgba(7,8,16,.72)), " + (chapterBgImage || sceneBgImage) } : undefined}>
@@ -1294,8 +1408,9 @@ export function App() {
                       </article>
                     );
                   })}
-                  {sceneTurns.length === 0 ? <div className="narration-placeholder">{__t("（本场尚未开始。在下方写下第一条导演指令，或先从右栏「活状态 → 角色」查看人物表与设定。）")}</div> : null}
+                  {sceneTurns.length === 0 ? <div className="narration-placeholder">{__t("（本场尚未开始。在下方写下第一条导演指令，或先从右栏「状态 → 角色」查看人物表与设定。）")}</div> : null}
                   {busy && stagePreview ? <article className="stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>{__t("主演出流式草稿 · 整段 JSON 校验通过前不入库")}</div><pre className="stage-stream-text">{stagePreview}</pre></article> : null}
+                  {autoRunPreview ? <article className="stage-stream auto-run-stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>{__t("连续自动演出 · 实时草稿（整段校验通过并写入历史前仅作展示）")}</div><pre className="stage-stream-text">{autoRunPreview}</pre></article> : null}
                 </div>
                 <div className={"sending" + (busy ? " show" : "")} role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span><span>{busyMessage || __t("主演出与场记校验中…")}</span></div>
                 <div className="feed-end" aria-hidden="true">{__t("场次进行中")}</div>
@@ -1335,7 +1450,7 @@ export function App() {
                     : speakerOptions.map(opt => (
                       <button key={opt.id} className={"chip-btn" + (opt.mine ? " mine" : "")} type="button" aria-pressed={speaker === opt.id} onClick={() => { setComposerMode("act"); setSpeaker(opt.id); }}>{opt.label}</button>
                     ))}
-                  {!composerIsMonologue && playerId && !playerInCast ? <span className="label" title={__t("可在右栏「活状态」的人物表里把 ta 召回 / 加入本场")}>{__t("我的角色「{0}」未在本场", [characterMap.get(playerId)?.name || playerId])}</span> : null}
+                  {!composerIsMonologue && playerId && !playerInCast ? <span className="label" title={__t("可在右栏「状态」的人物表里把 ta 召回 / 加入本场")}>{__t("我的角色「{0}」未在本场", [characterMap.get(playerId)?.name || playerId])}</span> : null}
                   {myCharacter ? <button className={"chip-btn mono-toggle" + (composerIsMonologue ? " mono-on" : "")} type="button" aria-pressed={composerIsMonologue} aria-label={composerIsMonologue ? __t("切换到行动 / 对白模式") : __t("切换到心声 / 内心独白模式")} onClick={toggleComposerMode}>{composerIsMonologue ? __t("返回行动 / 对白") : __t("心声 / 独白")}</button> : null}
                 </div>
                 <label className="sr-only" htmlFor="composerInput">{__t("本轮输入")}</label>
@@ -1358,9 +1473,20 @@ export function App() {
           </section>
 
           <aside className="rail" id="rail" aria-label={__t("剧本资料面板")} inert={narrow && !railOpen}>
+            {!narrow ? <div className="rail-resizer" role="separator" aria-orientation="vertical" aria-label={__t("调整状态栏宽度")} aria-controls="rail" aria-valuemin={RAIL_WIDTH_MIN} aria-valuemax={railWidthMaxFor(viewportW)} aria-valuenow={railWidthApplied} tabIndex={0} title={__t("拖动调整宽度（双击恢复默认）")}
+              onPointerDown={onRailResizeStart} onPointerMove={onRailResizeMove} onPointerUp={onRailResizeEnd} onPointerCancel={onRailResizeEnd}
+              onDoubleClick={() => commitRailWidth(RAIL_WIDTH_DEFAULT)}
+              onKeyDown={(e) => {
+                const step = e.shiftKey ? 48 : 16;
+                if (e.key === "ArrowLeft") { e.preventDefault(); commitRailWidth(railWidthApplied + step); }
+                else if (e.key === "ArrowRight") { e.preventDefault(); commitRailWidth(railWidthApplied - step); }
+                else if (e.key === "Home") { e.preventDefault(); commitRailWidth(RAIL_WIDTH_MIN); }
+                else if (e.key === "End") { e.preventDefault(); commitRailWidth(railWidthMaxFor(viewportW)); }
+                else if (e.key === "Enter") { e.preventDefault(); commitRailWidth(RAIL_WIDTH_DEFAULT); }
+              }} /> : null}
             <div className="rail-head">
-              <div className="rail-title">{__t("活状态")}<span className="rail-live"><span className="dot ok"></span>{__t("实时")}</span></div>
-              <button className="iconbtn side-close" type="button" aria-label={__t("收起活状态面板")} style={{ width: 32, height: 32 }} onClick={closeRail}><Icon name="x" sm /></button>
+              <div className="rail-title">{__t("状态")}<span className="rail-live"><span className="dot ok"></span>{__t("实时")}</span></div>
+              <button className="iconbtn side-close" type="button" aria-label={__t("收起状态面板")} style={{ width: 32, height: 32 }} onClick={closeRail}><Icon name="x" sm /></button>
             </div>
             <div className={"rail-view-banner" + (isPlayerView ? " player" : "")} role="note">
               {isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我的角色")) + __t("：仅显示 ta 已知的事实与可见的关系变化；线索备注、他人档案与计划中人物已隐藏。") : __t("导演视角 · 全知：显示全部事实、线索备注、人物档案与状态变化。")}
@@ -1396,7 +1522,7 @@ export function App() {
                         {!masked && st && st.conditions.length ? <div className="char-field"><span className="k">{__t("状况")}</span><span className="v">{st.conditions.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
                         {!masked && st && st.inventory.length ? <div className="char-field"><span className="k">{__t("携带")}</span><span className="v">{st.inventory.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
                         {rels.length ? <div className="char-field"><span className="k">{__t("关系")}</span><span className="v">{rels.join("；")}</span></div> : null}
-                        {!masked && knows.length ? <div className="char-field"><span className="k">{__t("已知")}</span><span className="v">{knows.join("；")}</span></div> : null}
+                        {!masked && knows.length ? <KnownFacts facts={knows} /> : null}
                       </div>
                       <div className="char-foot">
                         {playerId === c.id
@@ -1552,7 +1678,7 @@ export function App() {
       {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); resetWrapHint(); }} showToast={showToast} /> : null}
-      {autoRunOpen && scene ? <AutoRunModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} isPlayerView={isPlayerView} onClose={() => setAutoRunOpen(false)} onChanged={async () => { await loadSnapshot(scriptId); }} /> : null}
+      {autoRunOpen && scene ? <AutoRunNotice scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} isPlayerView={isPlayerView} onClose={() => { setAutoRunOpen(false); setAutoRunPreview(""); }} onChanged={async () => { await loadSnapshot(scriptId); }} onLivePreview={setAutoRunPreview} /> : null}
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} characters={characters.map(c => ({ id: c.id, name: c.name }))} playerId={playerId} isPlayerView={isPlayerView} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); }} showToast={showToast} /> : null; })() : null}

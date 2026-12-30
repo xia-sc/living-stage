@@ -90,6 +90,83 @@ export function normalizationErrorOf(ops: unknown): string | null {
   } catch { return null; }
 }
 
+/**
+ * 模型场记常会附带额外说明字段（如 evidence_note / 额外理由）：归一化时丢弃未知字段（含 op 对象内），
+ * 只保留已知字段后再交严格校验；不修改入参，并保留 normalizeOperations 的错误标记。
+ * 校验器 validateOperations 对归一化后的操作仍严格拒绝未知字段。
+ */
+export function sanitizeModelOperations(ops: unknown[]): unknown[] {
+  if (!Array.isArray(ops)) return ops;
+  const out = ops.map((operation) => {
+    if (!isRecord(operation)) return operation;
+    const clean: Record<string, unknown> = {};
+    for (const k of OPERATION_FIELDS) if (hasOwnKey(operation, k)) clean[k] = operation[k];
+    const rawOp = operation.op;
+    if (!isRecord(rawOp)) { clean.op = rawOp; return clean; }
+    const kind = String(rawOp.op || "");
+    const fields = OP_FIELDS[kind];
+    if (!fields) { clean.op = rawOp; return clean; }
+    const cleanOp: Record<string, unknown> = {};
+    for (const k of fields) if (hasOwnKey(rawOp, k)) cleanOp[k] = rawOp[k];
+    clean.op = cleanOp;
+    return clean;
+  });
+  const err = normalizationErrorOf(ops);
+  if (err) { try { Object.defineProperty(out, NORMALIZE_ERROR, { value: err, enumerable: false }); } catch { /* 忽略 */ } }
+  return out;
+}
+
+function normalizeEvidenceText(s: string): string { return s.replace(/[\s\p{P}\p{S}]+/gu, ""); }
+/** 编辑距离 ≤ maxDist（逐行早退）。 */
+function editDistanceWithin(a: string, b: string, maxDist: number): boolean {
+  if (Math.abs(a.length - b.length) > maxDist) return false;
+  const prev = new Array<number>(b.length + 1); const cur = new Array<number>(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    cur[0] = i; let rowMin = cur[0]!;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + cost);
+      if (cur[j]! < rowMin) rowMin = cur[j]!;
+    }
+    if (rowMin > maxDist) return false;
+    for (let j = 0; j <= b.length; j++) prev[j] = cur[j]!;
+  }
+  return prev[b.length]! <= maxDist;
+}
+/** 证据近似定位：以 3 字种子在正文中找候选窗口，要求编辑距离 ≤1（≥14 字时 ≤2）；仅接受 4–40 字证据。 */
+function fuzzyEvidenceInText(text: string, evidence: string): boolean {
+  const n = evidence.length;
+  if (n < 4 || n > 40) return false;
+  const maxDist = n >= 14 ? 2 : 1;
+  const seedLen = Math.min(3, n);
+  for (let s = 0; s + seedLen <= n; s++) {
+    const seed = evidence.slice(s, s + seedLen);
+    let from = 0; let hits = 0;
+    for (;;) {
+      const idx = text.indexOf(seed, from);
+      if (idx < 0 || hits >= 6) break;
+      hits++; from = idx + 1;
+      for (let delta = -2; delta <= 2; delta++) {
+        const start = idx - s + delta; if (start < 0) continue;
+        for (let lenDelta = -2; lenDelta <= 2; lenDelta++) {
+          const end = start + n + lenDelta; if (end > text.length || end <= start) continue;
+          if (editDistanceWithin(evidence, text.slice(start, end), maxDist)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+/** 模型 evidence 判定：逐字包含；去空白/标点后包含；或极小的抄写误差（近似定位）通过。明显编造仍拒绝。 */
+function evidenceMatchesText(text: string, evidence: string): boolean {
+  if (text.includes(evidence)) return true;
+  const ne = normalizeEvidenceText(evidence); if (!ne) return false;
+  const nt = normalizeEvidenceText(text);
+  if (nt.includes(ne)) return true;
+  return fuzzyEvidenceInText(nt, ne);
+}
+
 interface IdCheck { ok: boolean; value: string; empty: boolean }
 function checkId(v: unknown): IdCheck {
   if (typeof v !== "string") return { ok: false, value: "", empty: true };
@@ -128,7 +205,7 @@ export function validateOperations(state: WorldState, ops: unknown[], ctx: Valid
       const ev = str(operation.evidence);
       if (!ev) push("evidence-missing", "模型操作缺少正文依据 evidence", i, id);
       else if (!text) push("evidence-not-found", "本轮正文为空，无法验证 evidence：" + ev, i, id);
-      else if (!text.includes(ev)) push("evidence-not-found", "evidence 未在本轮正文中找到：" + ev, i, id);
+      else if (!evidenceMatchesText(text, ev)) push("evidence-not-found", "evidence 未在本轮正文中找到：" + ev, i, id);
     }
     const fields = OP_FIELDS[kind];
     if (!fields) { push("unknown-op", "未知操作类型：" + kind, i, id); return; }

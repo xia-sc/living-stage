@@ -1,7 +1,7 @@
 // 单轮演出引擎：编译上下文 → 主调用演出 → 场记提取 → 确定性校验 → 落库事件 + diff。
 import { diffOperations, hydrateState, type StateDiff, type WorldState } from "../../engine/src/state.ts";
 import { buildContext, retrieveLore, type Budget } from "../../engine/src/context.ts";
-import { validateOperations, validateStageBlocks, normalizeOperations, type ValidationError } from "../../engine/src/validate.ts";
+import { validateOperations, validateStageBlocks, normalizeOperations, sanitizeModelOperations, type ValidationError } from "../../engine/src/validate.ts";
 import type { CharacterMeta, DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
 import { ALLOWED_OPS, extractStagePreview, renderBlocks, type LLMAdapter, type ScribeRequest, type TokenUsage } from "./llm.ts";
@@ -257,7 +257,8 @@ export class TurnRunner {
         const scribe = await this.llm.performScribe(req);
         scribeRaw = scribe.raw;
         if (scribe.usage) usage.scribe = scribe.usage;
-        opsRaw = normalizeOperations(scribe.operations);
+        // 模型多写的说明字段（如 evidence_note）先丢弃再交严格校验；不影响已知字段/证据/枚举校验。
+        opsRaw = sanitizeModelOperations(normalizeOperations(scribe.operations));
         const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
         if (val.ok) { scribeOk = true; scribeValErrors = []; break; }
         scribeValErrors = val.errors;

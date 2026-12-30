@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase, Repo, seedDemo, createApp } from "../packages/server/src/index.ts";
-import type { LLMAdapter, StageRequest, WrapHintRequest } from "../packages/server/src/llm.ts";
+import type { LLMAdapter, StageRequest, StageResponse, WrapHintRequest } from "../packages/server/src/llm.ts";
 import type { Server } from "node:http";
 
 const stageCalls: StageRequest[] = [];
@@ -11,15 +11,23 @@ let wrapReady = false;
 let stageDelayMs = 0;
 let wrapDelayMs = 0;
 let stageFailAt = 0;
+let streamChunks = false;
+let scribeOperations: unknown[] = [];
 const adapter: LLMAdapter = {
   name: "m3-auto-mock",
-  async performStage(req) {
+  async performStage(req, onToken) {
     stageCalls.push(req);
     if (stageDelayMs) await new Promise(r => setTimeout(r, stageDelayMs));
     if (stageFailAt && stageCalls.length >= stageFailAt) throw new Error("模拟主演失败");
-    return { blocks: [{ kind: "narration", text: "自动旁白 " + stageCalls.length }, { kind: "dialogue", characterId: "mira", text: "米拉第 " + stageCalls.length + " 次回应。" }] };
+    const n = stageCalls.length;
+    const blocks: StageResponse["blocks"] = [{ kind: "narration", text: "自动旁白 " + n }, { kind: "dialogue", characterId: "mira", text: "米拉第 " + n + " 次回应。" }];
+    if (streamChunks && onToken) {
+      const raw = JSON.stringify({ blocks });
+      for (let i = 0; i < raw.length; i += 16) { onToken(raw.slice(i, i + 16)); await new Promise(r => setTimeout(r, 1)); }
+    }
+    return { blocks };
   },
-  async performScribe() { return { operations: [] }; },
+  async performScribe() { return { operations: scribeOperations }; },
   async performWrapHint(req) {
     wrapCalls.push(req);
     if (wrapDelayMs) await new Promise(r => setTimeout(r, wrapDelayMs));
@@ -131,4 +139,70 @@ test("M3 自动演出 ③ 回合失败硬停止与参数 / 场景状态校验", 
   const done = await call("PATCH", "/api/scripts/demo-wuhang/scenes/s1", { state: "done" }); assert.equal(done.status, 200);
   const ended = await postAutoRun(base, { sceneId: "s1", maxTurns: 2 });
   assert.equal(ended.status, 400, "本场已结束不能自动演出"); assert.ok((ended.text || "").includes("本场已结束"));
+});
+
+test("M3 自动演出 ④ 实时输出：自动演出期间转发 stage-preview / phase 草稿事件，且先于正式回合到达", async (t) => {
+  const { db, server, base } = await boot(); cleanup(t, server, db as never);
+  try {
+    streamChunks = true; stageFailAt = 0; stageDelayMs = 0; wrapReady = false; stageCalls.length = 0;
+    const r = await postAutoRun(base, { sceneId: "s1", maxTurns: 1, stopOnGoal: false });
+    assert.equal(r.status, 200);
+    const previews = r.events.filter(e => e.event === "stage-preview");
+    assert.ok(previews.length >= 1, "自动演出期间应发出 stage-preview 草稿事件");
+    assert.ok(previews.every(e => e.data.index === 1 && e.data.maxTurns === 1 && typeof e.data.preview === "string"));
+    assert.ok(previews.some(e => e.data.preview.includes("自动旁白")), "草稿应包含已生成文本");
+    const firstPreview = r.events.findIndex(e => e.event === "stage-preview");
+    const turnAt = r.events.findIndex(e => e.event === "turn");
+    assert.ok(firstPreview >= 0 && turnAt > firstPreview, "草稿预览应先于 turn 事件到达");
+    const phases = r.events.filter(e => e.event === "phase").map(e => e.data.phase);
+    assert.ok(phases.includes("stage") && phases.includes("scribe"), "应有 stage / scribe 阶段事件");
+    assert.equal(r.events.filter(e => e.event === "turn").length, 1);
+  } finally { streamChunks = false; }
+});
+test("M3 自动演出 ⑤ 场记多余字段被丢弃、evidence 近似引用不阻断自动演出", async (t) => {
+  const { db, server, base, call } = await boot(); cleanup(t, server, db as never);
+  try {
+    streamChunks = false; stageFailAt = 0; stageDelayMs = 0; wrapReady = false; stageCalls.length = 0;
+    scribeOperations = [{ id: "op-extra", evidence_note: "模型多写的说明", evidence: "米拉第 1 次回复", op: { op: "setMood", characterId: "mira", mood: "紧张", reason: "附带理由" } }];
+    const r = await postAutoRun(base, { sceneId: "s1", maxTurns: 1, stopOnGoal: false });
+    const turns = r.events.filter(e => e.event === "turn");
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0]!.data.status, "ok", JSON.stringify(turns[0]!.data.errors || []));
+    assert.equal(r.events.find(e => e.event === "stop")!.data.reason, "max");
+    const snap = (await call("GET", "/api/scripts/demo-wuhang")).json;
+    assert.equal(snap.characters.find((c: any) => c.id === "mira").state.mood, "紧张", "合法操作应落库");
+    const evs = (await call("GET", "/api/scripts/demo-wuhang/events")).json.events;
+    const lastOp = evs[evs.length - 1].operations[0];
+    assert.equal(lastOp.evidence_note, undefined, "事件中多余字段被丢弃");
+    assert.equal(lastOp.op.reason, undefined, "op 内多余字段被丢弃");
+  } finally { scribeOperations = []; }
+});
+
+test("M3 自动演出 ⑥ 最后一回合不调用收尾建议；非最后一回合评估时发 wrap-hint 阶段", async (t) => {
+  const { db, server, base } = await boot(); cleanup(t, server, db as never);
+  try {
+    wrapReady = false; wrapDelayMs = 0; wrapCalls.length = 0; stageCalls.length = 0; stageFailAt = 0;
+    const r = await postAutoRun(base, { sceneId: "s1", maxTurns: 2, stopOnGoal: true });
+    assert.equal(stageCalls.length, 2, "应完成 2 回合");
+    assert.equal(wrapCalls.length, 1, "只在第 1 回合后评估收尾；达到上限的最后一回合不再调用");
+    const stop = r.events.find(e => e.event === "stop")!;
+    assert.equal(stop.data.reason, "max");
+    assert.equal(stop.data.turnsRun, 2);
+    const wrapPhases = r.events.filter(e => e.event === "phase" && e.data.phase === "wrap-hint");
+    assert.equal(wrapPhases.length, 1, "评估收尾建议期间应发出 wrap-hint 阶段事件");
+    assert.equal(wrapPhases[0]!.data.index, 1);
+    assert.equal(wrapPhases[0]!.data.maxTurns, 2);
+    const turnEvents = r.events.filter(e => e.event === "turn");
+    assert.ok(r.events.indexOf(wrapPhases[0]!) > r.events.indexOf(turnEvents[0]!), "wrap-hint 阶段在回合完成后");
+  } finally { wrapReady = false; }
+  // 上限 1 回合时，第一回合即最后一回合：不调用收尾建议
+  const b2 = await boot(); cleanup(t, b2.server, b2.db as never);
+  try {
+    wrapReady = false; wrapCalls.length = 0; stageCalls.length = 0;
+    const r1 = await postAutoRun(b2.base, { sceneId: "s1", maxTurns: 1, stopOnGoal: true });
+    assert.equal(stageCalls.length, 1);
+    assert.equal(wrapCalls.length, 0, "单回合上限时最后一回合不调用收尾建议");
+    assert.equal(r1.events.find(e => e.event === "stop")!.data.reason, "max");
+    assert.equal(r1.events.some(e => e.event === "phase" && e.data.phase === "wrap-hint"), false);
+  } finally { wrapReady = false; }
 });

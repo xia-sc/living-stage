@@ -531,7 +531,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
               if (!nowScene) return { kind: "deleted" };
               if (nowScene.state === "done") return { kind: "done" };
               const autoInput = "自动演出（第 " + (i + 1) + "/" + maxTurns + " 回合）：延续当前情境，让在场角色自然行动或回应，推动本场目的" + (nowScene.goal ? "（" + nowScene.goal + "）" : "") + "；不要替玩家角色做决定或发言。";
-              const r = await new TurnRunner(repo, llmFor()).runTurn({ scriptId, branchId: branch.id, sceneId: liveScene.id, speaker: "director", input: autoInput, playerView: viewPlayer });
+              send("phase", { index: i + 1, maxTurns, phase: "stage" });
+              const r = await new TurnRunner(repo, llmFor()).runTurn({
+                scriptId, branchId: branch.id, sceneId: liveScene.id, speaker: "director", input: autoInput, playerView: viewPlayer,
+                // 自动演出也把主演出的流式草稿实时发给前端（仅展示；整段 JSON 校验通过并写入历史后才成为正式回合）。
+                onStagePreview: (preview) => send("stage-preview", { index: i + 1, maxTurns, preview }),
+                onPhase: (phase) => send("phase", { index: i + 1, maxTurns, phase }),
+              });
               return { kind: "result", result: r, sceneGoal: nowScene.goal };
             });
             if (locked.kind === "aborted") { outcome = "aborted"; }
@@ -547,11 +553,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
           send("turn", { index: turnsRun, maxTurns, status: result.status, turn: result.turn, diff: result.diff, errors: result.errors || [] });
           if (state.cancelled || clientClosed) { reason = "aborted"; break; }
           if (result.status !== "ok") { reason = "error"; errorMsg = (result.errors || []).map(e => e.message).join("；") || result.status; break; }
+          // 达到回合上限即结束：最后一回合不再多调一次收尾建议（以前会先 await askWrapHint 才检查 maxTurns）。
+          if (turnsRun >= maxTurns) { reason = "max"; break; }
           if (stopOnGoal && llmFor().performWrapHint) {
+            send("phase", { index: turnsRun, maxTurns, phase: "wrap-hint" });
             try { const wh = await askWrapHint(repo, llmFor(), scriptId, branch.id, liveScene.id); if (wh.hint.ready) { goalHint = wh; reason = "goal"; break; } } catch { /* 评估失败不阻断自动演出 */ }
             if (state.cancelled || clientClosed) { reason = "aborted"; break; }
           }
-          if (turnsRun >= maxTurns) { reason = "max"; break; }
           await new Promise<void>(r => setTimeout(r, 30));
         }
       } finally { autoRuns.delete(runId); }
