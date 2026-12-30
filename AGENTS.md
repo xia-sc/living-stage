@@ -25,9 +25,10 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 
 ## 2. 技术约束
 
+- **版本策略（2026-12-30）**：以 1.0 为界——1.0 之前**不承诺兼容、允许一切破坏性变更**（SQLite schema / 表字段、HTTP API、类型与 `ScriptMeta` 字段、剧本包格式、前端状态都可直接改）；不要为旧库、旧包、旧导出格式或旧 API 写兼容层或迁移（现有迁移代码是历史遗留，可不维护；需要时删 `data/` 清库重新种子）。1.0 后再谈兼容与迁移。
 - Node ≥ 22.18（本机实测 26.15）。源码直接运行 `.ts`/`.mts`，**只用可擦除 TS 语法**：不用 `enum`、`namespace`、构造函数参数属性（`constructor(private x)`）等需要转译的语法。
 - 测试用内置 `node:test` + `node:assert/strict`，文件命名 `*.test.mts`，`npm test` 跑 `tests/*.test.mts`；不得在测试内 spawn 子进程或调真实 LLM。
-- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`（当前 **3**：v1→v2 重命名 `works`→`scripts` / `work_id`→`script_id`；v2→v3 给 characters 补 tier/scope/scope_ref/lifecycle/aliases_json/purpose/related_threads_json/first_seen_seq/last_seen_seq、给 scenes 补 ensemble_json、新建 settings 表；用 `ensureColumn` 幂等补列）。改表名/列名必须同时写迁移与迁移测试。
+- 数据库用 Node 内置 `node:sqlite`（`DatabaseSync`），不引入原生编译依赖；表结构迁移带 `SCHEMA_VERSION`（当前 **3**：v1→v2 重命名 `works`→`scripts` / `work_id`→`script_id`；v2→v3 给 characters 补 tier/scope/scope_ref/lifecycle/aliases_json/purpose/related_threads_json/first_seen_seq/last_seen_seq、给 scenes 补 ensemble_json、新建 settings 表；用 `ensureColumn` 幂等补列；这些迁移属于历史遗留，按版本策略可不维护）。1.0 前改表 / 列可直接破坏性变更，不必写兼容迁移；1.0 后再要求迁移与迁移测试。
 - HTTP 服务在 `packages/server/src/server.ts`：原生 `node:http`，不引框架；JSON API + SSE（回合 `Accept: text/event-stream` 返回 status/result 事件）；静态托管 `packages/web/dist`（`npm run build:web` 后 `npm start`）。测试关闭 server 用 `closeAllConnections()`，避免 keep-alive 挂住。
 - 模型设置 `packages/server/src/settings.ts`：优先级 stored settings > process.env > `.env.local` > 默认；接口不回显 API key，日志不记密钥；`POST /api/settings/model/test` 真实请求 `/models`。
 - 前端 `packages/web`：React 19 + Vite 8（`src/App.tsx` 单文件 + `api.ts`/`types.ts`/`sprite.ts`/`styles.css` 从原型提取）；界面以 `design/prototype/index.html` 定稿为准；改完必须 `npm run build:web`，否则 `npm start` 仍托管旧 dist。首页三个视图 `view: "home" | "intro" | "stage"`：启动进剧本库；卡片单击 280ms 进介绍页、双击取消定时器直接 `enterStage`；介绍 Markdown 存 `ScriptMeta.intro`，用 `marked` + `DOMPurify` 渲染（不要自己拼 HTML）；封面存 `ScriptMeta.cover`（png/jpeg/webp/gif 的 base64 data URL ≤2MB），卡片有图用 `img.cover-bg`（cover + 暗色遮罩），无图回退渐变色块。
