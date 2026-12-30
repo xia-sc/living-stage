@@ -219,6 +219,9 @@ export function buildStagePrompt(req: StageRequest): StagePrompt {
   if (player && req.playerView) {
     system += "\n【我的视角】当前按玩家角色「" + player.name + "」可知范围演出：只把 ta 已知的事实当作确定信息；ta 尚未知道的事实、线索备注、其他人物目标与秘密属于未公开信息，除非本轮用户输入已公开或剧情已揭示，不得在旁白、对白或舞台说明中主动揭示真相；可用隐瞒、回避、传闻或误解表现。仍不得替 ta 行动或做决定。";
   }
+  if (player && req.speaker === player.id) {
+    system += "\n【第二人称叙述】本轮用户以玩家角色「" + player.name + "」本人的身份发言或行动：旁白、舞台说明与其他角色的对白在指称 ta 时必须用「你」，不要用「" + player.name + "」或第三人称代称 ta（此规则优先于旁白口吻里的第三人称设定）；不得替 ta 行动、决定或写 ta 的台词，只按用户输入描写世界反馈、他人反应与后果。";
+  }
   const user = player && req.speaker === player.id
     ? "【用户以「" + player.name + "」的身份输入】" + req.userInput
     : "【本轮输入·" + req.speaker + "】" + req.userInput;

@@ -4,7 +4,7 @@ import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
-import { defaultViewMode, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
+import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
 import type { ViewMode } from "./view.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
@@ -469,7 +469,7 @@ export function App() {
   const diffTurnId = drawer?.kind === "diff" ? drawer.turnId : undefined;
   const diffTurnObj = diffTurnId ? (snap?.turns || []).find(t => t.id === diffTurnId) || null : null;
   const diffAll: StateDiff[] = diffTurnObj?.stateResult?.diff || [];
-  const diffRows = visibleDiffRows(diffAll, isPlayerView, playerId);
+  const diffRows = prioritizeDiffRows(visibleDiffRows(diffAll, isPlayerView, playerId), playerId);
   const diffItems = diffRows.map(r => r.item);
   const diffSeq = diffAll.length ? diffAll[0]!.seq : (diffTurnObj?.stateResult?.eventSeq ?? 0);
   const diffStatus = diffTurnObj?.stateResult?.status || "";
@@ -929,11 +929,14 @@ export function App() {
             <h3>场记提取 · {diffItems.length} 条操作{isPlayerView ? "（我的视角）" : ""}</h3>
             {isPlayerView ? <div className="insp-note" style={{ marginBottom: "8px" }}>我的视角 · 仅显示与你相关或你已知的状态变化；其他人的状态、线索备注与未公开事实已隐藏。</div> : null}
             {diffItems.length === 0 ? <div className="rail-empty">{isPlayerView ? "本回合没有与你相关或你已知的状态变化。" : "本回合没有状态变化。"}</div> : diffRows.map(({ item: d, index: i }) => {
-              const key = diffSeq + ":" + i; const undone = !!undoneOps[key]; const who = d.characterId ? (characterMap.get(d.characterId)?.name || d.characterId) : "场记";
+              const key = diffSeq + ":" + i; const undone = !!undoneOps[key];
+              const rel = relationshipDiffParts(d, playerId, id => characterMap.get(id)?.name || id);
+              const actorIsMe = !!playerId && d.characterId === playerId;
+              const who = actorIsMe ? "你" : (d.characterId ? (characterMap.get(d.characterId)?.name || d.characterId) : "场记");
               return (
                 <div className={"diff-item" + (undone ? " undone" : "")} key={key}>
                   <div className="diff-main">
-                    <div className="diff-line"><span className="who">{who}</span><span>{KIND_LABEL[d.kind] || d.kind}</span><span className="diff-before">{fmtSide(d.kind, d.before)}</span><span className="diff-arrow" aria-hidden="true">→</span><span className="diff-after">{fmtSide(d.kind, d.after)}</span></div>
+                    <div className="diff-line"><span className="who">{rel ? rel.who : who}</span><span>{rel ? rel.label : (KIND_LABEL[d.kind] || d.kind)}</span><span className="diff-before">{rel ? rel.beforeTrust : fmtSide(d.kind, d.before)}</span><span className="diff-arrow" aria-hidden="true">→</span><span className="diff-after">{rel ? rel.afterTrust : fmtSide(d.kind, d.after)}</span></div>
                     {d.evidence ? <div className="diff-evidence">{d.evidence}</div> : null}
                     <div className="diff-seq">事件 #{d.seq} · 操作 {i + 1}/{diffAll.length} · {d.kind}</div>
                   </div>

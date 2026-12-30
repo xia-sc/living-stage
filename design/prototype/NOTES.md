@@ -183,3 +183,9 @@
 - `shots/m3-director-view-1440.png` 导演视角 · 全知：线索备注与全部事实恢复、人物档案 / 目标 / 已知恢复、计划中魏斯可见
 - `shots/m3-real-turn-1440.png` 我的视角下用「我 · 雷伊」发出的真实回合（OpenKodo）：`manifest.playerView: true`、8 blocks、status ok
 - `shots/m3-player-diff-1440.png` 本轮状态变化（我的视角）：全部 12 项 diff 中只显示 2 条雷伊「得知事实」（原操作序号 8/12、12/12），标「场记提取 · 2 条操作（我的视角）」
+
+### 10.9 M3-2 第二人称叙述 +「你的」状态变化（2026-12-30；真实 OpenKodo 1214 + Magpie）
+
+- `shots/m3-second-person-turn-1440.png` 以「我 · 雷伊」发出的真实回合（OpenKodo）：旁白 / 动作以「你」称呼雷伊（「你的手按上米拉的肋侧时…」），回合按钮「状态变化 · 1」
+- `shots/m3-second-person-diff-player-1440.png` 我的视角下自动打开的状态变化抽屉：3 项中仅显示 1 条「你 得知事实」（原操作 2/3），其余隐藏
+- `shots/m3-second-person-diff-director-1440.png` 导演视角下同一回合：3 条全部显示，涉及「你」的项置顶且 `who=你`（操作 2/3），其余为场记 / 米拉并保持原序

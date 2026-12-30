@@ -103,7 +103,7 @@ export class TurnRunner {
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
       id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
-      blocks: [], manifest: { ...built.manifest, systemText: built.systemText, playerView: input.playerView === true }, createdAt: new Date().toISOString(),
+      blocks: [], manifest: { ...built.manifest, systemText: built.systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId }, createdAt: new Date().toISOString(),
     };
 
     let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;

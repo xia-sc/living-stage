@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角已完成）；下一项 M3 建议 2
+## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角、M3-2 建议 2 第二人称叙述 +「你的」状态变化已完成）；下一项 M3 建议 3
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -40,7 +40,8 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
 - **M2-3 流式与成本（已完成）**：主演出 OpenAI 适配器带 `stream: true` 调 `/chat/completions`（SSE delta 解析；非 SSE 响应自动回退 JSON）；`TurnRunner` 通过 `extractStagePreview` 把流式中的舞台块 JSON 提取为可读草稿，服务端 SSE 顺序为 `status → stage-preview* → status(场记校验中…) → result`；前端 `postTurnStream` 接收 `stage-preview`，在 `#feed` 内显示「主演出流式草稿 · 整段 JSON 校验通过前不入库」，结束后清除并刷新最终回合（草稿不落库、不参与校验 / 撤销）；设置新增「成本与输出限制」：`maxTokens`（`max_tokens`，0 不传）与 `reasoning`（`reasoning_effort`：low/medium/high，留空不传），settings > 环境变量 `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` > 默认，统一作用于主演出 / 场记 / 摘要；OpenAI 响应 usage 写入回合 `manifest.usage.stage / .scribe`（如供应商返回）。
 - **M2-4 剧本类型与私有剧本包（已完成）**：`ScriptMeta.mode`（`director` 缺省 / `immersive`），`PATCH /api/scripts/:id` 校验保存，列表 / 快照 / 导出携带；剧本资料「剧本信息」可选类型，首页卡片 / 介绍页显示类型标签，剧本库按「全部 / 导演剧本 / 沉浸剧本」筛选（类型目前只是元数据；沉浸的「我的视角」隐藏、提示词约束、导演视角确认与动态章节导演排在 M3）。私有剧本包升级为 **`.lspkg`**（ZIP，fflate；`manifest.json` 含 format / version / mode / cover / 各文件 sha256 + 14 个部分 JSON + `assets/cover.*`）；`GET /api/scripts/:id/export` 下载 `.lspkg`；首页「导入剧本包」上传 → `POST /api/scripts/import/package` 校验大小 / ZIP / manifest / 版本 / 哈希 / 封面并**始终新建剧本**（新 id、事件按新自增序号映射并重写 fromSeq / eventSeq / diff.seq、重建分支快照 / 摘要 / FTS / 封面还原）；旧单文件 `.script.json` 不保留兼容；「从剧本包读取封面」改为解 `.lspkg` 取 `assets/cover.*`（浏览器校验 ≤32MB / ≤2MB）。冒险书：`adventure.ts` 按当前分支生成 Markdown / 自包含 HTML（正文全部转义、无脚本；含人物 / 地点 / 章节与场次摘要 / 回合对白 / 设定与线索附录），侧栏「冒险书 Markdown」「冒险书 HTML」下载。
 - **M3-1 我的视角 / 导演视角（已完成，建议 1）**：`packages/web/src/view.ts` 纯函数做视角默认 / 回退与过滤；沉浸剧本 + 可用「我的角色」默认「我的视角 · 角色名」，导演剧本 / 无我的角色默认「导演视角（全知）」；顶栏 `.view-toggle` 双向 `window.confirm`（切导演提示全知会破坏沉浸；切回我的视角提示将隐藏未公开信息；无我的角色点击只提示先设置）。我的视角下：事实仅显示 `knows` 的；线索标题可见但 `note` 隐藏；他人档案 / tier / 目标 / 状况 / 携带 / 已知隐藏（只保留「在场」/ 地点 / 情绪 / 对你的关系）；计划中人物隐藏；状态变化抽屉与回合「状态变化 · n」只留我的变化或他人对我的关系变化（`StateDiff.targetId`；撤销仍用原始操作序号）。回合请求 `view: "player"` → `TurnRunner.playerView` → `buildStagePrompt` 仅在「有我的角色且我的视角」追加【我的视角】不主动剧透未公开事实 / 线索备注 / 他人秘密约束，`manifest.playerView` 记录；不改上下文 / 校验 / 事件 / 事实真源，快照与上下文检查器保持全量（当前阶段不防技术型剧透）。新增 5 项测试；真实 UI 与 OpenKodo 回合实测通过。
-**下一项**：M3 建议 2 第二人称叙述 +「你的」状态变化；M3 还含建议 3 / 4·5 / 7 / 10、动态章节导演与生态与打磨；状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M3-2 第二人称叙述 +「你的」状态变化（已完成，建议 2）**：主演出 `buildStagePrompt` 只在说者＝「我的角色」时追加【第二人称叙述】（旁白 / 舞台说明 / 对白在指称 ta 时必须用「你」，不写「雷伊」或第三人称；不得替 ta 行动 / 决定 / 写台词；优先于文风中的第三人称口吻）；导演 / 旁白 / 其他角色说者保持原样；回合 `manifest.secondPerson` 记录。状态变化 / 关系变化：`view.ts` 的 `prioritizeDiffRows` 把涉及「你」的项置顶（保留原始操作序号供撤销）；`relationshipDiffParts` 将 setRelationship 显示为「塞拉斯 对你的信任（neutral → wary）0 → -10」或「你 对米拉的信任…」（缺 targetId 的旧数据退回通用关系展示）；我的变化的 `who` 用「你」，他人对我的关系按 `targetId === playerId` 判定；导演视角下同样置顶 + 第二人称（其他项保持第三人称与原序）；我的视角下沿用 M3-1 可见子集。新增 3 项测试；真实 OpenKodo UI 实测以「我 · 雷伊」发出的回合正文用「你」、无「雷伊」，`manifest.secondPerson: true`。
+**下一项**：M3 建议 3 每轮「轮到你了」+ 可点选行动；M3 还含建议 4/5 / 7 / 10、动态章节导演与生态与打磨；状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -100,5 +101,5 @@ scripts/m0-acceptance.mts
 
 ## 下一步（M3 余下）
 
-- M2 已完成；M3 建议 1（我的视角 / 导演视角）已完成；
-- 下一项：M3 建议 2 第二人称叙述 +「你的」状态变化 → 建议 3 → 4/5 → 7 → 10，以及动态章节导演与生态与打磨；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- M2 已完成；M3 建议 1（我的视角 / 导演视角）与建议 2（第二人称叙述 +「你的」状态变化）已完成；
+- 下一项：M3 建议 3 每轮「轮到你了」+ 可点选行动 → 4/5 → 7 → 10，以及动态章节导演与生态与打磨；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
