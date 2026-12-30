@@ -400,6 +400,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "locations" | "lore" | "threads" | "facts">("script");
   const [cover, setCover] = useState(snap.script.cover || "");
   const chapters = snap.chapters; const scenes = snap.scenes; const characters = snap.characters; const locations = snap.locations;
+  const recapPlayerReady = !!snap.script.playerCharacterId && characters.some(c => c.id === snap.script.playerCharacterId);
   async function act(fn: () => Promise<unknown>, okMsg: string) {
     try { await fn(); await onReload(); showToast(okMsg); } catch (e) { showToast("操作失败：" + (e as Error).message); }
   }
@@ -453,23 +454,36 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
       ) : null}
 
       {tab === "chapters" ? (<div>
-        {chapters.map(ch => (
+        {chapters.map(ch => {
+          const chapterScenes = scenes.filter(s => s.chapterId === ch.id);
+          const chapterEnded = ch.state === "done" || (chapterScenes.length > 0 && chapterScenes.every(s => s.state === "done"));
+          return (
           <div className="manage-row" data-row key={ch.id}><div className="manage-fields">
             <label>章标题<input name="title" defaultValue={ch.title} /></label>
             <label>目标<input name="goal" defaultValue={ch.goal} /></label>
             <label className="mf-full">梗概<textarea name="synopsis" defaultValue={ch.synopsis}></textarea></label>
+            <div className="mf-full recap-block" data-recap="chapter" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span>第一人称回顾（你的角色视角，仅我的视角可见）{ch.recapMeta ? " · 来源事件 #" + (ch.recapMeta.fromSeq ?? "?") + "–#" + (ch.recapMeta.toSeq ?? "?") : ""}</span>
+              {ch.recap ? <textarea key={"recap-" + ch.recap} name="recap" defaultValue={ch.recap} aria-label="章末第一人称回顾内容"></textarea> : <span style={{ color: "var(--text-muted)" }}>{!recapPlayerReady ? "（先在「剧本信息」设置「我的角色」）" : chapterEnded ? "（尚未生成；点「生成章末回顾」）" : "（章结束后可生成）"}</span>}
+              <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                <button className="btn sm" type="button" disabled={!recapPlayerReady || !chapterEnded} title={!recapPlayerReady ? "需要先在「剧本信息」设置「我的角色」" : !chapterEnded ? "本章尚未结束" : ""} onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.generateChapterRecap(scriptId, ch.id); await onReload(); showToast(ch.recap ? "章末回顾已重新生成" : "章末回顾已生成"); } catch (er) { showToast("生成章末回顾失败：" + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.recap ? "重生成章末回顾" : "生成章末回顾"}</button>
+                {ch.recap ? <button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; const text = rv(row, "recap").trim(); if (!text) { showToast("回顾内容不能为空"); return; } void (async () => { try { await api.updateChapterRecap(scriptId, ch.id, text); await onReload(); showToast("章末回顾已保存"); } catch (er) { showToast("保存章末回顾失败：" + (er as Error).message); } })(); }}>保存回顾</button> : null}
+              </div>
+            </div>
             <div className="mf-full" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
               <span>摘要：{ch.summary ? ch.summary : "（尚未生成）"}{ch.summaryMeta ? " · 来源事件 #" + (ch.summaryMeta.fromSeq ?? "?") + "–#" + (ch.summaryMeta.toSeq ?? "?") : ""}</span>
               <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeChapter(scriptId, ch.id); await onReload(); showToast("章摘要已生成"); } catch (er) { showToast("生成章摘要失败：" + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.summary ? "重生成章摘要" : "生成章摘要"}</button></div>
             </div>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => void act(() => api.updateChapter(scriptId, ch.id, { title: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "title"), goal: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "goal"), synopsis: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "synopsis") }), "章已保存")}>保存</button><button className="btn sm danger" type="button" onClick={(e) => { if (window.confirm("删除章「" + ch.title + "」？（其下不能有场次）")) void act(() => api.deleteChapter(scriptId, ch.id), "章已删除"); }}>删除</button></div>
           </div></div>
-        ))}
+          ); })}
         <div className="manage-add"><input name="title" placeholder="新章标题" /><input name="goal" placeholder="目标（可选）" /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); if (!title) { showToast("需要章标题"); return; } void (async () => { try { await api.addChapter(scriptId, { title, goal: rv(row, "goal") }); await onReload(); showToast("已新增章"); clearRow(row); } catch (er) { showToast("新增失败：" + (er as Error).message); } })(); }}>新增章</button></div>
       </div>) : null}
 
       {tab === "scenes" ? (<div>
-        {scenes.map(sc => (
+        {scenes.map(sc => {
+          const sceneEnded = sc.state === "done";
+          return (
           <div className="manage-row" data-row key={sc.id}><div className="manage-fields">
             <label>场次标题<input name="title" defaultValue={sc.title} /></label>
             <label>所属章<select name="chapterId" defaultValue={sc.chapterId}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select></label>
@@ -479,13 +493,21 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <label className="mf-full">目的<input name="goal" defaultValue={sc.goal} /></label>
             <div className="mf-full"><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>初始在场角色</span><div className="cast-checks">{characters.map(c => <label key={c.id}><input type="checkbox" data-cast={c.id} defaultChecked={sc.cast.includes(c.id)} />{c.name}</label>)}</div></div>
             <label className="mf-full">群像（非角色，每行一条）<textarea name="ensemble" defaultValue={(sc.ensemble || []).join("\n")}></textarea></label>
+            <div className="mf-full recap-block" data-recap="scene" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span>第一人称回顾（你的角色视角，仅我的视角可见）{sc.recapMeta ? " · 来源事件 #" + (sc.recapMeta.fromSeq ?? "?") + "–#" + (sc.recapMeta.toSeq ?? "?") : ""}</span>
+              {sc.recap ? <textarea key={"recap-" + sc.recap} name="recap" defaultValue={sc.recap} aria-label="场末第一人称回顾内容"></textarea> : <span style={{ color: "var(--text-muted)" }}>{!recapPlayerReady ? "（先在「剧本信息」设置「我的角色」）" : sceneEnded ? "（尚未生成；点「生成场末回顾」）" : "（本场结束后可生成）"}</span>}
+              <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                <button className="btn sm" type="button" disabled={!recapPlayerReady || !sceneEnded} title={!recapPlayerReady ? "需要先在「剧本信息」设置「我的角色」" : !sceneEnded ? "本场尚未结束" : ""} onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.generateSceneRecap(scriptId, sc.id); await onReload(); showToast(sc.recap ? "场末回顾已重新生成" : "场末回顾已生成"); } catch (er) { showToast("生成场末回顾失败：" + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.recap ? "重生成场末回顾" : "生成场末回顾"}</button>
+                {sc.recap ? <button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; const text = rv(row, "recap").trim(); if (!text) { showToast("回顾内容不能为空"); return; } void (async () => { try { await api.updateSceneRecap(scriptId, sc.id, text); await onReload(); showToast("场末回顾已保存"); } catch (er) { showToast("保存场末回顾失败：" + (er as Error).message); } })(); }}>保存回顾</button> : null}
+              </div>
+            </div>
             <div className="mf-full" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
               <span>摘要：{sc.summary ? sc.summary : "（尚未生成）"}{sc.summaryMeta ? " · 来源事件 #" + (sc.summaryMeta.fromSeq ?? "?") + "–#" + (sc.summaryMeta.toSeq ?? "?") : ""}</span>
               <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeScene(scriptId, sc.id); await onReload(); showToast("场摘要已生成"); } catch (er) { showToast("生成场摘要失败：" + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.summary ? "重生成场摘要" : "生成场摘要"}</button></div>
             </div>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScene(sc.id, e.currentTarget.closest("[data-row]") as HTMLElement)}>保存</button><button className="btn sm danger" type="button" onClick={() => { if (window.confirm("删除场次「" + sc.title + "」？（已有回合的场次不能删除）")) void act(() => api.deleteScene(scriptId, sc.id), "场次已删除"); }}>删除</button></div>
           </div></div>
-        ))}
+          ); })}
         <div className="manage-add"><input name="newTitle" placeholder="新场次标题" /><select name="newChapterId" className="input" style={{ width: "auto", height: "32px" }}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select><button className="btn sm" type="button" onClick={(e) => addScene(e.currentTarget.closest(".manage-add") as HTMLElement)}>新增场次</button></div>
       </div>) : null}
 

@@ -28,7 +28,7 @@ export interface CharacterMeta {
 export interface SummaryMeta {
   scope: "scene" | "chapter";
   refId: string;
-  kind: "final" | "memory";
+  kind: string;
   fromTurnId: string | null;
   toTurnId: string | null;
   fromSeq: number | null;

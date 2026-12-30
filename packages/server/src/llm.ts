@@ -22,7 +22,7 @@ export interface ScribeRequest {
 }
 export interface ScribeResponse { operations: unknown[]; raw?: string; usage?: TokenUsage }
 
-export type SummaryKind = "scene" | "chapter" | "memory";
+export type SummaryKind = "scene" | "chapter" | "memory" | "recap";
 export interface SummaryRequest {
   script: ScriptMeta; kind: SummaryKind; title: string; goal?: string;
   /** 已有前情摘要（memory 压缩时合并；可选） */
@@ -243,15 +243,17 @@ export interface SummaryPrompt { system: string; user: string }
 export function buildSummaryPrompt(req: SummaryRequest): SummaryPrompt {
   const system = [
     "你是剧本的摘要员。只根据提供的正文与已有摘要写摘要：不要编造新事实，不要输出 JSON、标题、列表或解释，只输出摘要正文。",
-    req.kind === "scene"
-      ? "写本场的摘要：2–4 句。保留关键事件、人物关系 / 目标变化、未解线索与关键事实；第三人称、克制，最多 180 字。"
-      : req.kind === "chapter"
-        ? "写本章的摘要：3–6 句，综合本章各场的摘要 / 正文，保留主线推进、关键转折、未解线索与人物关系变化；最多 280 字。"
-        : "这是超长场次的前情压缩：把旧正文与已有前情摘要合并成一份连贯的前情摘要，保留重要人物、目标、已发生事件、未解线索与关键事实；删掉重复与琐碎描写，不丢关键事实；最多 260 字。",
-    "不要包含「摘要：」之类的前缀。",
+    req.kind === "recap"
+      ? "写一份给玩家角色本人看的第一人称回顾（用第二人称「你」叙述，不是中立的第三方摘要）：围绕「你做了什么」「你的选择带来了什么后果」「还没解开的线索」「你与他人关系的变化」，按玩家角色的可知范围组织；2–5 句、克制、最多 280 字。只依据给出的公开正文与「你已知」信息，不得编造，不得泄漏未给出的隐藏事实、线索真相或他人秘密；不要输出标题、列表、JSON 或解释。"
+      : req.kind === "scene"
+        ? "写本场的摘要：2–4 句。保留关键事件、人物关系 / 目标变化、未解线索与关键事实；第三人称、克制，最多 180 字。"
+        : req.kind === "chapter"
+          ? "写本章的摘要：3–6 句，综合本章各场的摘要 / 正文，保留主线推进、关键转折、未解线索与人物关系变化；最多 280 字。"
+          : "这是超长场次的前情压缩：把旧正文与已有前情摘要合并成一份连贯的前情摘要，保留重要人物、目标、已发生事件、未解线索与关键事实；删掉重复与琐碎描写，不丢关键事实；最多 260 字。",
+    "不要包含「摘要：」或「回顾：」之类的前缀。",
   ].join("\n");
   const user = [
-    "【类型】" + (req.kind === "scene" ? "本场摘要" : req.kind === "chapter" ? "本章摘要" : "前情压缩"),
+    "【类型】" + (req.kind === "recap" ? "第一人称回顾（你的视角）" : req.kind === "scene" ? "本场摘要" : req.kind === "chapter" ? "本章摘要" : "前情压缩"),
     "【标题】" + req.title + (req.goal ? "｜目标：" + req.goal : ""),
     req.previousSummary ? "【已有前情摘要】" + req.previousSummary : "",
     "【正文 / 旧回合】\n" + req.inputText,

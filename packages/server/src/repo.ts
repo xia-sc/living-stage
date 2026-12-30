@@ -484,7 +484,7 @@ export class Repo {
     return this.searchFtsRefs(scriptId, "summary", texts, limit);
   }
   /** 保存摘要：final 会同步 scenes.summary / chapters.summary 并进 FTS；memory 为场景滚动前情压缩，不进 FTS。 */
-  saveSummary(scriptId: string, input: { scope: "scene" | "chapter"; refId: string; kind: "final" | "memory"; text: string; fromTurnId?: string | null; toTurnId?: string | null; fromSeq?: number | null; toSeq?: number | null; model?: string }): SummaryMeta {
+  saveSummary(scriptId: string, input: { scope: "scene" | "chapter"; refId: string; kind: string; text: string; fromTurnId?: string | null; toTurnId?: string | null; fromSeq?: number | null; toSeq?: number | null; model?: string }): SummaryMeta {
     const text = String(input.text || "").trim();
     const id = "sum:" + scriptId + ":" + input.scope + ":" + input.refId + ":" + input.kind;
     const createdAt = nowIso();
@@ -501,10 +501,16 @@ export class Repo {
     });
     return meta;
   }
-  getSummaryMeta(scriptId: string, scope: "scene" | "chapter", refId: string, kind: "final" | "memory" = "final"): SummaryMeta | null {
+  getSummaryMeta(scriptId: string, scope: "scene" | "chapter", refId: string, kind: string = "final"): SummaryMeta | null {
     const r = this.db.prepare("SELECT * FROM summaries WHERE script_id = ? AND scope = ? AND ref_id = ? AND kind = ?").get(scriptId, scope, refId, kind) as Record<string, string | number | null> | undefined;
     if (!r) return null;
     return { scope: r.scope as SummaryMeta["scope"], refId: r.ref_id as string, kind: r.kind as SummaryMeta["kind"], fromTurnId: (r.from_turn_id as string) || null, toTurnId: (r.to_turn_id as string) || null, fromSeq: r.from_seq == null ? null : Number(r.from_seq), toSeq: r.to_seq == null ? null : Number(r.to_seq), model: (r.model as string) || "", createdAt: r.created_at as string };
+  }
+  /** M3-7 第一人称回顾：按 角色 存储（kind = recap:<playerId>）；无则 null。 */
+  getRecap(scriptId: string, playerId: string, scope: "scene" | "chapter", refId: string): { text: string; meta: SummaryMeta } | null {
+    const kind = "recap:" + playerId; const meta = this.getSummaryMeta(scriptId, scope, refId, kind); if (!meta) return null;
+    const r = this.db.prepare("SELECT text FROM summaries WHERE script_id = ? AND scope = ? AND ref_id = ? AND kind = ?").get(scriptId, scope, refId, kind) as { text?: string } | undefined;
+    return r && typeof r.text === "string" ? { text: r.text, meta } : null;
   }
   listSummaryMetas(scriptId: string): SummaryMeta[] {
     return (this.db.prepare("SELECT * FROM summaries WHERE script_id = ?").all(scriptId) as Record<string, string | number | null>[]).map(r => ({

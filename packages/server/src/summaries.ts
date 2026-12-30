@@ -44,7 +44,7 @@ function summaryModelName(repo: Repo): string {
 
 function cleanSummary(text: string): string {
   let s = String(text || "").trim();
-  s = s.replace(/^摘要[:：]\s*/u, "").trim();
+  s = s.replace(/^(摘要|回顾|章末回顾|场末回顾|第一人称回顾)[:：]\s*/u, "").trim();
   return s.slice(0, 1800);
 }
 
@@ -109,4 +109,67 @@ export async function maybeSummarizeAfterSceneEnd(repo: Repo, llm: LLMAdapter, s
     try { out.chapterSummary = await generateChapterSummary(repo, llm, scriptId, scene.chapterId, branchId); } catch (e) { out.errors.push("章末摘要生成失败：" + String((e as Error).message || e)); }
   }
   return out;
+}
+
+/** M3-7：供第一人称回顾使用的「玩家可知」素材——仅公开回合正文 + 当前玩家角色已知事实 / 未结线索标题 / 自身目标·携带·关系。不读取线索 note、未公开事实或他人状态。 */
+function recapKnownContext(repo: Repo, scriptId: string, branchId: string, playerId: string, names: Record<string, string>): string {
+  const state = repo.stateAt(branchId, Infinity);
+  const ps = state.characters[playerId];
+  const facts = (ps ? ps.knows : []).map(id => state.facts[id] ? state.facts[id]!.content : id).filter(Boolean);
+  const openThreads = repo.listThreads(scriptId).filter(t => { const stNow = state.threads[t.id]?.status || t.status; return stNow === "open" || stNow === "advanced"; }).map(t => t.title);
+  const rels = ps ? ps.relationships.map(r => (names[r.target] || r.target) + "：" + r.stance + "，信任 " + (r.trust > 0 ? "+" : "") + r.trust).join("；") : "";
+  return [
+    "【玩家角色】" + (names[playerId] || playerId),
+    "【你已知的事实】" + (facts.join("；") || "（暂无）"),
+    "【未结线索】" + (openThreads.join("；") || "（暂无）"),
+    ps && ps.goals.length ? "【你的目标】" + ps.goals.join("；") : "",
+    ps && ps.inventory.length ? "【你的携带】" + ps.inventory.join("；") : "",
+    rels ? "【你与他人的当前关系】" + rels : "",
+  ].filter(Boolean).join("\n");
+}
+function requirePlayer(repo: Repo, scriptId: string, playerId: string): { script: NonNullable<ReturnType<Repo["getScript"]>>; name: string } {
+  const script = repo.getScript(scriptId); if (!script) throw new Error("剧本不存在：" + scriptId);
+  const chars = repo.listCharacters(scriptId);
+  if (!playerId || !chars.some(c => c.id === playerId)) throw new Error("需要先设置「我的角色」才能生成第一人称回顾");
+  return { script, name: chars.find(c => c.id === playerId)!.name };
+}
+
+/** M3-7 场末第一人称回顾：仅在本场结束后生成 / 重生成（覆盖 recap:<playerId>，与 M2 摘要共用回合 / 事件区间）。 */
+export async function generateSceneRecap(repo: Repo, llm: LLMAdapter, scriptId: string, sceneId: string, playerId: string, branchId?: string): Promise<SummaryResult> {
+  const { script } = requirePlayer(repo, scriptId, playerId);
+  const scene = repo.getScene(scriptId, sceneId); if (!scene) throw new Error("场次不存在：" + sceneId);
+  if (scene.state !== "done") throw new Error("本场尚未结束，不能生成场末回顾");
+  if (!llm.performSummary) throw new Error("当前模型适配器不支持摘要生成");
+  const branch = branchId ? repo.getBranch(branchId) : repo.getMainBranch(scriptId); if (!branch) throw new Error("分支不存在");
+  const turns = usableTurns(repo, branch.id, sceneId);
+  if (!turns.length) throw new Error("本场还没有可用回合，无法生成第一人称回顾");
+  const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
+  const inputText = clipForSummary("【本场回顾素材·仅玩家可知信息】\n" + renderTurnText(turns, names) + "\n\n" + recapKnownContext(repo, scriptId, branch.id, playerId, names));
+  const res = await llm.performSummary({ script, kind: "recap", title: "场末回顾 · " + scene.title, goal: scene.goal, inputText });
+  const text = cleanSummary(res.text); if (!text) throw new Error("第一人称回顾为空");
+  const meta = repo.saveSummary(scriptId, { scope: "scene", refId: sceneId, kind: "recap:" + playerId, text, ...rangeOfTurns(turns), model: summaryModelName(repo) });
+  return { text, meta };
+}
+
+/** M3-7 章末第一人称回顾：仅在本章结束后（chapter.state=done 或本章所有场次都已结束）生成；只用公开回合正文 + 玩家可知素材，与 M2 摘要共用区间。 */
+export async function generateChapterRecap(repo: Repo, llm: LLMAdapter, scriptId: string, chapterId: string, playerId: string, branchId?: string): Promise<SummaryResult> {
+  const { script } = requirePlayer(repo, scriptId, playerId);
+  const chapter = repo.listChapters(scriptId).find(c => c.id === chapterId); if (!chapter) throw new Error("章不存在：" + chapterId);
+  const chapterScenes = repo.listScenes(scriptId).filter(s => s.chapterId === chapterId);
+  const ended = chapter.state === "done" || (chapterScenes.length > 0 && chapterScenes.every(s => s.state === "done"));
+  if (!ended) throw new Error("本章尚未结束，不能生成章末回顾");
+  if (!llm.performSummary) throw new Error("当前模型适配器不支持摘要生成");
+  const branch = branchId ? repo.getBranch(branchId) : repo.getMainBranch(scriptId); if (!branch) throw new Error("分支不存在");
+  const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
+  const parts: string[] = []; const allTurns: TurnRecord[] = [];
+  for (const sc of chapterScenes) {
+    const turns = usableTurns(repo, branch.id, sc.id); allTurns.push(...turns);
+    if (turns.length) parts.push("【场次：" + sc.title + "】\n" + renderTurnText(turns, names));
+  }
+  if (!allTurns.length) throw new Error("本章还没有可用回合，无法生成第一人称回顾");
+  const inputText = clipForSummary("【本章回顾素材·仅玩家可知信息】\n" + parts.join("\n\n") + "\n\n" + recapKnownContext(repo, scriptId, branch.id, playerId, names));
+  const res = await llm.performSummary({ script, kind: "recap", title: chapter.title, goal: [chapter.goal, chapter.synopsis].filter(Boolean).join("｜"), inputText });
+  const text = cleanSummary(res.text); if (!text) throw new Error("第一人称回顾为空");
+  const meta = repo.saveSummary(scriptId, { scope: "chapter", refId: chapterId, kind: "recap:" + playerId, text, ...rangeOfTurns(allTurns), model: summaryModelName(repo) });
+  return { text, meta };
 }

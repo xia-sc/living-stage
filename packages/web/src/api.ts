@@ -1,5 +1,5 @@
 // API 客户端：同源 /api（Vite dev 走 proxy，生产由 server 托管）。
-import type { ConnectionTestResult, InnerMonologue, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, UserPersona } from "./types.ts";
+import type { ConnectionTestResult, InnerMonologue, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UserPersona } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -42,6 +42,10 @@ export const api = {
   endPreview: (id: string, sceneId: string) => request<{ scene: any; candidates: any[] }>("GET", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/end-preview"),
   summarizeScene: (id: string, sceneId: string) => request<{ summary: string; meta: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/summary", {}),
   summarizeChapter: (id: string, chapterId: string) => request<{ summary: string; meta: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/chapters/" + encodeURIComponent(chapterId) + "/summary", {}),
+  generateSceneRecap: (id: string, sceneId: string) => request<{ text: string; meta: SummaryMeta }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/recap", {}),
+  generateChapterRecap: (id: string, chapterId: string) => request<{ text: string; meta: SummaryMeta }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/chapters/" + encodeURIComponent(chapterId) + "/recap", {}),
+  updateSceneRecap: (id: string, sceneId: string, text: string) => request<{ text: string; meta: SummaryMeta }>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/recap", { text }),
+  updateChapterRecap: (id: string, chapterId: string, text: string) => request<{ text: string; meta: SummaryMeta }>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/chapters/" + encodeURIComponent(chapterId) + "/recap", { text }),
   endScene: (id: string, sceneId: string, decisions: { characterId: string; action: "promote" | "archive" }[]) => request<{ scene: any; resolved: any[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/end", { decisions }),
   retryTurn: (id: string, turnId: string, patch: { input?: string; speaker?: string; view?: "player" | "director" }) => request<RunTurnResult>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/retry", patch),
   importWorldbook: (id: string, data: unknown) => request<{ loreCount: number; loreIds: string[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/import/worldbook", { data }),

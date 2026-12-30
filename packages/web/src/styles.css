@@ -664,3 +664,10 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .mono-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--text-muted); margin-bottom: 4px; }
 .mono-text { font-family: var(--font-serif); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; color: var(--text-2); }
 .mono-actions { display: flex; justify-content: flex-end; margin-top: 5px; }
+
+/* M3-7 第一人称回顾（章末 / 场末） */
+.recap-block { padding: 8px 10px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg-2); }
+.recap-block textarea { min-height: 86px; }
+.chapter-recap { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid rgba(202, 138, 4, .35); border-radius: 12px; background: linear-gradient(180deg, rgba(202, 138, 4, .07), rgba(202, 138, 4, .02)); }
+.chapter-recap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 11px; letter-spacing: .08em; color: var(--accent-2); }
+.chapter-recap-text { margin: 0; white-space: pre-wrap; font-family: var(--font-serif); font-size: 13px; line-height: 1.8; color: var(--text-2); }

@@ -12,7 +12,7 @@ import { TurnRunner } from "./engine.ts";
 import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModelConnection, runtimeScriptedAdapter } from "./settings.ts";
 import { renderBlocks, type LLMAdapter } from "./llm.ts";
 import { seedDemo, demoInput } from "./demo.ts";
-import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary } from "./summaries.ts";
+import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary, generateSceneRecap, generateChapterRecap } from "./summaries.ts";
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { buildAdventureBook } from "./adventure.ts";
@@ -119,8 +119,10 @@ function buildSnapshot(repo: Repo, scriptId: string, branchId?: string) {
   const characters = repo.listCharacters(scriptId).map(c => ({ ...c, state: state.characters[c.id] ?? null }));
   const summaryMetas = repo.listSummaryMetas(scriptId);
   const finalMeta = (scope: "scene" | "chapter", refId: string) => summaryMetas.find(m => m.scope === scope && m.kind === "final" && m.refId === refId) || null;
-  const chapters = repo.listChapters(scriptId).map(c => ({ ...c, summaryMeta: finalMeta("chapter", c.id) }));
-  const scenes = repo.listScenes(scriptId).map(s => ({ ...s, ensemble: s.ensemble || [], summaryMeta: finalMeta("scene", s.id) }));
+  const recapPlayerId = script.playerCharacterId && repo.listCharacters(scriptId).some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : "";
+  const recapOf = (scope: "scene" | "chapter", refId: string) => (!recapPlayerId ? null : repo.getRecap(scriptId, recapPlayerId, scope, refId));
+  const chapters = repo.listChapters(scriptId).map(c => { const rc = recapOf("chapter", c.id); return { ...c, summaryMeta: finalMeta("chapter", c.id), recap: rc ? rc.text : null, recapMeta: rc ? rc.meta : null }; });
+  const scenes = repo.listScenes(scriptId).map(s => { const rc = recapOf("scene", s.id); return { ...s, ensemble: s.ensemble || [], summaryMeta: finalMeta("scene", s.id), recap: rc ? rc.text : null, recapMeta: rc ? rc.meta : null }; });
   const threads = repo.listThreads(scriptId).map(t => ({ ...t, status: (state.threads[t.id]?.status as typeof t.status) ?? t.status, note: state.threads[t.id]?.note ?? t.note }));
   const facts = Object.entries(state.facts).map(([id, f]) => ({ id, scriptId, content: f.content, certainty: f.certainty, knownBy: Object.values(state.characters).filter(c => c.knows.includes(id)).map(c => c.id) }));
   const lore = repo.listLore(scriptId);
@@ -492,6 +494,44 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       try { const r = await generateChapterSummary(repo, llmFor(), scriptId, chapterId, branch.id); sendJson(res, 200, { summary: r.text, meta: r.meta }); }
       catch (e) { const m = String((e as Error).message || e); throw new HttpError(/还没有|不支持/.test(m) ? 400 : 502, m); }
       return;
+    }
+    // ---- M3-7 第一人称回顾（章末 / 场末；按当前我的角色；只用玩家可知素材；区间与 M2 摘要同源） ----
+    if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "recap" && method === "POST") {
+      const sceneNow = repo.getScene(scriptId, seg[4]!); if (!sceneNow) throw new HttpError(404, "场次不存在");
+      const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」才能生成第一人称回顾");
+      if (sceneNow.state !== "done") throw new HttpError(400, "本场尚未结束，不能生成场末回顾");
+      try { const r = await generateSceneRecap(repo, llmFor(), scriptId, sceneNow.id, playerId, branch.id); sendJson(res, 200, { text: r.text, meta: r.meta }); }
+      catch (e) { const m = String((e as Error).message || e); throw new HttpError(/还没有|尚未结束|不支持|需要/.test(m) ? 400 : 502, m); }
+      return;
+    }
+    if (seg[3] === "scenes" && seg.length === 6 && seg[5] === "recap" && method === "PATCH") {
+      const sceneNow = repo.getScene(scriptId, seg[4]!); if (!sceneNow) throw new HttpError(404, "场次不存在");
+      const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」才能编辑第一人称回顾");
+      const existing = repo.getRecap(scriptId, playerId, "scene", sceneNow.id); if (!existing) throw new HttpError(404, "尚未生成场末回顾");
+      const body = await readJson(req); const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (!text) throw new HttpError(400, "回顾内容不能为空"); if (text.length > 1800) throw new HttpError(400, "回顾内容过长（最多 1800 字）");
+      const meta = repo.saveSummary(scriptId, { scope: "scene", refId: sceneNow.id, kind: "recap:" + playerId, text, fromTurnId: existing.meta.fromTurnId, toTurnId: existing.meta.toTurnId, fromSeq: existing.meta.fromSeq, toSeq: existing.meta.toSeq, model: existing.meta.model });
+      sendJson(res, 200, { text, meta }); return;
+    }
+    if (seg[3] === "chapters" && seg.length === 6 && seg[5] === "recap" && method === "POST") {
+      const chapterNow = repo.listChapters(scriptId).find(c => c.id === seg[4]!); if (!chapterNow) throw new HttpError(404, "章不存在");
+      const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」才能生成第一人称回顾");
+      try { const r = await generateChapterRecap(repo, llmFor(), scriptId, chapterNow.id, playerId, branch.id); sendJson(res, 200, { text: r.text, meta: r.meta }); }
+      catch (e) { const m = String((e as Error).message || e); throw new HttpError(/还没有|尚未结束|不支持|需要/.test(m) ? 400 : 502, m); }
+      return;
+    }
+    if (seg[3] === "chapters" && seg.length === 6 && seg[5] === "recap" && method === "PATCH") {
+      const chapterNow = repo.listChapters(scriptId).find(c => c.id === seg[4]!); if (!chapterNow) throw new HttpError(404, "章不存在");
+      const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」才能编辑第一人称回顾");
+      const existing = repo.getRecap(scriptId, playerId, "chapter", chapterNow.id); if (!existing) throw new HttpError(404, "尚未生成章末回顾");
+      const body = await readJson(req); const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (!text) throw new HttpError(400, "回顾内容不能为空"); if (text.length > 1800) throw new HttpError(400, "回顾内容过长（最多 1800 字）");
+      const meta = repo.saveSummary(scriptId, { scope: "chapter", refId: chapterNow.id, kind: "recap:" + playerId, text, fromTurnId: existing.meta.fromTurnId, toTurnId: existing.meta.toTurnId, fromSeq: existing.meta.fromSeq, toSeq: existing.meta.toSeq, model: existing.meta.model });
+      sendJson(res, 200, { text, meta }); return;
     }
 
     // ---- 结束本场：预览 / 确认 ----

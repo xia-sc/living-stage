@@ -825,6 +825,12 @@ export function App() {
                     {onstage.length === 0 ? <span className="pill plain">本场未登记在场角色</span> : null}
                   </div>
                 </header>
+                {isPlayerView && myCharacter && chapter && chapter.recap ? (
+                  <section className="chapter-recap" aria-label="章末第一人称回顾">
+                    <div className="chapter-recap-head"><span>章末回顾 · 你的视角</span><span>{chapter.title}</span></div>
+                    <p className="chapter-recap-text">{chapter.recap}</p>
+                  </section>
+                ) : null}
                 {error ? <div className="error-banner" role="alert">{error}</div> : null}
                 <div className="feed" id="feed">
                   {sceneTurns.map(turn => {
