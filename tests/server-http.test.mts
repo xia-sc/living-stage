@@ -30,7 +30,19 @@ test("HTTP ① /api/health 与 /api/scripts + 演示种子", async () => {
   assert.equal(list.status, 200); assert.equal(list.json.scripts.length, 1);
   assert.equal(list.json.scripts[0].title, "雾港谜案");
   assert.equal(list.json.scripts[0].sceneCount, 2);
+  assert.equal(list.json.scripts[0].chapterCount, 2);
+  assert.equal(list.json.scripts[0].characterCount, 6, "列表应带真实人物数");
+  assert.equal(typeof list.json.scripts[0].intro, "string");
+  assert.ok(list.json.scripts[0].intro.includes("雾港谜案"), "演示剧本应带 Markdown 介绍");
   const snap = await call("GET", "/api/scripts/demo-wuhang");
+  assert.equal(snap.json.script.intro, list.json.scripts[0].intro, "快照与列表的介绍一致");
+  // 编辑剧本介绍（Markdown）：PATCH 后列表与快照同步
+  const md = "# 新介绍\n\n- 条目一\n- 条目二\n\n> 引用";
+  const pt = await call("PATCH", "/api/scripts/demo-wuhang", { intro: md });
+  assert.equal(pt.status, 200, JSON.stringify(pt.json));
+  assert.equal(pt.json.script.intro, md);
+  assert.equal((await call("GET", "/api/scripts")).json.scripts[0].intro, md);
+  assert.equal((await call("GET", "/api/scripts/demo-wuhang")).json.script.intro, md);
   assert.equal(snap.status, 200);
   assert.equal(snap.json.turns.length, 2, "演示种子应有 2 回合");
   assert.equal(snap.json.characters.length, 6);

@@ -338,6 +338,7 @@ export class Repo {
     const next: ScriptMeta = { ...cur };
     if (typeof patch.title === "string" && patch.title.trim()) next.title = patch.title.trim();
     if (typeof patch.premise === "string") next.premise = patch.premise;
+    if (typeof patch.intro === "string") next.intro = patch.intro;
     if (typeof patch.style === "string") next.style = patch.style;
     if (typeof patch.narratorTone === "string") next.narratorTone = patch.narratorTone;
     if (Array.isArray(patch.rules)) next.rules = patch.rules.map(String).filter(Boolean);

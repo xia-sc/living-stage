@@ -1,6 +1,6 @@
 // M1 收尾的管理类弹层：新增人物、结束本场人物确认、重生成上回合、事件日志、剧本库。
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import { api } from "./api.ts";
 import type { RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, TurnSnapshot } from "./types.ts";
 
@@ -163,7 +163,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   }
   function saveScript(row: HTMLElement | null) {
     const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
-    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules }), "剧本信息已保存");
+    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules }), "剧本信息已保存");
   }
   function sceneCastFromRow(row: HTMLElement | null): string[] {
     const out: string[] = []; row?.querySelectorAll("input[data-cast]").forEach(el => { if ((el as HTMLInputElement).checked) out.push((el as HTMLInputElement).getAttribute("data-cast") || ""); });
@@ -185,9 +185,10 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
       <div className="manage-tabs" role="tablist" aria-label="剧本资料分区">{tabBtn("script", "剧本信息")}{tabBtn("chapters", "章")}{tabBtn("scenes", "场")}{tabBtn("locations", "地点")}{tabBtn("lore", "设定")}{tabBtn("threads", "线索")}{tabBtn("facts", "事实")}</div>
 
       {tab === "script" ? (
-        <div className="manage-row"><div className="manage-fields">
+        <div className="manage-row" data-row><div className="manage-fields">
           <label className="mf-full">标题<input name="title" defaultValue={snap.script.title} /></label>
-          <label className="mf-full">简介<input name="premise" defaultValue={snap.script.premise} /></label>
+          <label className="mf-full">简介（卡片预览一句话）<input name="premise" defaultValue={snap.script.premise} /></label>
+          <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "4px" }}><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>剧本介绍（Markdown）</span><textarea name="intro" defaultValue={snap.script.intro || ""} style={{ minHeight: "160px" }}></textarea><div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".md,.markdown,text/markdown,text/plain" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { const text = await f.text(); const row = inputEl.closest(".manage-row") as HTMLElement | null; const ta = row ? row.querySelector("textarea[name=intro]") as HTMLTextAreaElement | null : null; if (ta) ta.value = text; showToast("已载入 " + f.name + "，点「保存剧本信息」生效"); })(); }} />载入 Markdown 文件…</label><span style={{ fontSize: "10px", color: "var(--text-muted)" }}>载入后显示在剧本首页介绍页；也支持直接粘贴/编辑</span></div></div>
           <label>文风<input name="style" defaultValue={snap.script.style} /></label>
           <label>旁白口吻<input name="narratorTone" defaultValue={snap.script.narratorTone} /></label>
           <label className="mf-full">硬规则（每行一条）<textarea name="rules" defaultValue={snap.script.rules.join("\n")}></textarea></label>

@@ -115,8 +115,8 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     }
     if (seg[1] === "scripts" && seg.length === 2 && method === "GET") {
       const scripts = repo.listScripts().map(s => {
-        const scenes = repo.listScenes(s.id); const chapters = repo.listChapters(s.id);
-        return { ...s, chapterCount: chapters.length, sceneCount: scenes.length };
+        const scenes = repo.listScenes(s.id); const chapters = repo.listChapters(s.id); const characters = repo.listCharacters(s.id);
+        return { ...s, chapterCount: chapters.length, sceneCount: scenes.length, characterCount: characters.length };
       });
       sendJson(res, 200, { scripts }); return;
     }
@@ -126,7 +126,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const newScriptId = "script-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
         const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : "未命名剧本";
         repo.createScript({
-          meta: { id: newScriptId, title, premise: "", style: "", narratorTone: "第三人称", rules: [] },
+          meta: { id: newScriptId, title, premise: "", intro: "", style: "", narratorTone: "第三人称", rules: [] },
           characters: [], locations: [{ id: "loc-main", name: "主要地点", description: "", exits: [], conditions: [] }],
           chapters: [{ id: "c1", scriptId: newScriptId, title: "第一章", goal: "", synopsis: "", state: "open", summary: "" }],
           scenes: [{ id: "s1", scriptId: newScriptId, chapterId: "c1", title: "第一场", locationId: "loc-main", time: "", mood: "", goal: "", entryCondition: "", exitCondition: "", cast: [], ensemble: [], state: "open", summary: "", order: 0 }],

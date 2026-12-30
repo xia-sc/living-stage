@@ -1,8 +1,10 @@
 // 幕间 · M1 舞台（React + Vite）。界面按 design/prototype 定稿实现，数据来自 /api。
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { api, downloadScriptPackage, postTurnStream } from "./api.ts";
-import { AddCharacterModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, ScriptsModal } from "./manage.tsx";
+import { AddCharacterModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
 import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, Tier, TurnSnapshot } from "./types.ts";
 
@@ -33,6 +35,35 @@ function formatValue(v: unknown): string {
 
 function Icon({ name, sm, lg, className }: { name: string; sm?: boolean; lg?: boolean; className?: string }) {
   return <svg className={"icon" + (sm ? " sm" : "") + (lg ? " lg" : "") + (className ? " " + className : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
+}
+
+function renderMarkdown(md: string): string {
+  if (!md || !md.trim()) return "";
+  try {
+    const html = marked.parse(md, { gfm: true, breaks: true, async: false }) as string;
+    return DOMPurify.sanitize(html);
+  } catch { return "<p>" + md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>"; }
+}
+
+function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings }: { crumb: string; onHome: () => void; theme: "night" | "paper"; onToggleTheme: () => void; onSettings: () => void }) {
+  return (
+    <header className="topbar">
+      <button className="brand" type="button" onClick={onHome} aria-label="返回剧本库" style={{ background: "none", border: 0, padding: 0 }}>
+        <span className="brand-mark" aria-hidden="true">幕</span>
+        <span className="brand-text"><span className="brand-name">幕间</span><span className="brand-sub">Living Stage</span></span>
+      </button>
+      <nav className="crumb" aria-label="当前位置"><strong>{crumb}</strong></nav>
+      <span className="prototype-badge">M1 · 本地</span>
+      <span className="topbar-spacer"></span>
+      <div className="topbar-actions">
+        <button className="iconbtn" type="button" aria-label={theme === "night" ? "切换到纸页主题" : "切换到夜幕主题"} aria-pressed={theme === "paper"} onClick={onToggleTheme}>
+          <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
+          <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
+        </button>
+        <button className="iconbtn" type="button" aria-label="模型与网关设置" onClick={onSettings}><Icon name="sliders" /></button>
+      </div>
+    </header>
+  );
 }
 
 function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean; title: string; sub: string; onClose: () => void; footer: ReactNode; children: ReactNode }) {
@@ -193,7 +224,11 @@ export function App() {
   const [narrow, setNarrow] = useState(false);
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [undoneOps, setUndoneOps] = useState<Record<string, boolean>>({});
-  const [showScripts, setShowScripts] = useState(false);
+  const [view, setView] = useState<"home" | "intro" | "stage">("home");
+  const [introId, setIntroId] = useState("");
+  const [homeCreating, setHomeCreating] = useState(false);
+  const [homeTitle, setHomeTitle] = useState("");
+  const cardClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [showAddChar, setShowAddChar] = useState(false);
   const [endSceneOpen, setEndSceneOpen] = useState(false);
@@ -201,6 +236,28 @@ export function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError("加载剧本列表失败：" + (e as Error).message); } }
+  function enterStage(id: string) {
+    if (id !== scriptId) { setSnap(null); setSceneId(""); }
+    setScriptId(id); setDrawer(null); setDialog(null); setRailOpen(false); setMobileNav(false); setView("stage");
+  }
+  function goHome() {
+    setView("home"); setIntroId(""); setDrawer(null); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
+    if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
+    void reloadScripts();
+  }
+  function onCardClick(s: ScriptListItem) {
+    if (cardClickTimer.current) clearTimeout(cardClickTimer.current);
+    cardClickTimer.current = setTimeout(() => { cardClickTimer.current = null; setIntroId(s.id); setView("intro"); }, 280);
+  }
+  function onCardDoubleClick(s: ScriptListItem) {
+    if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
+    enterStage(s.id);
+  }
+  async function createScriptFromHome(template: "blank" | "demo") {
+    try { const title = homeTitle.trim() || (template === "blank" ? "未命名剧本" : "演示剧本"); const r = await api.createScript(title, template); await reloadScripts(); setHomeCreating(false); setHomeTitle(""); showToast(template === "blank" ? "已新建空白剧本" : "已新建演示剧本"); enterStage(r.scriptId); }
+    catch (e) { showToast("新建失败：" + (e as Error).message); }
+  }
   function showToast(msg: string) {
     setToast(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -212,7 +269,7 @@ export function App() {
     setSceneId(prev => s.scenes.some(x => x.id === prev) ? prev : (s.scenes[0]?.id || ""));
   }
   useEffect(() => {
-    api.scripts().then(d => { setScripts(d.scripts); if (d.scripts.length) setScriptId(d.scripts[0]!.id); else setError("暂无剧本"); })
+    api.scripts().then(d => { setScripts(d.scripts); })
       .catch(e => setError("加载失败：" + (e as Error).message));
   }, []);
   useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId).catch(e => setError("加载剧本失败：" + (e as Error).message)); }, [scriptId]);
@@ -273,6 +330,7 @@ export function App() {
   const chapter = chapters.find(c => c.id === scene?.chapterId) || null;
   const sceneOrdinal = chapter ? Math.max(1, scenes.filter(s => s.chapterId === chapter.id).findIndex(s => s.id === scene?.id) + 1) : 1;
   const speakerOptions = [{ id: "director", label: "导演指令" }, { id: "narrator", label: "旁白" }, ...cast.map(id => ({ id, label: "扮演 " + (characterMap.get(id)?.name || id) }))];
+  const introItem = scripts.find(s => s.id === introId) || null;
   const sceneDone = scene?.state === "done";
   const showScrim = !!drawer || mobileNav || (railOpen && narrow);
 
@@ -393,6 +451,75 @@ export function App() {
     if (railOpen && narrow) setRailOpen(false);
   }
 
+  if (view !== "stage") {
+    const showingIntro = view === "intro" && !!introItem;
+    const crumb = showingIntro && introItem ? "剧本库 / " + introItem.title : "剧本库";
+    return (
+      <>
+        <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
+        <div className="home">
+          <HomeHeader crumb={crumb} onHome={goHome} theme={theme} onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")} onSettings={() => setDialog("settings")} />
+          {showingIntro && introItem ? (
+            <main className="intro-main">
+              <div className="intro-card">
+                <div className="intro-kicker">剧本介绍 · SCRIPT INTRODUCTION</div>
+                <h1 className="intro-title">{introItem.title}</h1>
+                <div className="intro-meta">
+                  <span className="pill plain">{introItem.chapterCount} 章</span><span className="pill plain">{introItem.sceneCount} 场</span><span className="pill plain">{introItem.characterCount ?? 0} 位人物</span>
+                  {introItem.premise ? <span className="pill gold">{introItem.premise}</span> : null}
+                </div>
+                <div className="intro-actions">
+                  <button className="btn primary" type="button" onClick={() => enterStage(introItem.id)}><Icon name="flag" sm />进入剧本</button>
+                  <button className="btn ghost" type="button" onClick={goHome}>← 返回剧本库</button>
+                </div>
+                <div className="md-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(introItem.intro && introItem.intro.trim() ? introItem.intro : "## " + introItem.title + "\n\n" + (introItem.premise || "（这本剧本还没有写介绍。）") + "\n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。") }} />
+                <p className="intro-hint">提示：也可以回到剧本库，双击这张卡片直接进入演出。</p>
+              </div>
+            </main>
+          ) : (
+            <main className="home-main">
+              <div className="home-hero">
+                <div>
+                  <div className="home-kicker">LIBRARY · 剧本库</div>
+                  <h1 className="home-title">你的剧本</h1>
+                  <p className="home-sub">单击剧本查看介绍，双击直接进入演出。每一本剧本都包含自己的章、场、人物表、地点、设定、线索与事实。</p>
+                </div>
+                <div className="home-actions"><button className="btn primary" type="button" onClick={() => setHomeCreating(v => !v)}>＋ 新建剧本</button></div>
+              </div>
+              {homeCreating ? (
+                <div className="home-create">
+                  <input value={homeTitle} onChange={(e) => setHomeTitle(e.target.value)} placeholder="新剧本标题（可留空）" aria-label="新剧本标题" onKeyDown={(e) => { if (e.key === "Enter") void createScriptFromHome("blank"); }} />
+                  <button className="btn sm primary" type="button" onClick={() => void createScriptFromHome("blank")}>新建空白剧本</button>
+                  <button className="btn sm" type="button" onClick={() => void createScriptFromHome("demo")}>新建演示剧本</button>
+                  <button className="btn sm ghost" type="button" onClick={() => { setHomeCreating(false); setHomeTitle(""); }}>取消</button>
+                </div>
+              ) : null}
+              {scripts.length === 0 ? (
+                <div className="home-empty"><div className="home-empty-title">还没有剧本</div><p>点击右上角「＋ 新建剧本」，创建一本空白剧本开始搭建世界；也可以先建一本演示剧本看看示例。</p></div>
+              ) : (
+                <div className="script-grid">
+                  {scripts.map((s, idx) => (
+                    <button className={"script-card cover-" + (idx % 5)} key={s.id} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={"剧本「" + s.title + "」：单击查看介绍，双击直接进入"} title="单击查看介绍 · 双击直接进入">
+                      <div className="script-cover"><span className="cover-mark">剧本 · SCRIPT</span><span className="cover-title">{s.title}</span></div>
+                      <div className="script-body">
+                        <div className="script-premise">{s.premise || "（还没有简介）"}</div>
+                        <div className="script-meta-row"><span className="pill plain">{s.chapterCount} 章</span><span className="pill plain">{s.sceneCount} 场</span><span className="pill plain">{s.characterCount ?? 0} 位人物</span></div>
+                        <div className="script-enter-hint"><span>单击查看介绍</span><span>双击直接进入 →</span></div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="home-foot">介绍可在剧本内「编辑剧本资料 → 剧本信息」直接编辑，或载入本机 Markdown 文件作为剧本介绍。</p>
+            </main>
+          )}
+        </div>
+        {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+        <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
+      </>
+    );
+  }
+
   if (!snap) {
     return <div className="boot">{error ? <span role="alert">{error}</span> : <><span className="spinner" aria-hidden="true"></span>加载幕间…</>}</div>;
   }
@@ -403,7 +530,7 @@ export function App() {
       <div className="app" id="appRoot">
         <header className="topbar">
           <button className="iconbtn mobile-only" id="menuBtn" type="button" aria-label="打开章场导航" aria-controls="sidebar" aria-expanded={mobileNav} onClick={() => { setMobileNav(v => !v); if (narrow) setRailOpen(false); }}><Icon name="menu" /></button>
-          <a className="brand" href="#" onClick={(e) => { e.preventDefault(); showToast("幕间 · Living Stage · M1"); }}>
+          <a className="brand" href="#" onClick={(e) => { e.preventDefault(); goHome(); }} title="返回剧本库">
             <span className="brand-mark" aria-hidden="true">幕</span>
             <span className="brand-text"><span className="brand-name">幕间</span><span className="brand-sub">Living Stage</span></span>
           </a>
@@ -442,7 +569,7 @@ export function App() {
                   <div className="work-title">{snap.script.title}</div>
                   <div className="work-sub">剧本 · {chapters.length} 章 · {scenes.length} 场</div>
                 </div>
-                <button className="iconbtn" type="button" style={{ width: 30, height: 30 }} aria-label="打开剧本库" onClick={() => setShowScripts(true)}><Icon name="chev" sm /></button>
+                <button className="iconbtn" type="button" style={{ width: 30, height: 30 }} aria-label="返回剧本库" onClick={goHome}><Icon name="chev" sm /></button>
               </div>
             </div>
             <div className="side-block">
@@ -745,8 +872,7 @@ export function App() {
         </header>
         <div className="drawer-body"><EventsPanel scriptId={scriptId} /></div>
       </aside>
-      {showScripts ? <ScriptsModal scripts={scripts} currentId={scriptId} onSelect={(id) => { setSceneId(""); setDrawer(null); setScriptId(id); }} onCreated={async (id) => { try { const d = await api.scripts(); setScripts(d.scripts); } catch { /* ignore */ } setSceneId(""); setDrawer(null); setScriptId(id); }} onClose={() => setShowScripts(false)} showToast={showToast} /> : null}
-      {showEditor ? <ScriptEditorModal scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
+      {showEditor ? <ScriptEditorModal scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}

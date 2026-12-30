@@ -134,3 +134,10 @@
 - `shots/m1-app-settings-1440.png` 模型与网关弹层（真实连接测试：5 个模型）
 - `shots/m1-app-after-send-1440.png` UI 发送真实回合并自动打开 diff 抽屉
 - `shots/m1-app-mobile-390.png` 真实应用移动端（390 宽，右栏抽屉与人物表）
+
+### 10.1 首页剧本库与剧本介绍（2026-12-30 追加）
+
+- `shots/m1-home-1440.png` 首页剧本库（卡片、章/场/人物数、内联新建、单击看介绍/双击直接进入）
+- `shots/m1-intro-1440.png` 剧本介绍页（由本机 `.md` 载入并保存的 Markdown 渲染：h1/h2/列表/引用）
+- `shots/m1-editor-intro-1440.png` 编辑剧本资料 → 剧本信息（Markdown 介绍文本域与「载入 Markdown 文件…」）
+- `shots/m1-home-mobile-390.png` / `shots/m1-intro-mobile-390.png` 390 宽移动端首页与介绍页（无横向溢出）

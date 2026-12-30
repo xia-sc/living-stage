@@ -1,13 +1,13 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：**M1 已完成（核心可玩闭环 + 收尾批）**；下一站 M2（长程记忆 / 回退分支 / 正文编辑 / 流式）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
+> 更新：2026-12-30。当前：**M1 已完成（核心可玩闭环 + 收尾批 + 首页剧本库/介绍）**；下一站 M2（长程记忆 / 回退分支 / 正文编辑 / 流式）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
 
 ## 状态速览
 
 | 阶段 | 一句话 | 状态 |
 | --- | --- | --- |
 | M0 骨架 | engine 纯函数 + SQLite 仓储 + 假 LLM 流水线 + 验收 | **已完成**（提交 `d35e8b8`） |
-| M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 | **已完成（核心闭环 + 收尾批）；分支/正文编辑/swipe/token 流式移入 M2** |
+| M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 + 首页剧本库 | **已完成（核心闭环 + 收尾批 + 首页/介绍）；分支/正文编辑/swipe/token 流式移入 M2** |
 | M2 长程记忆 | 摘要/FTS 检索/压缩/回放/分支/导出 | 计划 |
 | M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式 | 计划 |
 | M4 后置 | 桌面壳、原生供应商、扩展、语音图像地图、联机 | 后置 |
@@ -33,6 +33,16 @@
 - [x] **导入导出**：世界书 JSON 导入（`POST /import/worldbook`，前端 ImportModal 双模式：CCv3 / 世界书）；剧本包导出（`GET /export` + 前端下载 `.script.json`）。
 - [x] **新增人物**：右栏角色 Tab「＋ 新增」弹层；bit 未传 scopeRef 时服务端默认归属当前场（arc 默认当前章）——该 bug 由 UI 验收发现并已补回归测试。
 - [x] 测试：`tests/m1-closeout.test.mts` 4 项 → 全部 27 项全绿；`tsc --noEmit` 通过；`npm run build:web` 成功。
+
+### 首页 · 剧本库与剧本介绍（2026-12-30 追加，已完成）
+
+- [x] **剧本介绍字段**：`ScriptMeta.intro?`（Markdown）；`Repo.updateScriptMeta` 接受 `intro`，`PATCH /api/scripts/:id` 可保存；演示种子带完整介绍，空白剧本为空；快照与列表同步。
+- [x] **列表计数**：`GET /api/scripts` 为每个剧本返回真实 `chapterCount` / `sceneCount` / `characterCount`（`tests/server-http.test.mts` HTTP ① 已断言 6 位人物、intro 存在及 PATCH 同步）。
+- [x] **首页剧本库**：应用初始 `view = "home"`（不再直接进舞台）；卡片网格展示封面、简介、章/场/人物数与「单击查看介绍 / 双击直接进入」提示；内联新建空白/演示剧本并直接进入。
+- [x] **单击 / 双击**：单击卡片 280ms 后进介绍页（稍等以区分双击）；双击取消单击定时器并直接 `enterStage` 进舞台；从介绍页「进入剧本」亦可进入。
+- [x] **介绍页**：渲染 `intro` Markdown（`marked` GFM + `DOMPurify` 消毒）；显示章/场/人物数与简介；「进入剧本」「← 返回剧本库」；未写介绍时显示兜底说明与编辑指引；顶栏品牌/左栏返回剧本库。
+- [x] **编辑器载入 Markdown**：「编辑剧本资料 → 剧本信息」新增「剧本介绍（Markdown）」文本域与「载入 Markdown 文件…」按钮（接受 `.md/.markdown`，`file.text()` 填入文本域，保存后才写库）；演示 intro 与页脚指引。
+- [x] UI 实测：首页卡片 6 位人物、单击进介绍页、介绍页进入舞台、双击直接进舞台、编辑器载入 `intro-test.md` 保存后首页介绍更新（h1/h2/列表/引用）、新建空白剧本兜底介绍、1440 与 390 宽度截图（`design/prototype/shots/m1-home-*.png` / `m1-intro-*.png` / `m1-editor-intro-1440.png`）、控制台 0 错误。
 
 **移入 M2 / M3（不在 M1）**：
 - [ ] 路线分支切换（`Repo.createBranch` 已有；前端按钮仍提示 M2）。
