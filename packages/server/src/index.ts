@@ -10,3 +10,4 @@ export * from "./package.ts";
 export * from "./adventure.ts";
 export * from "./persona.ts";
 export * from "./director.ts";
+export * from "./cards.ts";

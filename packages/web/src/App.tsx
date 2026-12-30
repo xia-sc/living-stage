@@ -7,6 +7,7 @@ import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, pos
 import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
 import type { ViewMode } from "./view.ts";
 import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.ts";
+import { parseCharacterCardFile, cardDataOf } from "./card-files.ts";
 import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
@@ -158,7 +159,7 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
   const [mode, setMode] = useState<"ccv3" | "worldbook">("ccv3");
   const [card, setCard] = useState<unknown | null>(null);
   const [bookData, setBookData] = useState<unknown | null>(null);
-  const [preview, setPreview] = useState<{ name: string; description: string; loreCount: number } | null>(null);
+  const [preview, setPreview] = useState<{ name: string; description: string; loreCount: number; format?: string; icon?: string; note?: string } | null>(null);
   const [bookPreview, setBookPreview] = useState<{ count: number } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -172,7 +173,7 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
         const name = String(data.name || "").trim(); if (!name) throw new Error("缺少 name 字段（不是 CCv3 角色卡？）");
         const entries = data.character_book && Array.isArray(data.character_book.entries) ? data.character_book.entries : [];
         setCard(obj); setBookData(null); setBookPreview(null);
-        setPreview({ name, description: String(data.description || "").slice(0, 90), loreCount: entries.filter((x: any) => x && x.enabled !== false && x.content).length }); setError("");
+        setPreview({ name, description: String(data.description || "").slice(0, 90), loreCount: entries.filter((x: any) => x && x.enabled !== false && x.content).length, format: "JSON（CCv3）" }); setError("");
       } else {
         const root = obj as Record<string, any>;
         const src = root && typeof root.data === "object" ? root.data as Record<string, any> : root;
@@ -185,32 +186,42 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
     } catch (err) { setCard(null); setBookData(null); setPreview(null); setBookPreview(null); setError("解析失败：" + (err as Error).message); }
   }
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files && e.target.files[0]; if (!f) return; setFileName(f.name); parseFile(await f.text());
+    const f = e.target.files && e.target.files[0]; if (!f) return; setFileName(f.name);
+    if (mode === "worldbook" || /\.json$/i.test(f.name)) { parseFile(await f.text()); return; }
+    try {
+      const parsed = parseCharacterCardFile(new Uint8Array(await f.arrayBuffer()), f.name);
+      const data = cardDataOf(parsed.card);
+      const book = data.character_book && typeof data.character_book === "object" ? data.character_book as Record<string, unknown> : null;
+      const entries = book && Array.isArray(book.entries) ? book.entries as unknown[] : [];
+      setCard(parsed.card); setBookData(null); setBookPreview(null);
+      setPreview({ name: String(data.name || ""), description: String(data.description || "").slice(0, 90), loreCount: entries.filter((x: any) => x && x.enabled !== false && x.content).length, format: parsed.format === "png" ? "PNG（ccv3）" : "CHARX（CCv3）", icon: parsed.icon, note: parsed.warnings && parsed.warnings.length ? "提示：" + parsed.warnings.join("；") : undefined });
+      setError("");
+    } catch (err) { setCard(null); setBookData(null); setPreview(null); setBookPreview(null); setError("解析失败：" + (err as Error).message); }
   }
   async function doImport() {
     if (mode === "ccv3" && !card) return; if (mode === "worldbook" && !bookData) return;
     setBusy(true); setError("");
     try {
-      if (mode === "ccv3") { const r = await api.importCcv3(scriptId, card, sceneId); showToast("已导入 " + r.character.name + " · 设定条目 " + r.loreCount + " 条"); }
+      if (mode === "ccv3") { const r = await api.importCcv3(scriptId, card, sceneId, preview?.icon); showToast("已导入 " + r.character.name + " · 设定条目 " + r.loreCount + " 条"); }
       else { const r = await api.importWorldbook(scriptId, bookData); showToast("已导入世界书 · 设定条目 " + r.loreCount + " 条"); }
       await onImported(); onClose();
     } catch (err) { setError("导入失败：" + (err as Error).message); } finally { setBusy(false); }
   }
   return (
-    <Modal wide title="导入资料" sub="CCv3 角色卡或世界书 JSON · 按公开规范独立解析 · 只转换一次" onClose={onClose}
+    <Modal wide title="导入资料" sub="CCv3 角色卡（JSON / PNG / CHARX）或世界书 JSON · 按公开规范独立解析 · 只转换一次" onClose={onClose}
       footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={busy || (mode === "ccv3" ? !card : !bookData)} onClick={() => void doImport()}>{busy ? "导入中…" : mode === "ccv3" ? "导入角色并创建初始状态" : "导入世界书到设定库"}</button></>}>
       <div className="manage-tabs" role="tablist" aria-label="导入类型">
         <button className="rail-tab" type="button" role="tab" aria-selected={mode === "ccv3"} onClick={() => switchMode("ccv3")}>CCv3 角色卡</button>
         <button className="rail-tab" type="button" role="tab" aria-selected={mode === "worldbook"} onClick={() => switchMode("worldbook")}>世界书 JSON</button>
       </div>
       <label className="dropzone" style={{ cursor: "pointer", position: "relative" }}>
-        <input type="file" accept=".json,application/json" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => void onFile(e)} aria-label={mode === "ccv3" ? "选择 CCv3 JSON 文件" : "选择世界书 JSON 文件"} />
+        <input type="file" accept={mode === "ccv3" ? ".json,.png,.charx,application/json,image/png,application/zip" : ".json,application/json"} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => void onFile(e)} aria-label={mode === "ccv3" ? "选择 CCv3 角色卡文件（JSON / PNG / CHARX）" : "选择世界书 JSON 文件"} />
         <span className="drop-eye" aria-hidden="true"><Icon name="upload" /></span>
-        <strong>{fileName || (mode === "ccv3" ? "把 CCv3 角色卡 JSON 拖到这里" : "把世界书 JSON 拖到这里")}</strong>
-        <span>或点击选择文件（.json）· 解析在本机服务端完成</span>
+        <strong>{fileName || (mode === "ccv3" ? "把 CCv3 角色卡（JSON / PNG / CHARX）拖到这里" : "把世界书 JSON 拖到这里")}</strong>
+        <span>或点击选择文件（CCv3 角色卡支持 .json / .png / .charx；世界书支持 .json）· 解析在本机完成</span>
       </label>
       {error ? <div className="error-banner" role="alert">{error}</div> : null}
-      {preview ? <div className="import-result show"><div><b>解析预览：{preview.name}</b></div><ul><li>角色档案 1 个 → 初始状态卡（alive / 首场地 / 目标：{preview.description || "—"}）</li><li>设定条目 {preview.loreCount} 条 → 设定库（默认不常驻，按场次检索）</li></ul><div className="help" style={{ marginTop: "8px" }}>解析按公开 CCv3 规范独立实现，不拷贝外部项目的解析代码或示例卡；导入后生成初始事件（source: user），可撤销。</div></div> : null}
+      {preview ? <div className="import-result show"><div><b>解析预览：{preview.name}</b>{preview.format ? <span className="pill plain" style={{ marginLeft: "8px" }}>{preview.format}</span> : null}</div>{preview.icon ? <img src={preview.icon} alt="角色卡图标预览" style={{ width: "56px", height: "56px", borderRadius: "10px", objectFit: "cover", margin: "6px 0" }} /> : null}<ul><li>角色档案 1 个 → 初始状态卡（alive / 首场地 / 目标：{preview.description || "—"}）</li><li>设定条目 {preview.loreCount} 条 → 设定库（默认不常驻，按场次检索）</li></ul>{preview.note ? <div className="help" style={{ marginTop: "6px" }}>{preview.note}</div> : null}<div className="help" style={{ marginTop: "8px" }}>解析按公开 CCv3 规范独立实现，不拷贝外部项目的解析代码或示例卡；导入后生成初始事件（source: user），可撤销。</div></div> : null}
       {bookPreview ? <div className="import-result show"><div><b>解析预览：世界书</b></div><ul><li>可导入设定条目 {bookPreview.count} 条 → 设定库（enabled=false 的条目会跳过）</li><li>关键词与常驻标记按公开世界书 JSON 格式读取；不拷贝任何外部示例数据。</li></ul></div> : null}
     </Modal>
   );

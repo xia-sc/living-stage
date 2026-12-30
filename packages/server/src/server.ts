@@ -18,6 +18,7 @@ import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
 import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDraft, updateDirectorDraft, confirmDirectorDraft, discardDirectorDraft, DirectorError } from "./director.ts";
+import { exportCharacterCard } from "./cards.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -335,6 +336,16 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (scene && body.addToScene !== false) repo.updateSceneCast(scriptId, scene.id, scene.cast.includes(charId) ? scene.cast : [...scene.cast, charId]);
       const c = repo.getCharacter(scriptId, charId)!; sendJson(res, 201, { character: c, state: repo.stateAt(branch.id, Infinity).characters[charId] ?? null }); return;
     }
+    // ---- M3 生态：角色卡导出（CCv3 JSON / PNG / CHARX；按公开规范独立写入） ----
+    if (seg[3] === "characters" && seg.length === 6 && seg[5] === "card" && method === "GET") {
+      const format = (url.searchParams.get("format") || "json").toLowerCase();
+      if (format !== "json" && format !== "png" && format !== "charx") throw new HttpError(400, "format 只能是 json / png / charx");
+      if (!repo.getCharacter(scriptId, seg[4]!)) throw new HttpError(404, "人物不存在：" + seg[4]);
+      let out: ReturnType<typeof exportCharacterCard>;
+      try { out = exportCharacterCard(repo, scriptId, seg[4]!, format); } catch (e) { throw new HttpError(500, "导出角色卡失败：" + String((e as Error).message || e)); }
+      res.writeHead(200, { "Content-Type": out.contentType, "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(out.filename), "Cache-Control": "no-store" });
+      res.end(Buffer.from(out.bytes)); return;
+    }
     if (seg[3] === "characters" && seg.length === 5 && method === "PATCH") {
       const body = await readJson(req); const id = seg[4]!;
       if (body.tier !== undefined && !validTier(body.tier)) throw new HttpError(400, "非法 tier");
@@ -384,6 +395,8 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const body = await readJson(req); const card = body.card; if (!isObj(card)) throw new HttpError(400, "需要 card 对象");
       const data = isObj(card.data) ? card.data : card;
       const name = String(data.name || "").trim(); if (!name) throw new HttpError(400, "角色卡缺少 name");
+      const avatar = body.avatar !== undefined ? normalizeCover(body.avatar) : "";
+      if (avatar === null) throw new HttpError(400, "角色卡头像需为 png/jpeg/webp/gif 的 data URL，且不超过 2MB");
       const profile: Record<string, unknown> = { role: "导入角色", description: String(data.description || ""), personality: String(data.personality || ""), scenario: String(data.scenario || ""), first_mes: String(data.first_mes || "") };
       if (Array.isArray(data.tags)) profile.tags = data.tags.map(String).slice(0, 20);
       const book = isObj(data.character_book) ? data.character_book : null; const entries = book && Array.isArray(book.entries) ? book.entries : [];
@@ -392,6 +405,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const lore = repo.addLoreEntries(scriptId, loreIn);
       const scenes = repo.listScenes(scriptId); const scene = scenes.find(s => s.id === String(body.sceneId || scenes[0]?.id || ""));
       const charId = repo.addCharacter(scriptId, { name, profile, tier: validTier(body.tier) || "lead", scope: "script", lifecycle: "active", purpose: String(data.scenario || "").slice(0, 200) });
+      if (avatar) repo.updateCharacterMeta(scriptId, charId, { avatar });
       if (scene && scene.locationId) new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "import-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId } }], branch.id);
       sendJson(res, 201, { character: repo.getCharacter(scriptId, charId), loreCount: lore.length, loreIds: lore.map(l => l.id) }); return;
     }

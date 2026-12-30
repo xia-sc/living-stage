@@ -221,3 +221,9 @@
 - `shots/m3-director-chapter-1440.png` 「动态导演」Tab 的下一章草案（真实模型输出「第三章 · 楼梯上的脚步」：章标题 / 目标 / 梗概，可编辑）
 - `shots/m3-director-origin-1440.png` 确认落库后的「场」Tab：新场次来源显示「来源：草案生成（generated）」，既有场次为「来源：手动创建（manual）」
 - `shots/m3-director-generated-stage-1440.png` 关闭编辑器后在舞台切到新生成的场次「灯塔地窖 · 账本与楼上的脚步声（我改）」（进行中，我的视角 · 雷伊，收尾建议按钮可用）
+
+### 10.15 M3 生态 · PNG / CHARX 角色卡（2026-12-30；真实 UI 验收，本地 scripted）
+
+- `shots/m3-cards-export-1440.png` 编辑剧本资料「人物」Tab：雷伊行上传头像（toast「头像已更新」）后新增导出格式下拉（PNG 角色卡 / CHARX 角色卡 / CCv3 JSON）与「导出角色卡」链接
+- `shots/m3-cards-import-png-1440.png` 导入资料弹层：选择独立构造的 PNG 外部规范样例 card-visitor.png → 预览「雾港访客 / PNG（ccv3）」、1 个角色档案 + 1 条设定、导入按钮
+- `shots/m3-cards-import-charx-1440.png` 导入资料弹层：选择 CHARX 样例 card-icon.charx → 预览「带图标的访客 / CHARX（CCv3）」、图标缩略图（56px）、1 条设定、导入按钮

@@ -401,6 +401,7 @@ export function PersonaModal({ onClose, showToast }: { onClose: () => void; show
 export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
   const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "director" | "characters" | "locations" | "lore" | "threads" | "facts">("script");
   const [cover, setCover] = useState(snap.script.cover || "");
+  const [cardFormats, setCardFormats] = useState<Record<string, string>>({});
   const chapters = snap.chapters; const scenes = snap.scenes; const characters = snap.characters; const locations = snap.locations;
   const recapPlayerReady = !!snap.script.playerCharacterId && characters.some(c => c.id === snap.script.playerCharacterId);
   async function act(fn: () => Promise<unknown>, okMsg: string) {
@@ -479,6 +480,12 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
               </label>
               {c.avatar ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateCharacter(scriptId, c.id, { avatar: "" }), "头像已移除")}>移除头像</button> : null}
               <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>png/jpeg/webp/gif，本机压缩为 JPEG（≤2MB）；显示在角色卡、对白头像与在场角色处。</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                <select aria-label={"角色卡导出格式：" + c.name} value={cardFormats[c.id] || "png"} onChange={(e) => setCardFormats(prev => ({ ...prev, [c.id]: e.target.value }))} style={{ width: "auto", height: "28px" }}>
+                  <option value="png">PNG 角色卡</option><option value="charx">CHARX 角色卡</option><option value="json">CCv3 JSON</option>
+                </select>
+                <a className="btn sm" href={"/api/scripts/" + encodeURIComponent(scriptId) + "/characters/" + encodeURIComponent(c.id) + "/card?format=" + (cardFormats[c.id] || "png")} download aria-label={"导出角色卡：" + c.name}>导出角色卡</a>
+              </span>
             </div>
           </div></div>
         ))}
