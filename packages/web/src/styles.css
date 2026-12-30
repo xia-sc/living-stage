@@ -623,3 +623,8 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .te-swipe { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
 .te-swipe-item { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; background: var(--bg-2); }
 .te-swipe-item pre { white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.6; margin: 0; flex: 1; }
+
+/* M2-3 主演出流式草稿（未校验，不入库） */
+.stage-stream { margin: 10px 0 4px; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--bg-2); }
+.stage-stream-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-bottom: 6px; }
+.stage-stream-text { white-space: pre-wrap; font-family: var(--font-serif); font-size: 14px; line-height: 1.8; margin: 0; color: var(--text-2); }

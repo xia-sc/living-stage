@@ -1,6 +1,6 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：**M1 已完成；M2 进行中，M2-1、M2-2 已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
+> 更新：2026-12-30。当前：**M1 已完成；M2 进行中，M2-1、M2-2、M2-3 已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。
 
 ## 状态速览
 
@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | M0 骨架 | engine 纯函数 + SQLite 仓储 + 假 LLM 流水线 + 验收 | **已完成**（提交 `d35e8b8`） |
 | M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 + 首页剧本库 | **已完成（核心闭环 + 收尾批 + 首页/介绍）；分支/正文编辑/swipe/token 流式移入 M2** |
-| M2 长程记忆与可玩性补齐 | M2-1 摘要/FTS/压缩/模型档位（已完成）→ M2-2 回放/分支/回合编辑（已完成）→ M2-3 流式与成本 → M2-4 `mode`/多 JSON 剧本包/导入导出/冒险书 | **M2-1、M2-2 已完成；M2-3 下一项** |
+| M2 长程记忆与可玩性补齐 | M2-1 摘要/FTS/压缩/模型档位（已完成）→ M2-2 回放/分支/回合编辑（已完成）→ M2-3 流式与成本（已完成）→ M2-4 `mode`/多 JSON 剧本包/导入导出/冒险书 | **M2-1、M2-2、M2-3 已完成；M2-4 下一项** |
 | M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式、沉浸感与玩家视角（1→2→3→4/5→7→10）、**动态章节导演（原候选 A）** | 计划 |
 | M4 后置 | **剧本工坊（原候选 B）**、**防技术型剧透后置项（产品稳定后；后端视角过滤/隐藏检查器等）**、桌面壳、原生供应商、扩展、语音图像地图、联机 | 后置 |
 
@@ -89,11 +89,13 @@
 - **验证**：新增 `tests/m2-branch-edit.test.mts` 5 项（分支创建 / 隔离、回放 / 任意序号回退 / 历史只增、正文编辑与非法拒绝、独立重算含失败不污染 / 非最新 409、swipe 生成与切换）；全量 41 项测试通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 实测：事件 #1 预览状态与从 #1 建支线 A（新支线 0 回合，基线状态 = seq1：雷伊警觉 / 米拉平静 / 塞拉斯惊惧）；支线用 OpenKodo 发一轮（1 回合、5 个舞台块、`status: ok`、事件 1 条），主线仍 2 回合 / 2 事件、雷伊紧张；主线最新回合手动改正文「保存正文」→ 事件仍 2、eventSeq 2、状态不变；OpenKodo 生成 swipe 备选（备选 1、事件仍 2）并采用（旧正文回到备选）；用 OpenKodo 场记「单独重算状态」→ 事件 2→4、最新 eventSeq=5、diff 6、旧事件保留；在分支弹层回退到事件 #1 → 追加 system 事件、主线状态回到 seq1 投影、回合与历史保留；控制台 0 错误。截图 `m2-branch-replay-1440.png`、`m2-branch-stage-1440.png`、`m2-turn-edit-1440.png`。
 - **边界**：分支只隔离事件流 / 状态投影 / 回合；章节 / 场次等静态资料、人物表元数据与场次结束状态仍为剧本级共享；新分支的基线 = 源分支 `fromSeq` 的状态投影，不复制源分支的回合 / 事件（开局上下文只有基线状态 + 剧本级摘要）；重算状态只允许最新回合，且以该回合事件前状态重算（回合之后的 system 操作可能一并回退，旧事件保留可回放）；swipe 采用不自动重算状态，需另行重算；手动编辑不校验状态操作（只校验舞台块结构 / 对白合法性）。
 
-### M2-3 流式与成本（下一项）
-- [ ] token 级流式输出（当前 SSE 为 status + result；舞台块需整段校验后落库，流式用于正文展示）。
-- [ ] max_tokens / reasoning 成本配置。
-
-### M2-4 剧本类型与私有剧本包
+### M2-3 流式与成本（已完成，2026-12-30）
+- [x] **token 级流式输出**：OpenAI 适配器 `callChatStream`（`stream: true` SSE delta 解析；容忍单行跨 TCP chunk / 非 SSE 响应回退 JSON）；`TurnRunner.runTurn({ onStagePreview, onPhase })` 累积原始分片并用 `extractStagePreview` 提取可读舞台正文预览（不泄漏 JSON 语法；只用于展示，最终仍以整段 JSON 解析 + 确定性校验后才落库）；服务端 SSE 在 `result` 之前发 `stage-preview`（仅变化时）与阶段 `status`（主演出流式生成中… → 主演出完成，场记校验中…）；前端 `postTurnStream` 接收 `stage-preview`，`App` 在 `#feed` 内渲染「主演出流式草稿 · 整段 JSON 校验通过前不入库」，结束后清除并刷新最终回合；非 SSE JSON 路线不流式。
+- [x] **成本配置**：`ModelSettings` 增 `maxTokens`（`max_tokens`，≤0 不传）与 `reasoning`（`reasoning_effort`：low / medium / high，留空不传）；支持 settings 表 / 环境变量 `LIVING_STAGE_MAX_TOKENS`、`LIVING_STAGE_REASONING`（`.env.example` 已加）；`buildChatBody` 统一用于主演出 / 场记 / 摘要调用；设置弹层新增「成本与输出限制」字段并可保存 / 回读；`GET/PUT /api/settings/model` 返回与接受这两项。
+- [x] **usage**：OpenAI 适配器非流式与流式响应捕获 `prompt_tokens / completion_tokens / total_tokens`（流式若供应商在 chunk 返回 usage），写入回合 `manifest.usage.stage / .scribe`（摘要 response 也带 usage 字段，未持久化）；无 usage 不报错。
+- **验证**：新增 `tests/m2-stream.test.mts` 4 项（草稿提取、`buildChatBody` + settings 存取与归一、mock OpenAI SSE 跨 chunk 解析 + usage + 非流式回退、回合 SSE 顺序 `stage-preview → status → result` 与 manifest.usage）；全量 45 项测试通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie 实测：SSE HTTP 200、事件 106 个（status / stage-preview / result）、103 次草稿更新（首个约 4.99s，总约 11.2s）、草稿可读无 JSON 语法、`status: ok`、usage 主演出 1274 / 场记 2041 tokens；设置弹层读 `2048 / low` → 改 `4096 / medium` 保存（API 确认）；第二轮 231 次 preview、`status: ok`、usage 1645 / 1978 tokens；UI 截到实时草稿框（输入保留、底栏「主演出流式生成中…」）与成本设置弹层；控制台 0 错误。截图 `m2-stream-preview-1440.png`、`m2-settings-cost-1440.png`。
+- **边界**：流式只用于主演出正文草稿展示（场记仍非流式）；草稿不落库、不参与校验 / 撤销 / diff（最终以 `result` 的整段舞台块为准）；usage 依赖供应商返回（Magpie/OpenKodo 实测有）；`reasoning_effort` / `max_tokens` 为 OpenAI 兼容通用字段，个别供应商不支持 `reasoning_effort` 时需留默认（界面有提示）；主演出 / 场记 / 摘要共用同一组限制。
+### M2-4 剧本类型与私有剧本包（下一项）
 - [ ] `ScriptMeta.mode`：导演剧本 / 沉浸剧本（缺省 `director`；剧本库展示与筛选）。
 - [ ] 私有剧本包（多 JSON + assets，如 `.lspkg`）：替换旧单文件 `.script.json`（1.0 前不做旧格式兼容）；剧本包导出 / 导入。
 - [ ] 整本剧本的冒险书 Markdown / HTML 导出。
@@ -218,3 +220,4 @@ npm run audit:source -- <SillyTavern 仓库路径>
 - **M2 排期（2026-12-30）**：M2-1 长程记忆核心（场末 / 章末摘要、FTS5、自动压缩、模型档位）→ M2-2 回放 / 分支 / 回合编辑（正文编辑、swipe、重算状态）→ M2-3 流式与成本配置 → M2-4 剧本类型与私有剧本包（`mode`、多 JSON 包、导入导出、冒险书）。M3：生态项 + 沉浸感 1/2/3/4/5/7/10 + 动态章节导演；M4：剧本工坊 + 防技术型剧透后置项 + 原有后置。
 - **M2-1 长程记忆核心（2026-12-30，已完成）**：schema v4 新增 `summaries` / `search_fts`；摘要走 `summaryModel`、带来源回合与事件区间、final 同步 scenes/chapters.summary 与 FTS，可手动重生成、场末 / 章末 best-effort 自动（失败不阻断）；FTS5 用应用层中文 bigram + 拉丁词写 grams 建索引，由场次 / 地点 / 人物文本取 bm25 top-k 检索设定，constant 兜底、失败回退旧启发式；自动压缩窗口：未覆盖回合 > 12 时把超出最近 8 条的旧回合增量压成 scene memory 摘要（失败回退旧裁剪），状态卡与事件流不压缩；测试与真实 OpenKodo 1214 实测通过。
 - **M2-2 回放 / 分支 / 回合编辑（2026-12-30，已完成）**：schema v5（`branches.parent_branch_id`、`turns.swipes_json`）；`X-Branch-Id` 头让快照 / 回合 / 事件 / 回退 / 摘要按当前分支执行（默认主线），分支从指定 `fromSeq` 分叉、状态 / 事件 / 回合独立；回放 API 返回任意序号状态投影，回退追加 system 逆操作不删历史，事件弹层可预览 / 回退 / 建分支；回合正文编辑只改 `blocks` 不自动重算状态；swipe 生成复用原上下文并只存备选，`apply` 交换正文与备选；重算状态仅最新回合且本场未结束，先校验正文与场记整批操作、通过后才回滚旧事件并追加新事件 / 新 diff，失败不污染状态。边界：静态章场资料、人物表元数据、场次结束状态为剧本级共享；新分支不复制源分支回合 / 事件。
+- **M2-3 流式与成本（2026-12-30，已完成）**：主演出 OpenAI 适配器走 `stream:true` SSE（`callChatStream`），`TurnRunner` 通过 `onStagePreview` + `extractStagePreview` 发可读草稿（不落库，最终整段 JSON + 确定性校验）；SSE 顺序 `status → stage-preview* → status(scribe) → result`；前端 `#feed` 渲染「实时草稿 · 未校验不入库」；模型设置增 `maxTokens` / `reasoning`（settings > env > 默认，`.env.example` 有 `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING`），`buildChatBody` 统一组装 `max_tokens` / `reasoning_effort`；捕获 usage 写入回合 manifest；真实 OpenKodo 1214 实测流式 / 4096+medium 配置 / usage 通过。

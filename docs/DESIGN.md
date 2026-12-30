@@ -178,7 +178,7 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 
 > M1 进度口径（2026-12-30）：按 ROADMAP，M1 已完成（核心闭环 + 收尾批 + 首页/封面 + 我的角色）。上表 M1 范围中的「回合编辑 / swipe」已移出 M1：只做了「重生成上回合」（正文编辑 / swipe 备选 / 独立重算状态未做，在 M2）；「真实模型从第一章演到三场」尚无单独验收记录（已实测为真实 Magpie 第一场的多轮演出 / 场记 / 重生成 / 撤销，其余由脚本化集成测试覆盖）。
 
-> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）与 M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）已完成；M2-3 流式与成本、M2-4 剧本类型与私有剧本包尚未开始。详见 §18。
+> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）、M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）、M2-3（主演出流式草稿 / usage / max_tokens 与 reasoning 成本配置）已完成；M2-4 剧本类型与私有剧本包尚未开始。详见 §18。
 
 ## 12. 测试与人工评估
 
@@ -303,3 +303,13 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - **独立重算状态**：`recomputeTurnState` 只允许最新回合、本场未结束（分别 409 / 400）；先以 `stateBeforeTurn` 校验当前 blocks + 场记调用（最多两次）并整批 `validateOperations`（模型引入人物同样做唯一名 / 每场上限 3 / 预建行），任何校验失败返回 400/422/502 且不改数据；全部通过才 `rollback(branch, oldEventSeq - 1)`、`appendEvent(..., "model", ops)`（并处理 model devised 新人物 / 加入 cast）、`updateTurnStateResult({ status: "ok", eventSeq, diff })`，返回新 turn / event / diff。旧事件仍保留在历史里可回放。`TurnEditModal` 有「保存正文」「保存并重算状态」「单独重算状态」，非最新 / 场已结束按钮禁用。
 - **验证**：`tests/m2-branch-edit.test.mts` 5 项（分支基线 / 隔离与非法参数、回放 / 任意序号回退 / 历史只增 / 相同状态不追加、正文编辑 + 非法拒绝、独立重算含失败不污染 / 非最新 409 / 旧事件可回放、swipe 生成 / 采用 / 交换）。全量 41 项通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 通过 UI 实测：预览 #1、建支线 A 并切换、支线发一轮（1 回合 5 块 status ok；主线仍 2 回合 2 事件）、主线编辑正文保存不改状态、生成 swipe 并采用、单独重算状态成功、回退到 #1 追加 system 事件并恢复 seq1 状态；控制台 0 错误；截图 `m2-branch-replay-1440.png`、`m2-branch-stage-1440.png`、`m2-turn-edit-1440.png`。
 - **边界与已知限制**：分支只隔离事件 / 状态投影 / 回合；章节 / 场次等静态资料、人物表元数据、场次结束状态为剧本级共享；新分支不复制源分支回合 / 事件，开局上下文 = 基线状态 + 剧本级摘要；对已结束场次的回退 / 分支不会自动重新打开该场；重算状态仅最新回合，并以该回合事件前状态为基线（回合后的 system 事件可能被一并回退）；手动正文编辑只校验舞台块 / 对白合法性，不校验 / 修改状态操作（需另行重算）。
+
+### 18.3 M2-3 流式与成本（已完成，2026-12-30）
+
+- **流式调用**：OpenAI 适配器 `performStage(req, onToken?)` 在传入 `onToken` 时使用 `callChatStream`（请求体 `stream: true`，`Accept: text/event-stream`），逐行解析 `data:` 的 `choices[0].delta.content`（也兼容数组 content / `message` 字段与 `[DONE]`）；`ReadableStream` 跨 TCP chunk 的行缓冲在应用层拼接；若响应不是 SSE 自动回退非流式 JSON 并一次性回调全文。`callChat` / `callChatStream` 都返回 `{ content, usage? }`，usage 映射为 `{ promptTokens, completionTokens, totalTokens }`。
+- **可读草稿**：`extractStagePreview(raw, names)` 从可能不完整的舞台块 JSON 中按 `"kind"` 所在段查找 `characterId` 与 `text`（支持未闭合字符串 / 尾随反斜杠 / 转义字符），旁白原样、对白 `角色名：正文`、舞台说明 `（正文）`，不输出任何 JSON 语法；它只用于展示。`TurnRunner.runTurn` 新增 `onStagePreview` / `onPhase` 回调；原始分片累积 → 提取预览 → 回调；最终仍等待完整 `raw`，经 `parseStageResponse` + `validateStageBlocks` + 场记校验后才 `insertTurn/appendEvent`。失败时预览只作提示，不落库。
+- **SSE 协议**：回合 `/turns` 流式响应的事件顺序为初始 `status {phase:"stage", message:"主演出流式生成中…"}` → 若干 `stage-preview {preview}`（仅在预览变化时发）→ `status {phase:"scribe", message:"主演出完成，场记校验中…"}` → `result {RunTurnResult}`；非 SSE 客户端仍收普通 JSON。前端 `postTurnStream` 新增 `onStagePreview`，`App.submitTurn` 将预览放到 `stagePreview` state；`#feed` 内渲染 `.stage-stream`（`busy && stagePreview`，含「整段 JSON 校验通过前不入库」），`finally` 清空并用最终快照刷新。
+- **成本配置**：`ModelSettings.maxTokens`（默认 0；`max_tokens` 仅在 >0 时传）与 `ModelSettings.reasoning`（默认 `""`；`reasoning_effort` 仅在 `low|medium|high` 时传）；优先级 stored settings > process.env > `.env.local` > 默认，环境变量 `LIVING_STAGE_MAX_TOKENS`、`LIVING_STAGE_REASONING`；`saveModelSettings` 解析 / 归一（maxTokens 取整且 0..200000、reasoning 非法归一为空）；`publicSettings` 与前端类型 / 设置弹层「成本与输出限制」字段同步；`buildChatBody` 统一用于主演出 / 场记 / 摘要 / 流式与非流式请求。
+- **usage**：`StageResponse / ScribeResponse / SummaryResponse` 增 `usage?`；`TurnRunner` 把主演出与场记 usage 写入 `manifest.usage`（有则写，无则不影响）；摘要返回 usage 但暂未持久化。
+- **验证**：`tests/m2-stream.test.mts` 4 项（草稿提取含对白 / 舞台说明 / 转义；`buildChatBody` 条件字段与 settings 存取归一；本地 mock OpenAI SSE 服务器按碎片切行 → 3 个 delta → usage → 非流式回退与请求体参数；回合 SSE 顺序 `stage-preview → status → result`、草稿不泄漏 JSON、记录 manifest.usage）。全量 45 项测试通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie 实测：SSE 200 / 106 事件 / 103 次预览 / 首个约 4.99s / 总 11.2s / `status: ok` / usage 1274+2041；设置弹层 `2048/low` → `4096/medium` 保存生效、第二轮 231 次预览 `status: ok`（usage 1645/1978）；实测截图 `m2-stream-preview-1440.png`、`m2-settings-cost-1440.png`；控制台 0 错误。
+- **边界**：流式只用于主演出正文草稿展示（场记仍非流式；摘要不流式）；草稿不落库、不参与校验 / diff / 撤销；usage 仅在供应商返回时存在；`reasoning_effort` 非所有 OpenAI 兼容供应商支持（留空即不传）；设置的服务商测试未强制验证 `max_tokens` 是否包括 reasoning tokens（界面提示推理模型要留足）。

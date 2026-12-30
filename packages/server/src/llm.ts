@@ -8,7 +8,8 @@ export interface StageRequest {
   /** 我的角色 id：只由用户本人扮演，AI 不得为其输出对白（可选） */
   playerId?: string;
 }
-export interface StageResponse { blocks: StageBlock[]; raw?: string }
+export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
+export interface StageResponse { blocks: StageBlock[]; raw?: string; usage?: TokenUsage }
 
 export interface ScribeRequest {
   script: ScriptMeta; scene: SceneMeta; state: WorldState;
@@ -17,7 +18,7 @@ export interface ScribeRequest {
   /** 我的角色 id（可选）：目标/决定由用户掌握，场记只记录客观后果 */
   playerId?: string;
 }
-export interface ScribeResponse { operations: unknown[]; raw?: string }
+export interface ScribeResponse { operations: unknown[]; raw?: string; usage?: TokenUsage }
 
 export type SummaryKind = "scene" | "chapter" | "memory";
 export interface SummaryRequest {
@@ -26,11 +27,12 @@ export interface SummaryRequest {
   previousSummary?: string;
   inputText: string;
 }
-export interface SummaryResponse { text: string; raw?: string }
+export interface SummaryResponse { text: string; raw?: string; usage?: TokenUsage }
 
 export interface LLMAdapter {
   readonly name: string;
-  performStage(req: StageRequest): Promise<StageResponse>;
+  /** M2-3：可选 onToken 接收原始流式分片（仅用于展示，最终仍须整段 JSON 校验） */
+  performStage(req: StageRequest, onToken?: (chunk: string) => void): Promise<StageResponse>;
   performScribe(req: ScribeRequest): Promise<ScribeResponse>;
   /** M2 摘要（场末 / 章末 / 前情压缩）；测试 / 脚本化适配器可实现为确定性输出 */
   performSummary?(req: SummaryRequest): Promise<SummaryResponse>;
@@ -76,25 +78,126 @@ export interface OpenAIConfig {
   stageModel: string; scribeModel: string;
   summaryModel?: string;
   temperature?: number; timeoutMs?: number;
+  /** M2-3 成本配置：max_tokens（0 不传）与 reasoning_effort（仅 low/medium/high 时传） */
+  maxTokens?: number;
+  reasoning?: string;
 }
 
-async function callChat(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number): Promise<string> {
+export interface ChatResult { content: string; usage?: TokenUsage }
+
+/** M2-3 成本配置：组装 OpenAI 兼容 chat/completions 请求体。 */
+export function buildChatBody(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number, stream = false): Record<string, unknown> {
+  const body: Record<string, unknown> = { model, messages, temperature };
+  if (typeof cfg.maxTokens === "number" && Number.isFinite(cfg.maxTokens) && cfg.maxTokens > 0) body.max_tokens = Math.floor(cfg.maxTokens);
+  if (cfg.reasoning && ["low", "medium", "high"].includes(cfg.reasoning)) body.reasoning_effort = cfg.reasoning;
+  if (stream) body.stream = true;
+  return body;
+}
+
+function toTokenUsage(raw: unknown): TokenUsage | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>; const p = Number(u.prompt_tokens ?? 0); const c = Number(u.completion_tokens ?? 0); const t = Number(u.total_tokens ?? p + c);
+  if (![p, c, t].every(Number.isFinite)) return undefined;
+  return { promptTokens: p, completionTokens: c, totalTokens: t };
+}
+
+async function callChat(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number): Promise<ChatResult> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs ?? 120000);
   try {
     const res = await fetch(cfg.baseUrl.replace(/\/$/, "") + "/chat/completions", {
       method: "POST", signal: ctrl.signal,
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey },
-      body: JSON.stringify({ model, messages, temperature }),
+      body: JSON.stringify(buildChatBody(cfg, model, messages, temperature, false)),
     });
     if (!res.ok) throw new Error("LLM HTTP " + res.status + ": " + (await res.text()).slice(0, 300));
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
     const content = data.choices?.[0]?.message?.content || "";
     if (!content.trim()) throw new Error("LLM 返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
-    return content;
+    return { content, usage: toTokenUsage(data.usage) };
   } finally { clearTimeout(timer); }
 }
 
+/** 流式 chat/completions（OpenAI 兼容 SSE）：逐 delta 回调 onToken，累积完整正文；非 SSE 响应自动回退 JSON。 */
+async function callChatStream(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number, onToken: (chunk: string) => void): Promise<ChatResult> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs ?? 120000);
+  try {
+    const res = await fetch(cfg.baseUrl.replace(/\/$/, "") + "/chat/completions", {
+      method: "POST", signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey, Accept: "text/event-stream" },
+      body: JSON.stringify(buildChatBody(cfg, model, messages, temperature, true)),
+    });
+    if (!res.ok) throw new Error("LLM HTTP " + res.status + ": " + (await res.text()).slice(0, 300));
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.includes("text/event-stream") || !res.body) {
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
+      const content = data.choices?.[0]?.message?.content || "";
+      if (!content.trim()) throw new Error("LLM 返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
+      onToken(content);
+      return { content, usage: toTokenUsage(data.usage) };
+    }
+    const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let content = ""; let usage: TokenUsage | undefined;
+    const handleLine = (line: string) => {
+      const trimmed = line.trim(); if (!trimmed.startsWith("data:")) return;
+      const payload = trimmed.slice(5).trim(); if (!payload || payload === "[DONE]") return;
+      let obj: any; try { obj = JSON.parse(payload); } catch { return; }
+      const u = toTokenUsage(obj.usage); if (u) usage = u;
+      const choice = obj.choices && obj.choices[0]; const delta = choice && (choice.delta || choice.message);
+      if (!delta) return;
+      let piece = "";
+      if (typeof delta.content === "string") piece = delta.content;
+      else if (Array.isArray(delta.content)) piece = delta.content.map((x: any) => typeof x === "string" ? x : (x && x.text) || "").join("");
+      if (piece) { content += piece; onToken(piece); }
+    };
+    for (;;) {
+      const chunk = await reader.read(); if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let nl = -1;
+      while ((nl = buffer.indexOf("\n")) >= 0) { const line = buffer.slice(0, nl); buffer = buffer.slice(nl + 1); handleLine(line); }
+    }
+    buffer += decoder.decode(); if (buffer.trim()) handleLine(buffer);
+    if (!content.trim()) throw new Error("LLM 流式返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
+    return { content, usage };
+  } finally { clearTimeout(timer); }
+}
+
+function unescapePartialJson(raw: string): string {
+  try { return JSON.parse('"' + raw + '"') as string; } catch { /* 可能是未闭合转义，逐字符还原 */ }
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch !== "\\") { out += ch; continue; }
+    const next = raw[i + 1]; if (!next) break; i++;
+    if (next === "n") out += "\n"; else if (next === "t") out += "\t"; else if (next === "r") out += "\r";
+    else if (next === '"' || next === "\\" || next === "/") out += next;
+    else if (next === "u") { const hex = raw.slice(i + 1, i + 5); if (!/^[0-9a-fA-F]{4}$/.test(hex)) return out; out += String.fromCharCode(parseInt(hex, 16)); i += 4; }
+    else out += next;
+  }
+  return out;
+}
+
+/** 从流式到达的（可能不完整的）舞台块 JSON 中提取可读正文预览；不是校验结果，最终仍以整段 JSON 解析 + 确定性校验为准。 */
+export function extractStagePreview(raw: string, names: Record<string, string> = {}): string {
+  const text = String(raw || ""); if (!text.trim()) return "";
+  const kinds: { kind: string; index: number }[] = [];
+  const re = /"kind"\s*:\s*"(narration|dialogue|action)"/g; let km: RegExpExecArray | null;
+  while ((km = re.exec(text))) kinds.push({ kind: km[1]!, index: km.index });
+  if (!kinds.length) return "";
+  const parts: string[] = [];
+  for (let i = 0; i < kinds.length; i++) {
+    const k = kinds[i]!;
+    const seg = text.slice(k.index, i + 1 < kinds.length ? kinds[i + 1]!.index : text.length);
+    const cm = seg.match(/"characterId"\s*:\s*"((?:\\.|[^"\\])*)"/);
+    const tm = seg.match(/"text"\s*:\s*"((?:[^"\\]|\\.|\\$)*)(?:"|$)/s);
+    if (!tm) continue;
+    const body = unescapePartialJson(tm[1]!); if (!body) continue;
+    if (k.kind === "dialogue") { const cid = cm ? unescapePartialJson(cm[1]!) : ""; parts.push((names[cid] || cid || "角色") + "：" + body); }
+    else if (k.kind === "action") parts.push("（" + body + "）");
+    else parts.push(body);
+  }
+  return parts.join("\n");
+}
 export interface StagePrompt { system: string; user: string }
 
 /** 组装主演出的 system/user 消息：用户角色只由用户扮演（从 AI 可对白名单里排除并写明硬规则）；用户以该角色发言时调整输入标注。 */
@@ -140,23 +243,27 @@ export function buildSummaryPrompt(req: SummaryRequest): SummaryPrompt {
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
-    async performStage(req) {
+    async performStage(req, onToken) {
       const prompt = buildStagePrompt(req);
-      const raw = await callChat(cfg, cfg.stageModel, [
+      const messages = [
         { role: "system", content: prompt.system },
         { role: "user", content: prompt.user },
-      ], cfg.temperature ?? 0.8);
+      ];
+      const result = onToken
+        ? await callChatStream(cfg, cfg.stageModel, messages, cfg.temperature ?? 0.8, onToken)
+        : await callChat(cfg, cfg.stageModel, messages, cfg.temperature ?? 0.8);
+      const raw = result.content;
       const blocks = parseStageResponse(raw);
       if (!blocks) throw new Error("演出输出不是合法舞台块 JSON：" + raw.slice(0, 200));
-      return { blocks, raw };
+      return { blocks, raw, usage: result.usage };
     },
     async performSummary(req) {
       const prompt = buildSummaryPrompt(req);
-      const raw = await callChat(cfg, cfg.summaryModel || cfg.scribeModel || cfg.stageModel, [
+      const result = await callChat(cfg, cfg.summaryModel || cfg.scribeModel || cfg.stageModel, [
         { role: "system", content: prompt.system },
         { role: "user", content: prompt.user },
       ], 0.2);
-      return { text: String(raw || "").trim(), raw };
+      return { text: String(result.content || "").trim(), raw: result.content, usage: result.usage };
     },
     async performScribe(req) {
       const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
@@ -181,13 +288,14 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
         ...(req.playerId ? ["用户角色（" + req.playerId + "=" + (req.characterNames[req.playerId] || req.playerId) + "）由用户本人扮演：ta 说什么、做什么由用户决定；不要替 ta 发言或做决定，只记录 ta 行动造成的客观后果（位置、物品、受伤、情绪、学到事实等）。"] : []),
         "当前状态卡（仅供参考，不要原样输出）：", allowed,
       ].join("\n");
-      const raw = await callChat(cfg, cfg.scribeModel, [
+      const result = await callChat(cfg, cfg.scribeModel, [
         { role: "system", content: sys },
         { role: "user", content: "【本轮正文】\n" + req.turnText },
       ], 0.1);
+      const raw = result.content;
       let parsed: unknown;
       try { parsed = JSON.parse(raw); } catch { throw new Error("场记输出不是合法 JSON：" + raw.slice(0, 200)); }
-      return { operations: Array.isArray(parsed) ? parsed : ((parsed as { operations?: unknown[] }).operations || []), raw };
+      return { operations: Array.isArray(parsed) ? parsed : ((parsed as { operations?: unknown[] }).operations || []), raw, usage: result.usage };
     },
   };
 }

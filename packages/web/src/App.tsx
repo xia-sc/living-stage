@@ -95,19 +95,21 @@ function SettingsModal({ onClose, showToast }: { onClose: () => void; showToast:
   const [stageModel, setStageModel] = useState("deepseek/deepseek-flash");
   const [scribeModel, setScribeModel] = useState("deepseek/deepseek-flash");
   const [summaryModel, setSummaryModel] = useState("deepseek/deepseek-flash");
+  const [maxTokens, setMaxTokens] = useState(0);
+  const [reasoning, setReasoning] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
-      setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setHasKey(s.hasApiKey); setLoaded(true);
+      setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
     }).catch((e: Error) => setError("读取设置失败：" + e.message));
   }, []);
   const optionsFor = (cur: string) => Array.from(new Set([...MODEL_OPTIONS, cur].filter(Boolean)));
   async function save() {
     setSaving(true); setError("");
     try {
-      const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel };
+      const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel, maxTokens, reasoning };
       if (apiKey.trim()) patch.apiKey = apiKey.trim();
       await api.saveSettings(patch); showToast("模型配置已保存到本机"); onClose();
     } catch (e) { setError("保存失败：" + (e as Error).message); } finally { setSaving(false); }
@@ -132,6 +134,10 @@ function SettingsModal({ onClose, showToast }: { onClose: () => void; showToast:
         <div className="tier-row"><span className="tier-name">场记<small>便宜 / 快</small></span><select className="input" aria-label="场记模型" value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
         <div className="tier-row"><span className="tier-name">摘要<small>场末 / 章末</small></span><select className="input" aria-label="摘要模型" value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
       </div>
+      <div className="field"><span className="flabel">成本与输出限制</span>
+        <div className="tier-row"><span className="tier-name">max_tokens<small>0 = 不传（由模型决定）</small></span><input className="input" type="number" min={0} step={64} aria-label="输出 token 上限" value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
+        <div className="tier-row"><span className="tier-name">reasoning<small>推理强度（reasoning_effort）</small></span><select className="input" aria-label="推理强度" value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">默认（不传）</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
+        <div className="help">主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。</div></div>
       <div className="field"><span className="flabel">连接测试</span>
         <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
           <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
@@ -219,6 +225,7 @@ export function App() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
+  const [stagePreview, setStagePreview] = useState("");
   const [error, setError] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -401,9 +408,9 @@ export function App() {
     if (!scriptId || !scene || busy) return;
     const text = input.trim();
     if (!text) { showToast("先写一句导演指令或角色行动"); if (inputRef.current) inputRef.current.focus(); return; }
-    setBusy(true); setBusyMessage("主演出与场记校验中…"); setError("");
+    setBusy(true); setBusyMessage("主演出流式生成中…"); setError(""); setStagePreview("");
     try {
-      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker, input: text }, (msg) => setBusyMessage(msg));
+      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker, input: text }, (msg) => setBusyMessage(msg), (preview) => setStagePreview(preview));
       setInput("");
       await loadSnapshot(scriptId);
       if (res.status === "ok") {
@@ -415,7 +422,7 @@ export function App() {
         setError("本轮未通过校验：" + msg); showToast("本轮未通过校验");
       }
     } catch (e) { setError("请求失败：" + (e as Error).message); showToast("请求失败"); }
-    finally { setBusy(false); setBusyMessage(""); }
+    finally { setBusy(false); setBusyMessage(""); setStagePreview(""); }
   }
   function onTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, tab: "roles" | "lore" | "threads") {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
@@ -716,6 +723,7 @@ export function App() {
                     );
                   })}
                   {sceneTurns.length === 0 ? <div className="narration-placeholder">（本场尚未开始。在下方写下第一条导演指令，或先从右栏「活状态 → 角色」查看人物表与设定。）</div> : null}
+                  {busy && stagePreview ? <article className="stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>主演出流式草稿 · 整段 JSON 校验通过前不入库</div><pre className="stage-stream-text">{stagePreview}</pre></article> : null}
                 </div>
                 <div className={"sending" + (busy ? " show" : "")} role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span><span>{busyMessage || "主演出与场记校验中…"}</span></div>
                 <div className="feed-end" aria-hidden="true">场次进行中</div>

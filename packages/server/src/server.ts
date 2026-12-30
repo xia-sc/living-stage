@@ -224,9 +224,16 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const runner = new TurnRunner(repo, llmFor());
       if ((req.headers.accept || "").includes("text/event-stream") || seg[4] === "stream") {
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive" });
-        res.write("event: status\ndata: " + JSON.stringify({ phase: "stage+scribe", message: "主演出与场记校验中" }) + "\n\n");
-        const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input });
-        res.write("event: result\ndata: " + JSON.stringify(result) + "\n\n");
+        const sendEvent = (event: string, payload: unknown) => { if (!res.writableEnded) res.write("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n"); };
+        sendEvent("status", { phase: "stage", message: "主演出流式生成中…" });
+        let lastPreview = "";
+        // M2-3：主演出的流式分片只作为展示草稿（stage-preview）；完整 JSON 解析 + 确定性校验通过后才写入回合 / 事件。
+        const result = await runner.runTurn({
+          scriptId, branchId: branch.id, sceneId, speaker, input,
+          onStagePreview: (preview) => { if (preview === lastPreview) return; lastPreview = preview; sendEvent("stage-preview", { preview }); },
+          onPhase: (phase) => { sendEvent("status", { phase, message: phase === "scribe" ? "主演出完成，场记校验中…" : "主演出流式生成中…" }); },
+        });
+        sendEvent("result", result);
         res.end(); return;
       }
       const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input });

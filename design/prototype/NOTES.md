@@ -165,3 +165,8 @@
 - `shots/m2-branch-replay-1440.png` 分支与回放弹层：事件时间线、事件 #1 的状态预览（雷伊警觉 / 米拉平静 / 塞拉斯惊惧）、新建分支
 - `shots/m2-branch-stage-1440.png` 切换到「支线 A」的舞台：分支基线状态 + 支线独有回合（主线仍保留 2 回合）
 - `shots/m2-turn-edit-1440.png` 编辑回合弹层：舞台块编辑、保存 / 重算按钮、swipe 备选（真实 OpenKodo 生成）与采用入口
+
+### 10.6 M2-3 流式与成本（2026-12-30；真实 OpenKodo 1214 + Magpie）
+
+- `shots/m2-stream-preview-1440.png` 主演出流式草稿实时画面（虚线框「主演出流式草稿 · 整段 JSON 校验通过前不入库」，输入保留、底栏「主演出流式生成中…」）
+- `shots/m2-settings-cost-1440.png` 模型与网关弹层：三档 OpenKodo 1214 + 成本与输出限制（max_tokens 4096 / reasoning medium）

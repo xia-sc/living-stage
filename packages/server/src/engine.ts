@@ -3,13 +3,17 @@ import { applyOperations, diffOperations, type StateDiff, type WorldState } from
 import { buildContext, retrieveLore, type Budget } from "../../engine/src/context.ts";
 import { validateOperations, validateStageBlocks, normalizeOperations, type ValidationError } from "../../engine/src/validate.ts";
 import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
-import { ALLOWED_OPS, renderBlocks, type LLMAdapter, type ScribeRequest } from "./llm.ts";
+import { ALLOWED_OPS, extractStagePreview, renderBlocks, type LLMAdapter, type ScribeRequest, type TokenUsage } from "./llm.ts";
 import { generateSceneMemory } from "./summaries.ts";
 import type { Repo } from "./repo.ts";
 
 export interface RunTurnInput {
   scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
   budget?: Partial<Budget>;
+  /** M2-3：主演出流式草稿回调（仅展示，不落库；最终以整段 JSON 校验为准） */
+  onStagePreview?: (preview: string) => void;
+  /** M2-3：阶段提示（stage → scribe） */
+  onPhase?: (phase: "stage" | "scribe") => void;
   /** 用户/测试可显式给出操作，跳过场记调用（例如用户手改状态走 applyUserOps） */
 }
 
@@ -100,23 +104,31 @@ export class TurnRunner {
       blocks: [], manifest: { ...built.manifest, systemText: built.systemText }, createdAt: new Date().toISOString(),
     };
 
-    let stageRes: { blocks: StageBlock[]; raw?: string } | null = null;
+    let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;
     let stageErr = "";
+    const usage: { stage?: TokenUsage; scribe?: TokenUsage } = {};
     for (let attempt = 0; attempt < 2 && !stageRes; attempt++) {
+      let raw = "";
       try {
         stageRes = await this.llm.performStage({
           script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
           cast: scene.cast, characterNames, playerId,
+        }, (chunk) => {
+          raw += chunk;
+          if (input.onStagePreview) input.onStagePreview(extractStagePreview(raw, characterNames));
         });
+        if (stageRes.usage) usage.stage = stageRes.usage;
       } catch (e) { stageErr = String((e as Error).message || e); }
     }
     if (!stageRes) {
       made.blocks = [];
+      (made.manifest as Record<string, unknown>).usage = usage;
       this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: stageErr }] };
     }
     const blockErrors = validateStageBlocks(state, scene.cast, stageRes.blocks, playerId ? [playerId] : []);
     made.blocks = stageRes.blocks;
+    input.onPhase?.("scribe");
     const turnText = renderBlocks(stageRes.blocks, characterNames).slice(0, 3000);
 
     let scribeRaw: string | undefined = undefined;
@@ -129,6 +141,7 @@ export class TurnRunner {
         const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS, playerId };
         const scribe = await this.llm.performScribe(req);
         scribeRaw = scribe.raw;
+        if (scribe.usage) usage.scribe = scribe.usage;
         opsRaw = normalizeOperations(scribe.operations);
         const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
         if (val.ok) { scribeOk = true; scribeValErrors = []; break; }
@@ -136,11 +149,13 @@ export class TurnRunner {
       } catch (e) { scribeError = String((e as Error).message || e); }
     }
     if (!scribeOk && scribeValErrors.length === 0) {
+      (made.manifest as Record<string, unknown>).usage = usage;
       this.repo.insertTurn(made, { status: "scribe-failed", error: scribeError });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "scribe-failed", errors: [{ code: "scribe-failed", message: scribeError }], raw: { blocks: stageRes.raw, scribe: scribeError } };
     }
     const allErrors = [...blockErrors, ...scribeValErrors];
     if (allErrors.length > 0) {
+      (made.manifest as Record<string, unknown>).usage = usage;
       this.repo.insertTurn(made, { status: "state-rejected", errors: allErrors });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: allErrors, raw: { blocks: stageRes.raw, scribe: scribeRaw } };
     }
@@ -184,6 +199,7 @@ export class TurnRunner {
     const before = state;
     const after = this.repo.stateAt(branchId, Infinity);
     const diff = diffOperations(before, after, event.operations, event.seq);
+    (made.manifest as Record<string, unknown>).usage = usage;
     this.repo.insertTurn(made, { status: "ok", eventSeq: event.seq, diff });
     return { turn: made, event, diff, context: built.manifest, status: "ok" };
   }

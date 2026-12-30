@@ -65,7 +65,7 @@ export const api = {
 };
 
 /** POST 回合（SSE 状态流）。若服务器回普通 JSON 则回退解析 JSON。 */
-export async function postTurnStream(id: string, body: { sceneId: string; speaker: string; input: string }, onStatus: (message: string) => void): Promise<RunTurnResult> {
+export async function postTurnStream(id: string, body: { sceneId: string; speaker: string; input: string }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void): Promise<RunTurnResult> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
   if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/turns", { method: "POST", headers, body: JSON.stringify(body) });
@@ -85,6 +85,7 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
       if (!dataLine) continue;
       let payload: any; try { payload = JSON.parse(dataLine); } catch { continue; }
       if (event === "status") onStatus(payload.message || "处理中…");
+      else if (event === "stage-preview") onStagePreview?.(payload.preview || "");
       else if (event === "result") result = payload as RunTurnResult;
     }
   }

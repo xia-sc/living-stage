@@ -5,12 +5,13 @@ import type { LLMAdapter } from "./llm.ts";
 import { openAIAdapter } from "./llm.ts";
 import type { Repo } from "./repo.ts";
 
-export interface ModelSettings { baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number }
-export interface PublicModelSettings { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; hasApiKey: boolean }
+export interface ModelSettings { baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens: number; reasoning: string }
+export interface PublicModelSettings { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens: number; reasoning: string; hasApiKey: boolean }
 
 const DEFAULTS: ModelSettings = {
   baseUrl: "http://127.0.0.1:3425/v1", apiKey: "",
   stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", summaryModel: "deepseek/deepseek-flash", temperature: 0.8,
+  maxTokens: 0, reasoning: "",
 };
 
 function parseEnv(text: string): Record<string, string> {
@@ -47,6 +48,12 @@ export function getModelSettings(repo: Repo): ModelSettings {
   };
   const tempStored = Number(stored.temperature);
   const envTemp = Number(envValue(env, "LIVING_STAGE_TEMPERATURE"));
+  const maxRaw = stored.maxTokens !== undefined ? stored.maxTokens : envValue(env, "LIVING_STAGE_MAX_TOKENS");
+  const maxNum = Number(maxRaw);
+  const maxTokens = Number.isFinite(maxNum) && maxNum > 0 ? Math.floor(maxNum) : 0;
+  const rStored = typeof stored.reasoning === "string" ? stored.reasoning.trim().toLowerCase() : "";
+  const rEnv = String(envValue(env, "LIVING_STAGE_REASONING") || "").trim().toLowerCase();
+  const reasoning = rStored ? rStored : rEnv;
   return {
     baseUrl: pick("baseUrl", "MAGPIE_BASE_URL", DEFAULTS.baseUrl).replace(/\/$/, ""),
     apiKey: pick("apiKey", "MAGPIE_API_KEY", DEFAULTS.apiKey),
@@ -54,11 +61,13 @@ export function getModelSettings(repo: Repo): ModelSettings {
     scribeModel: pick("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", DEFAULTS.scribeModel),
     summaryModel: pick("summaryModel", "LIVING_STAGE_SUMMARY_MODEL", DEFAULTS.summaryModel),
     temperature: Number.isFinite(tempStored) && stored.temperature !== undefined ? tempStored : Number.isFinite(envTemp) ? envTemp : DEFAULTS.temperature,
+    maxTokens,
+    reasoning: ["low", "medium", "high"].includes(reasoning) ? reasoning : "",
   };
 }
 
 export function publicSettings(s: ModelSettings): PublicModelSettings {
-  return { baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature, hasApiKey: !!s.apiKey };
+  return { baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning, hasApiKey: !!s.apiKey };
 }
 
 export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): ModelSettings {
@@ -70,8 +79,16 @@ export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): M
     if (typeof patch[k] === "string" && (patch[k] as string).trim()) next[k] = (patch[k] as string).trim();
   }
   if (typeof patch.temperature === "number" && Number.isFinite(patch.temperature)) next.temperature = Math.max(0, Math.min(2, patch.temperature));
+  if (patch.maxTokens !== undefined) {
+    const n = Number(patch.maxTokens);
+    if (Number.isFinite(n)) next.maxTokens = n <= 0 ? 0 : Math.floor(Math.min(n, 200000));
+  }
+  if (typeof patch.reasoning === "string") {
+    const r = patch.reasoning.trim().toLowerCase();
+    next.reasoning = ["low", "medium", "high"].includes(r) ? r : "";
+  }
   // 只持久化显式存进来的值与当前解析值；apiKey 仅在用户输入时更新，空 = 保留环境 / 旧值。
-  const toStore: Partial<ModelSettings> = { baseUrl: next.baseUrl, stageModel: next.stageModel, scribeModel: next.scribeModel, summaryModel: next.summaryModel, temperature: next.temperature };
+  const toStore: Partial<ModelSettings> = { baseUrl: next.baseUrl, stageModel: next.stageModel, scribeModel: next.scribeModel, summaryModel: next.summaryModel, temperature: next.temperature, maxTokens: next.maxTokens, reasoning: next.reasoning };
   if (typeof patch.apiKey === "string" && patch.apiKey.trim()) toStore.apiKey = patch.apiKey.trim();
   else { const old = repo.getSetting("model") as Partial<ModelSettings> | null; if (old && old.apiKey) toStore.apiKey = old.apiKey; }
   repo.setSetting("model", toStore);
@@ -81,7 +98,7 @@ export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): M
 export function makeLlm(repo: Repo): LLMAdapter {
   if (process.env.LIVING_STAGE_LLM === "scripted") return runtimeScriptedAdapter();
   const s = getModelSettings(repo);
-  return openAIAdapter({ baseUrl: s.baseUrl, apiKey: s.apiKey, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature });
+  return openAIAdapter({ baseUrl: s.baseUrl, apiKey: s.apiKey, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning });
 }
 
 /** 无网络演示 / 测试用的运行时脚本化适配器：只产出旁白 + 主角一句对白，场记不改变状态。 */
