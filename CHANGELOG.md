@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-30 · 工坊支持 `{{USER}}` 占位符：用用户档案名字创建可扮演角色
+
+- **需求**：用户在提示词里写 `{{USER}}` 时，用用户档案（persona）中的名字创建一个可选（可扮演）角色。
+- **改法**：Step 1「一个念头」与 Step 2「重抽方向」提示 `{{USER}}` 用法（读取 `GET /api/settings/persona` 显示当前档案名字 / 未填写）；服务端在 `drawWorkshopDraft` / `redrawWorkshopDraft` 解析 `{{USER}}`（大小写不敏感、容忍空白）并替换为 `persona.name`，通过请求 `userName` 让 premise 提示词要求创建同名 `playable=true` 且第一场在场的角色、truth 提示词禁止把 ta 列入隐藏知情者；`ensureUserCharacter` 做确定性兜底（模型已生成同名角色则置 playable + 入第一场；未生成则用模型给出的角色或按 persona 字段创建 `旅人 / lead` 角色；cast 已满 5 时替换末尾非可扮演角色并沿用其 ref），`stripHiddenKnower` 清除其隐藏知情关系确保 `enforceWorkshopPlayable` 保留为可选角色。缺 persona 名字或名字 >20 字符返回 400（不调用模型）；不含占位符不读 persona / 不注入用户名。重抽支持 public/cast/scene/all 创建角色、hidden 替换名字；新增文案 `__t` / `i18n-en.ts` / glossary；测试覆盖占位符替换、兜底创建、重抽方向、大小写、缺名字 / 过长 400 与无占位符不注入。
+
 ## 2026-12-30 · 工坊「隐藏真相」默认折叠，展开需二次确认
 
 - **需求**：隐藏真相区包含剧透，默认展开容易误看；改为默认折叠并加展开确认。

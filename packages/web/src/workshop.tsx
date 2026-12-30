@@ -374,6 +374,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
   const [seed, setSeed] = useState<WorkshopSeed>(() => emptySeed());
   const [modelChoice, setModelChoice] = useState<string>(() => { try { return localStorage.getItem(MODEL_STORAGE_KEY) || ""; } catch { return ""; } });
   const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [personaName, setPersonaName] = useState("");
   const [customGenres, setCustomGenres] = useState<string[]>(() => loadCustomOptions(CUSTOM_GENRES_KEY));
   const [customTones, setCustomTones] = useState<string[]>(() => loadCustomOptions(CUSTOM_TONES_KEY));
   const [draft, setDraft] = useState<WorkshopDraft | null>(null);
@@ -435,10 +436,11 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
 
   // 离开前卸载时中止在途抽卡
   useEffect(() => () => { try { drawAbortRef.current?.abort(); } catch { /* ignore */ } }, []);
-  // 读取当前模型设置：作为生成模型输入框的建议列表（不发起真实模型请求）。
+  // 读取当前模型设置：作为生成模型输入框的建议列表（不发起真实模型请求）；读取用户档案名字用于 {{USER}} 占位符提示。
   useEffect(() => {
     let alive = true;
     api.getSettings().then(s => { if (!alive) return; const opts = [s.summaryModel, s.stageModel, s.scribeModel].filter((x): x is string => !!x && !!x.trim()); setModelOptions([...new Set(opts)]); }).catch(() => { /* ignore */ });
+    api.getPersona().then(p => { if (alive) setPersonaName((p.name || "").trim()); }).catch(() => { /* ignore */ });
     return () => { alive = false; };
   }, [api]);
   function changeModel(v: string) { setModelChoice(v); try { if (v.trim()) localStorage.setItem(MODEL_STORAGE_KEY, v.trim()); else localStorage.removeItem(MODEL_STORAGE_KEY); } catch { /* ignore */ } }
@@ -648,6 +650,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               <h1 className="ws-h1">{__t("不用先写完整设定，先告诉我你想看一个怎样的故事。")}</h1>
               <p className="ws-hint">{__t("从一个念头出发，AI 抽出一张可编辑的故事种子卡；确认之后才创建剧本并进入第一场。")}</p>
               <TInput label={__t("一个念头（选填）")} value={seed.idea} maxLength={500} textarea rows={3} placeholder={__t("例如：海港悬疑 + 民国奇谭")} onChange={v => updateSeed(s => { s.idea = v; })} />
+              <p className="ws-hint">{personaName ? __t("提示：在念头里写 {{USER}} 会使用用户档案中的名字「{0}」创建一个可扮演角色。", [personaName]) : __t("提示：在念头里写 {{USER}} 会使用用户档案中的名字创建一个可扮演角色（尚未在用户档案填写名字）。")}</p>
               <Chips label={__t("题材（最多 2 个，可不选）")} options={GENRES} custom={customGenres} value={seed.genres} onChange={next => updateSeed(s => { s.genres = next.slice(0, 2); })} onAdd={addCustomGenre} onDelete={deleteCustomGenre} addPlaceholder={__t("自定义题材")} />
               <Chips label={__t("基调（最多 1 个）")} options={TONES} custom={customTones} value={seed.tones} onChange={next => updateSeed(s => { s.tones = next.slice(-1); })} allowNone={false} onAdd={addCustomTone} onDelete={deleteCustomTone} addPlaceholder={__t("自定义基调")} />
               <div className="ws-chips" role="group" aria-label={__t("篇幅")}>
@@ -748,6 +751,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                 <input value={redrawDirection} disabled={!!redrawing} maxLength={300} placeholder={__t("告诉模型想在哪方面微调，例如：更克制、少对白、加强悬念…")} aria-label={__t("重抽方向（可选）")} onChange={(e) => setRedrawDirection(e.target.value)} />
               </label>
               <span className="ws-hint">{__t("仅本次重抽使用；不会覆盖上面的隔离与引用规则。")}</span>
+              <span className="ws-hint" style={{ flexBasis: "100%" }}>{__t("重抽方向里也可以写 {{USER}}：会替换为用户档案中的名字，并在重抽公开引子 / 人物 / 场次时确保创建一个可扮演角色。")}</span>
             </div>
             {locks.length ? <div className="ws-alert info" role="status">{__t("已编辑字段 {0} 处（重抽时保留）：{1}", [locks.length, locks.slice(0, 8).join("、") + (locks.length > 8 ? "…" : "")])}</div> : null}
             {previous.length ? <div className="ws-inline"><button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={restorePrevious}>{__t("恢复上一版")}</button><span className="ws-hint">{__t("可恢复的上一版：{0} 份", [previous.length])}</span></div> : null}

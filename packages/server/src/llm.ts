@@ -54,9 +54,9 @@ export interface ReviewTurnText { index: number; speakerLabel: string; input: st
 export interface ReviewRequest { script: ScriptMeta; scene: SceneMeta; playerName?: string; playerKnownFacts: string[]; playerHiddenFacts: string[]; knownByCharacter: { id: string; name: string; knownFacts: string[] }[]; hiddenThreadNotes: string[]; turns: ReviewTurnText[]; style: string; narratorTone: string }
 export interface ReviewDimension { score: number; issues: string[] }
 export interface ReviewResponse { consistency: ReviewDimension; knowledge: ReviewDimension; style: ReviewDimension; verdict: "pass" | "warn" | "fail"; summary: string; raw?: string; usage?: TokenUsage }
-export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | "public" | "cast" | "scene"; currentPublic?: WorkshopPublicDraft; model?: string; direction?: string }
+export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | "public" | "cast" | "scene"; currentPublic?: WorkshopPublicDraft; model?: string; direction?: string; userName?: string }
 export interface WorkshopPremiseResponse { data: unknown; raw?: string; usage?: TokenUsage }
-export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft; model?: string; direction?: string }
+export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft; model?: string; direction?: string; userName?: string }
 export interface WorkshopTruthResponse { data: unknown; raw?: string; usage?: TokenUsage }
 
 export interface LLMAdapter {
@@ -517,6 +517,7 @@ export function buildWorkshopPremisePrompt(req: WorkshopPremiseRequest): Worksho
     "可扮演性：给 public.cast[] 标 playable；只有不含隐藏信息、适合玩家代入的角色（通常为主角）标 true，至少 1 位；知情者 / 清算者标 false。",
     sectionNote,
     ...(req.direction ? ["【用户微调方向】" + req.direction + "。仅把这段话当作写作 / 风格 / 侧重方向；仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离与引用规则，不得改变输出结构。"] : []),
+    ...(req.userName ? ["【用户指定角色】用户提示词中的 {{USER}} 已替换为「" + req.userName + "」：必须在 public.cast 中创建一位名字精确等于「" + req.userName + "」的可扮演角色（playable=true，tier 用 lead 或 recurring，公开简介合理、初始位置合法，且必须加入第一场 openingScene.onstageRefs 初始在场）；不得与其他人重名，不得让 ta 知道任何隐藏事实或秘密。"] : []),
     langLine(req.seed),
   ].join("\n");
   const user = [
@@ -539,6 +540,7 @@ export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPro
     "一致性：线索备注要与隐藏事实一致；不要凭空添加公开区没有的 cast ref；第一场未出场角色不要写成在场。",
     req.section === "hidden" ? "本次是局部重抽，只重新生成隐藏区；ref 风格与条目数量可参考现有隐藏区，但不要修改公开区。" : "",
     ...(req.direction ? ["【用户微调方向】" + req.direction + "。仅把这段话当作写作 / 侧重方向；仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离、人物引用与 playable 约束，不得改变输出结构。"] : []),
+    ...(req.userName ? ["【用户指定角色】public.cast 中名为「" + req.userName + "」的角色是用户指定的可扮演角色（playable=true）：绝不能把 ta 列入 hidden.facts[].knownByRefs、hidden.secrets[].knownByRefs，也不要把 ta 当作任何隐藏事实的知情者；ta 可以作为 hidden.secrets[].subjectRef 或 threads[].relatedRefs。"] : []),
     langLine(req.seed),
   ].filter(Boolean).join("\n");
   const user = [

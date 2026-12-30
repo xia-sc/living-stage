@@ -1295,4 +1295,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "隐藏真相包含剧透": "Hidden truth contains spoilers",
   "展开后将显示隐藏事实、线索真相、人物秘密与揭晓节奏；如果你正在以「我的视角」游玩，请确认你想提前看到答案。": "Expanding will show hidden facts, thread truths, character secrets, and the reveal plan; if you are playing in My View, confirm you want to see the answers in advance.",
   "确认展开": "Reveal",
+  "提示：在念头里写 {{USER}} 会使用用户档案中的名字「{0}」创建一个可扮演角色。": "Tip: writing {{USER}} in the idea uses the name \"{0}\" from your user profile to create a playable character.",
+  "提示：在念头里写 {{USER}} 会使用用户档案中的名字创建一个可扮演角色（尚未在用户档案填写名字）。": "Tip: writing {{USER}} in the idea uses the name from your user profile to create a playable character (no name is set in your user profile yet).",
+  "重抽方向里也可以写 {{USER}}：会替换为用户档案中的名字，并在重抽公开引子 / 人物 / 场次时确保创建一个可扮演角色。": "You can also write {{USER}} in the redraw direction: it is replaced with the name from your user profile, and redrawing the public premise / characters / scene ensures a playable character is created.",
 };

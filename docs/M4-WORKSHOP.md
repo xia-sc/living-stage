@@ -256,6 +256,7 @@
 - 一致性：不得让未出场角色出现在初始场上；不安排主角开局死亡或失能；线索 note 与事实一致；不凭空添加未列 ID；固定 1 章 1 场；地点引用已有 refs。
 - 内容分级：按 seed.rating 控制语言与暴力程度；拒绝违法、仇恨、露骨性内容、真实人物 / 现实事件指控。
 - 重抽单区：只重新生成该区；保留用户已改内容 / 锁定标记（`locks`）；不得修改未指定重抽的区块。
+- **`{{USER}}` 占位符**：用户提供的提示词（Step 1「一个念头」与 Step 2「重抽方向」）里出现 `{{USER}}`（不区分大小写、容忍花括号内空白）时，服务端读取全局用户档案 `persona.name`：缺失名字 → 400「提示词包含 {{USER}}，请先在用户档案（persona）中填写名字」（不调用模型）；名字 >20 字符 → 400（角色名上限）；否则把占位符替换为档案名字写进发给模型的 seed.idea / direction，并在请求上带 `userName`：premise 提示词要求 `public.cast` 创建一位名字精确等于该名字的 `playable=true` 角色并加入第一场 `onstageRefs`，truth 提示词禁止把 ta 列入 `knownByRefs`；归一化后再由 `ensureUserCharacter` 兜底（存在则置 `playable=true` 并加入第一场；缺失则用模型给出的用户角色或按 persona 字段自动创建 `role=旅人 / tier=lead / playable` 角色；cast 已满 5 人时替换末尾非可扮演角色的 ref 保持引用有效），生成隐藏区后 `stripHiddenKnower` 清除其 `knownByRefs`，确保 `enforceWorkshopPlayable` 保留其为可扮演可选角色。重抽方向使用时在 public / cast / scene / all 重抽同样替换并确保角色存在；hidden 重抽只替换方向中的名字（已有角色时传 `userName` 规则）。不含占位符时不读取 persona、不注入用户名、不额外添加角色。
 
 ### 8.3 确定性校验（服务端，LLM 返回后与发布前各跑一次）
 
@@ -379,5 +380,6 @@
 - **实现**：`packages/engine/src/workshop.ts`（归一化 / 校验 / 隔离 / playable 兜底 / 公开预览）、`packages/server/src/workshop.ts`（抽卡 / 重抽合并 / 发布事务与幂等）、`packages/server/src/llm.ts`（`performWorkshopPremise? / performWorkshopTruth?` + 提示词 + 脚本化草案）、`packages/server/src/server.ts`（`/api/workshop/draw|redraw|validate|publish`）、`packages/web/src/workshop.tsx` + `styles.css`（五步流程、本地草稿、离开确认、四语言文案 `__t` / `i18n-en.ts` / glossary）、`manage.tsx`（剧本 `tags`、人物 `privateNotes`）、`App.tsx`（第 4 视图 `workshop` 与首页入口）、`types.ts`（`ScriptMeta.source / tags / workshop`）、`repo.ts`（`updateScriptMeta` 合并新字段）、`package.ts`（`SCRIPT_FIELDS` / manifest / 往返保留）。
 - **自动化**：`tests/m4-workshop.test.mts`（7 组：纯函数归一化；校验 / 隔离 / 引用 / playable / 可达性 warning；playable 兜底与预览、提示词；HTTP 抽卡 JSON + SSE + 重试 + 失败不落库 + 适配器缺失 501；重抽单区 + locks 保留 + 隐藏项锁 + 非法草案 400；校验端点 + 发布事务 / 幂等 / 方向校验 / 标签 PATCH；`.lspkg` 往返保留 source / tags / workshop）。`npm test`、`npm run typecheck`、`npm run build:web` 通过。
 - **真实模型实测与修正（2026-12-30）**：对 3 个 seed 直接调用真实模型两阶段生成，实测失败类型为：① 公开事实与隐藏事实同名 ref（已改为按集合命名空间判重 + 发布分集合 id 映射）；② 隐藏备注自然复用公开介绍短句（如「报房价一分不多收」）导致隔离误报（已改为最长连续公共子串 ≥6 字且覆盖隐藏文本 ≥60% 才判泄露；3 个 seed 重测 3/3 通过，约 47–50 秒/次）；③ 模型把地点 ref `l1` 写进 `relatedRefs / knownByRefs`（生成后 `sanitizeWorkshopHiddenRefs` 过滤为仅保留 cast ref，提示词明确 relatedRefs 只能填人物）；④ 公开区引用错误仅重试公开区（`workshopPublicRefErrors`）。另增「生成模型（可选）」输入与接口 `model?` 透传。
+- **追加（2026-12-30 新反馈）：{{USER}} 占位符**：Step 1 念头输入与 Step 2 重抽方向下方显示提示（读取 `GET /api/settings/persona` 显示当前档案名字或「尚未填写」）；含 `{{USER}}` 时服务端用 `persona.name` 替换并确保生成可选（`playable`、第一场在场、不知道隐藏真相）角色（含兜底创建 / cast 满 5 替换）；单测覆盖替换、兜底、重抽方向、缺名字 / 过长 400、不含占位符不注入。
 - **追加（2026-12-30 新反馈）**：所有重抽（公开引子 / 人物 / 第一场 / 隐藏真相 / 整张）共用 Step 2 的「重抽方向（可选）」输入框，填写后随 `direction` 传给对应阶段模型作为本次微调写作方向（≤300 字符，校验失败 400），不改变隔离 / 引用 / 数量 / 锁定规则；重抽期间输入与按钮一起禁用。提示词测试与 HTTP 透传测试已覆盖。
 - **边界**：MVP 只做一章一场 + 0 回合 0 事件；不生成封面 / 开场回合；不防技术型读取（体验层软锁）；草稿只在本机 localStorage；真实模型冒烟（固定 3 个 seed + 人工复核）按 §11.2 另开任务执行。

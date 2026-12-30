@@ -3,11 +3,12 @@ import type { LLMAdapter } from "./llm.ts";
 import { parseDirectorJson } from "./llm.ts";
 import type { Repo } from "./repo.ts";
 import type { CreateScriptInput } from "./repo.ts";
-import type { ScriptMeta } from "../../engine/src/types.ts";
+import type { ScriptMeta, UserPersona } from "../../engine/src/types.ts";
+import { getPersona } from "./persona.ts";
 import {
   normalizePublicDraft, normalizeHiddenDraft, enforceWorkshopPlayable, validateWorkshopDraft, cloneWorkshopDraft,
   sanitizeWorkshopHiddenRefs, workshopPublicRefErrors,
-  type WorkshopSeed, type WorkshopDraft, type WorkshopPublicDraft, type WorkshopHiddenDraft, type WorkshopSection,
+  type WorkshopSeed, type WorkshopDraft, type WorkshopPublicDraft, type WorkshopHiddenDraft, type WorkshopSection, type WorkshopCastDraft,
 } from "../../engine/src/workshop.ts";
 
 export class WorkshopError extends Error {
@@ -24,12 +25,74 @@ function requireAdapters(llm: LLMAdapter): void {
   if (!llm.performWorkshopPremise || !llm.performWorkshopTruth) throw new WorkshopError(501, "当前模型适配器不支持剧本工坊");
 }
 
-async function generatePublic(llm: LLMAdapter, seed: WorkshopSeed, section: "all" | "public" | "cast" | "scene" | undefined, currentPublic?: WorkshopPublicDraft, onPhase?: (p: string) => void, model?: string, direction?: string): Promise<WorkshopPublicDraft> {
+/** {{USER}} 占位符：替换为用户档案（persona）中的名字；用于工坊种子念头 / 重抽方向。 */
+const USER_PLACEHOLDER_RE = /\{\{\s*USER\s*\}\}/gi;
+function resolveUserPlaceholder(text: string | undefined, personaName: string): { text: string; used: boolean } {
+  const src = text || "";
+  const used = /\{\{\s*USER\s*\}\}/i.test(src);
+  if (!used) return { text: src, used: false };
+  if (!personaName) throw new WorkshopError(400, "提示词包含 {{USER}}，请先在用户档案（persona）中填写名字");
+  if (personaName.length > 20) throw new WorkshopError(400, "用户档案中的名字过长（最多 20 字符），无法作为角色名使用");
+  return { text: src.replace(USER_PLACEHOLDER_RE, personaName), used: true };
+}
+function castNameMatches(c: { name: string }, name: string): boolean { return c.name.trim().toLowerCase() === name.trim().toLowerCase(); }
+function nextCastRef(pub: WorkshopPublicDraft): string {
+  const used = new Set(pub.cast.map(c => c.ref));
+  for (let i = 1; i < 1000; i++) { const r = "c" + i; if (!used.has(r)) return r; }
+  return "c" + Date.now().toString(36);
+}
+/** 确保用户档案名字对应的可扮演角色存在：已存在则置 playable 并加入第一场；缺失时用模型生成的用户角色（preferred）或按 persona 字段兜底创建。 */
+function ensureUserCharacter(pub: WorkshopPublicDraft, userName: string, persona: UserPersona, preferred?: WorkshopCastDraft): WorkshopPublicDraft {
+  const out = JSON.parse(JSON.stringify(pub)) as WorkshopPublicDraft;
+  const name = userName.trim();
+  const existing = out.cast.find(c => castNameMatches(c, name));
+  if (existing) {
+    existing.playable = true;
+    const valid = new Set(out.cast.map(c => c.ref));
+    out.openingScene.onstageRefs = Array.from(new Set(out.openingScene.onstageRefs.filter(r => valid.has(r))));
+    if (!out.openingScene.onstageRefs.includes(existing.ref)) out.openingScene.onstageRefs.push(existing.ref);
+    for (const c of out.cast) c.onstage = out.openingScene.onstageRefs.includes(c.ref);
+    return out;
+  }
+  let char: WorkshopCastDraft;
+  if (preferred && castNameMatches(preferred, name)) {
+    const preferredRef = preferred.ref && !out.cast.some(c => c.ref === preferred.ref) ? preferred.ref : nextCastRef(out);
+    char = { ...preferred, ref: preferredRef, name, playable: true, onstage: true };
+  } else {
+    const bioParts = [persona.catchphrase, persona.playPreferences].filter(x => typeof x === "string" && x.trim()).join("；").slice(0, 200);
+    char = {
+      ref: nextCastRef(out), name, role: "旅人", publicBio: bioParts || "由用户档案创建的旅人角色。",
+      personality: persona.pronouns || "", speechStyle: persona.address || "", tier: "lead", playable: true,
+      initialLocationRef: out.locations[0]?.ref || "", mood: "平静", goals: [], inventory: [], onstage: true,
+    };
+  }
+  if (out.cast.length >= 5) {
+    let idx = -1;
+    for (let i = out.cast.length - 1; i >= 0; i--) if (!out.cast[i]!.playable) { idx = i; break; }
+    if (idx < 0) idx = out.cast.length - 1;
+    const oldRef = out.cast[idx]!.ref;
+    char.ref = oldRef;
+    out.cast[idx] = char;
+  } else out.cast.push(char);
+  const valid = new Set(out.cast.map(c => c.ref));
+  out.openingScene.onstageRefs = Array.from(new Set(out.openingScene.onstageRefs.filter(r => valid.has(r))));
+  if (!out.openingScene.onstageRefs.includes(char.ref)) out.openingScene.onstageRefs.push(char.ref);
+  for (const c of out.cast) c.onstage = out.openingScene.onstageRefs.includes(c.ref);
+  return out;
+}
+/** 用户指定角色不得知道隐藏事实 / 秘密，保证其保持可扮演（enforceWorkshopPlayable 的 eligible 判定）。 */
+function stripHiddenKnower(hidden: WorkshopHiddenDraft, ref: string): void {
+  if (!ref) return;
+  for (const f of hidden.facts) f.knownByRefs = (f.knownByRefs || []).filter(r => r !== ref);
+  for (const s of hidden.secrets) s.knownByRefs = (s.knownByRefs || []).filter(r => r !== ref);
+}
+
+async function generatePublic(llm: LLMAdapter, seed: WorkshopSeed, section: "all" | "public" | "cast" | "scene" | undefined, currentPublic?: WorkshopPublicDraft, onPhase?: (p: string) => void, model?: string, direction?: string, userName?: string): Promise<WorkshopPublicDraft> {
   let lastErr = ""; let kind: "call" | "parse" = "parse";
   for (let i = 0; i < 2; i++) {
     onPhase?.(section === "cast" || section === "scene" ? section : "premise");
     try {
-      const res = await llm.performWorkshopPremise!({ seed, section, currentPublic, ...(model ? { model } : {}), ...(direction ? { direction } : {}) });
+      const res = await llm.performWorkshopPremise!({ seed, section, currentPublic, ...(model ? { model } : {}), ...(direction ? { direction } : {}), ...(userName ? { userName } : {}) });
       const data = typeof res.data === "string" ? parseDirectorJson(res.data) : res.data;
       const pub = normalizePublicDraft(data);
       if (pub) {
@@ -43,12 +106,12 @@ async function generatePublic(llm: LLMAdapter, seed: WorkshopSeed, section: "all
   throw new WorkshopError(kind === "call" ? 502 : 422, "公开引子生成失败：" + lastErr);
 }
 
-async function generateHidden(llm: LLMAdapter, seed: WorkshopSeed, publicDraft: WorkshopPublicDraft, currentHidden?: WorkshopHiddenDraft, onPhase?: (p: string) => void, model?: string, direction?: string): Promise<WorkshopHiddenDraft> {
+async function generateHidden(llm: LLMAdapter, seed: WorkshopSeed, publicDraft: WorkshopPublicDraft, currentHidden?: WorkshopHiddenDraft, onPhase?: (p: string) => void, model?: string, direction?: string, userName?: string): Promise<WorkshopHiddenDraft> {
   let lastErr = ""; let kind: "call" | "parse" = "parse";
   for (let i = 0; i < 2; i++) {
     onPhase?.("truth");
     try {
-      const res = await llm.performWorkshopTruth!({ seed, publicDraft, section: "hidden", currentHidden, ...(model ? { model } : {}), ...(direction ? { direction } : {}) });
+      const res = await llm.performWorkshopTruth!({ seed, publicDraft, section: "hidden", currentHidden, ...(model ? { model } : {}), ...(direction ? { direction } : {}), ...(userName ? { userName } : {}) });
       const data = typeof res.data === "string" ? parseDirectorJson(res.data) : res.data;
       const rawHidden = normalizeHiddenDraft(data);
       if (rawHidden) return sanitizeWorkshopHiddenRefs(rawHidden, publicDraft.cast);
@@ -60,16 +123,24 @@ async function generateHidden(llm: LLMAdapter, seed: WorkshopSeed, publicDraft: 
 
 /** 抽卡：公开区 1 次 + 隐藏区 1 次；失败只重试对应阶段；隔离 / 校验失败重试隐藏区 1 次。 */
 export async function drawWorkshopDraft(repo: Repo, llm: LLMAdapter, seed: WorkshopSeed, onPhase?: (phase: string) => void, model?: string): Promise<WorkshopDrawResult> {
-  void repo;
   requireAdapters(llm);
+  const persona = getPersona(repo);
+  const personaName = (persona.name || "").trim();
+  const resolved = resolveUserPlaceholder(seed.idea, personaName);
+  const effectiveSeed: WorkshopSeed = resolved.used ? { ...seed, idea: resolved.text } : seed;
+  const userName = resolved.used ? personaName : "";
   onPhase?.("understand");
-  const pub = await generatePublic(llm, seed, undefined, undefined, onPhase, model);
+  let pub = await generatePublic(llm, effectiveSeed, undefined, undefined, onPhase, model, undefined, userName || undefined);
+  if (userName) pub = ensureUserCharacter(pub, userName, persona);
+  const userRef = userName ? (pub.cast.find(c => castNameMatches(c, userName))?.ref || "") : "";
+  const truthUserName = userName && userRef ? userName : undefined;
   let lastErrors: string[] = []; let lastErrMsg = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     let hidden: WorkshopHiddenDraft;
-    try { hidden = await generateHidden(llm, seed, pub, undefined, onPhase, model); }
+    try { hidden = await generateHidden(llm, effectiveSeed, pub, undefined, onPhase, model, undefined, truthUserName); }
     catch (e) { if (attempt === 1) throw e; lastErrMsg = String((e as Error)?.message || e); continue; }
-    let draft: WorkshopDraft = enforceWorkshopPlayable({ version: 1, draftId: newDraftId(), seed, public: pub, hidden });
+    if (userRef) stripHiddenKnower(hidden, userRef);
+    let draft: WorkshopDraft = enforceWorkshopPlayable({ version: 1, draftId: newDraftId(), seed: effectiveSeed, public: pub, hidden });
     onPhase?.("validate");
     const v = validateWorkshopDraft(draft, {});
     if (v.ok) { onPhase?.("done"); return { draft, warnings: v.warnings }; }
@@ -177,7 +248,6 @@ function mergeHidden(old: WorkshopHiddenDraft, gen: WorkshopHiddenDraft, locks: 
 export interface RedrawInput { draft: unknown; section: WorkshopSection; locks?: unknown; model?: string; direction?: string }
 /** 单区 / 整卡重抽：保留已编辑（locks）内容；校验失败重试 1 次；返回新草案与校验 warnings。 */
 export async function redrawWorkshopDraft(repo: Repo, llm: LLMAdapter, input: RedrawInput, onPhase?: (phase: string) => void): Promise<WorkshopDrawResult> {
-  void repo;
   requireAdapters(llm);
   const section = input.section;
   if (!["public", "cast", "scene", "hidden", "all"].includes(section)) throw new WorkshopError(400, "未知重抽分区");
@@ -185,17 +255,34 @@ export async function redrawWorkshopDraft(repo: Repo, llm: LLMAdapter, input: Re
   const base = validateWorkshopDraft(input.draft, {});
   if (!base.ok) throw new WorkshopError(400, "当前草案校验未通过，请先修正：" + base.errors.slice(0, 2).join("；"));
   const oldDraft = input.draft as WorkshopDraft;
+  const persona = getPersona(repo);
+  const personaName = (persona.name || "").trim();
+  const resolvedDir = resolveUserPlaceholder(input.direction, personaName);
+  const effectiveDirection = resolvedDir.used ? resolvedDir.text : input.direction;
+  const userName = resolvedDir.used ? personaName : "";
   let lastErrors: string[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     let pub = oldDraft.public; let hidden = oldDraft.hidden;
     if (section === "public" || section === "cast" || section === "scene" || section === "all") {
-      const genPub = await generatePublic(llm, oldDraft.seed, section === "all" ? "all" : section, oldDraft.public, onPhase, input.model, input.direction);
-      pub = mergePublic(oldDraft.public, genPub, section, locks);
+      const genPub = await generatePublic(llm, oldDraft.seed, section === "all" ? "all" : section, oldDraft.public, onPhase, input.model, effectiveDirection, userName || undefined);
+      let genForMerge = genPub; let preferredUser: WorkshopCastDraft | undefined;
+      if (userName && (section === "cast" || section === "all")) {
+        const oldNames = new Set(oldDraft.public.cast.map(c => c.name.trim().toLowerCase()));
+        const genUserIdx = genPub.cast.findIndex(c => castNameMatches(c, userName) && !oldNames.has(c.name.trim().toLowerCase()));
+        if (genUserIdx >= 0 && genPub.cast.length === oldDraft.public.cast.length + 1) {
+          preferredUser = genPub.cast[genUserIdx];
+          genForMerge = { ...genPub, cast: genPub.cast.filter((_, i) => i !== genUserIdx) };
+        }
+      }
+      pub = mergePublic(oldDraft.public, genForMerge, section, locks);
+      if (userName) pub = ensureUserCharacter(pub, userName, persona, preferredUser);
     }
+    const existingUserRef = userName ? (pub.cast.find(c => castNameMatches(c, userName))?.ref || "") : "";
     if (section === "hidden" || section === "all") {
-      const genHidden = await generateHidden(llm, oldDraft.seed, pub, oldDraft.hidden, onPhase, input.model, input.direction);
+      const genHidden = await generateHidden(llm, oldDraft.seed, pub, oldDraft.hidden, onPhase, input.model, effectiveDirection, existingUserRef ? userName : undefined);
       hidden = mergeHidden(oldDraft.hidden, genHidden, locks);
     }
+    if (existingUserRef) stripHiddenKnower(hidden, existingUserRef);
     let next: WorkshopDraft = { version: 1, draftId: oldDraft.draftId, seed: oldDraft.seed, public: pub, hidden };
     next = enforceWorkshopPlayable(next);
     onPhase?.("validate");

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   openDatabase, Repo, seedDemo, createApp, scriptedWorkshopPremiseData, scriptedWorkshopHiddenData, buildWorkshopPremisePrompt, buildWorkshopTruthPrompt,
-  drawWorkshopDraft, WorkshopError,
+  drawWorkshopDraft, WorkshopError, savePersona,
 } from "../packages/server/src/index.ts";
 import type { LLMAdapter, WorkshopPremiseRequest, WorkshopTruthRequest } from "../packages/server/src/llm.ts";
 import {
@@ -422,4 +422,62 @@ test("M4 ⑧ ref 命名空间：公开事实 / 隐藏事实 / 线索 / 秘密同
   assert.equal(snap.threads.length, 1); assert.ok(snap.threads[0].title.includes("失踪的账簿"));
   assert.equal(new Set(snap.characters.map((c: any) => c.id)).size, 3);
   assert.ok(snap.scenes[0].cast.includes(my.id) && snap.scenes[0].cast.includes(npc.id));
+});
+
+test("M4 ⑨ {{USER}} 占位符：使用用户档案名字替换提示词并创建可选（playable）角色；缺失名字 / 过长拒绝；兜底补齐；重抽方向生效", async (t) => {
+  const { db, repo, server, call } = await boot(); cleanup(t, server, db as never);
+  const personaRes = await call("PUT", "/api/settings/persona", { name: "阿澈", catchphrase: "别急，先看潮水" });
+  assert.equal(personaRes.status, 200, personaRes.text);
+  // 提示词层：明确要求创建 playable 用户角色，隐藏区不得让其知情
+  const pp = buildWorkshopPremisePrompt({ seed: seedOf(), userName: "阿澈" });
+  assert.ok(pp.system.includes("阿澈") && pp.system.includes("playable=true") && pp.system.includes("onstageRefs"));
+  const tp = buildWorkshopTruthPrompt({ seed: seedOf(), publicDraft: fixtureDraft().public, userName: "阿澈" });
+  assert.ok(tp.system.includes("阿澈") && tp.system.includes("knownByRefs") && tp.system.includes("绝不能"));
+  // 抽卡：{{USER}} 替换为档案名字；模型未按要求生成角色时兜底追加可扮演角色并加入第一场
+  premiseCalls.length = 0; truthCalls.length = 0;
+  mockPremise = async () => scriptedWorkshopPremiseData(); mockTruth = async () => scriptedWorkshopHiddenData();
+  const r = await call("POST", "/api/workshop/draw", { seed: { idea: "让 {{USER}} 去调查退潮钟声", language: "zh" } });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(!premiseCalls[0]!.seed.idea.includes("{{USER}}") && premiseCalls[0]!.seed.idea.includes("阿澈"), "念头占位符替换为档案名字");
+  assert.equal(premiseCalls[0]!.userName, "阿澈"); assert.equal(truthCalls[0]!.userName, "阿澈");
+  assert.ok(r.json.draft.seed.idea.includes("阿澈"));
+  const userChar = r.json.draft.public.cast.find((c: any) => c.name === "阿澈");
+  assert.ok(userChar, "兜底创建用户角色"); assert.equal(userChar.playable, true);
+  assert.ok(r.json.draft.public.openingScene.onstageRefs.includes(userChar.ref), "用户角色第一场初始在场");
+  assert.ok(r.json.draft.public.cast.length <= 5);
+  assert.ok(!r.json.draft.hidden.facts.some((f: any) => f.knownByRefs.includes(userChar.ref)), "用户角色不持有隐藏事实");
+  assert.ok(!r.json.draft.hidden.secrets.some((s: any) => s.knownByRefs.includes(userChar.ref)), "用户角色不知晓秘密");
+  assert.ok(String(userChar.publicBio).includes("别急，先看潮水"), "兜底简介使用 persona 字段");
+  // 大小写 / 空格变体也识别
+  premiseCalls.length = 0;
+  const rVar = await call("POST", "/api/workshop/draw", { seed: { idea: "{{ user }} 推门进来" } });
+  assert.equal(rVar.status, 200, rVar.text); assert.equal(premiseCalls[0]!.userName, "阿澈");
+  // 重抽方向含 {{USER}}：公开/人物/场次重抽替换并确保创建可扮演角色
+  const base = cloneWorkshopDraft(fixtureDraft("wd-user-redraw"));
+  assert.equal(base.public.cast.some(c => c.name === "阿澈"), false);
+  premiseCalls.length = 0; truthCalls.length = 0;
+  mockPremise = async () => scriptedWorkshopPremiseData(); mockTruth = async () => scriptedWorkshopHiddenData();
+  const rd = await call("POST", "/api/workshop/redraw", { draft: base, section: "cast", locks: [], direction: "让 {{USER}} 作为主角登场" });
+  assert.equal(rd.status, 200, rd.text);
+  assert.equal(premiseCalls[0]!.userName, "阿澈"); assert.ok((premiseCalls[0]!.direction || "").includes("阿澈") && !(premiseCalls[0]!.direction || "").includes("{{USER}}"));
+  const rdChar = rd.json.draft.public.cast.find((c: any) => c.name === "阿澈");
+  assert.ok(rdChar && rdChar.playable === true && rd.json.draft.public.openingScene.onstageRefs.includes(rdChar.ref));
+  const rdHidden = await call("POST", "/api/workshop/redraw", { draft: rd.json.draft, section: "hidden", locks: [], direction: "让 {{USER}} 更显眼" });
+  assert.equal(rdHidden.status, 200, rdHidden.text);
+  assert.ok((truthCalls[truthCalls.length - 1]!.direction || "").includes("阿澈") && truthCalls[truthCalls.length - 1]!.userName === "阿澈");
+  // 未设置用户档案名字 / 名字过长 → 400，不调用模型
+  savePersona(repo, { name: "" });
+  premiseCalls.length = 0;
+  const noName = await call("POST", "/api/workshop/draw", { seed: { idea: "让 {{USER}} 来" } });
+  assert.equal(noName.status, 400, noName.text); assert.ok(noName.json.error.includes("用户档案"));
+  assert.equal(premiseCalls.length, 0, "缺少名字时不调用模型");
+  savePersona(repo, { name: "名".repeat(30) });
+  const tooLong = await call("POST", "/api/workshop/draw", { seed: { idea: "让 {{USER}} 来" } });
+  assert.equal(tooLong.status, 400, tooLong.text); assert.ok(tooLong.json.error.includes("过长"));
+  // 不含占位符时不读取 / 不注入用户名
+  savePersona(repo, { name: "阿澈" });
+  premiseCalls.length = 0;
+  const plain = await call("POST", "/api/workshop/draw", { seed: { idea: "普通海港故事" } });
+  assert.equal(plain.status, 200, plain.text); assert.equal(premiseCalls[0]!.userName, undefined);
+  assert.equal(plain.json.draft.public.cast[0].name, "沈砚", "无占位符时不强行加入 persona 角色");
 });
