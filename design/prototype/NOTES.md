@@ -159,3 +159,9 @@
 - `shots/m2-scene-summary-1440.png` 编辑剧本资料 → 场：由 OpenKodo 生成的场摘要（来源事件 #1–#2，「重生成场摘要」）
 - `shots/m2-chapter-summary-1440.png` 章页：OpenKodo 生成的章摘要（来源事件 #1–#2）
 - `shots/m2-context-summary-1440.png` 上下文检查器：真实回合注入「本章摘要 110/300」「设定检索 77/500」（FTS5 命中的「海雾」设定）
+
+### 10.5 M2-2 回放 / 分支 / 回合编辑（2026-12-30；真实 OpenKodo 1214 + Magpie）
+
+- `shots/m2-branch-replay-1440.png` 分支与回放弹层：事件时间线、事件 #1 的状态预览（雷伊警觉 / 米拉平静 / 塞拉斯惊惧）、新建分支
+- `shots/m2-branch-stage-1440.png` 切换到「支线 A」的舞台：分支基线状态 + 支线独有回合（主线仍保留 2 回合）
+- `shots/m2-turn-edit-1440.png` 编辑回合弹层：舞台块编辑、保存 / 重算按钮、swipe 备选（真实 OpenKodo 生成）与采用入口

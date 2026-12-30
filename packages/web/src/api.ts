@@ -3,8 +3,16 @@ import type { ConnectionTestResult, ModelSettingsPublic, RunTurnResult, ScriptLi
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
+// 当前分支：由 App 设置；所有同源 API 请求（及 SSE / 导出）自动附带 X-Branch-Id，服务端默认回退主线。
+let activeBranchId = "";
+export function setActiveBranch(id: string): void { activeBranchId = id || ""; }
+export function getActiveBranch(): string { return activeBranchId; }
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, { method, headers: body !== undefined ? { "Content-Type": "application/json" } : undefined, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
+  const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   const text = await res.text(); let data: any = null; try { data = text ? JSON.parse(text) : null; } catch { /* 非 JSON */ }
   if (!res.ok) throw new ApiError((data && data.error) || ("HTTP " + res.status), res.status);
   return data as T;
@@ -47,11 +55,20 @@ export const api = {
   updateThread: (id: string, threadId: string, payload: Record<string, unknown>) => request<any>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/threads/" + encodeURIComponent(threadId), payload),
   addFact: (id: string, payload: Record<string, unknown>) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/facts", payload),
   updateFact: (id: string, factId: string, payload: Record<string, unknown>) => request<any>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/facts/" + encodeURIComponent(factId), payload),
+  createBranch: (id: string, payload: { name?: string; fromSeq?: number }) => request<{ branch: any; branches: any[]; mainBranchId: string }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/branches", payload),
+  rollbackTo: (id: string, seq: number) => request<{ ok: boolean; seq: number; event: any; diff: StateDiff[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/rollback", { seq }),
+  replay: (id: string, seq: number) => request<{ seq: number; state: any; eventCount: number; branchId: string }>("GET", "/api/scripts/" + encodeURIComponent(id) + "/replay?seq=" + encodeURIComponent(String(seq))),
+  updateTurn: (id: string, turnId: string, patch: { blocks?: unknown[] }) => request<{ turn: any }>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId), patch),
+  recomputeTurn: (id: string, turnId: string) => request<{ ok: boolean; turn: any; event: any; diff: StateDiff[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/recompute", {}),
+  swipeTurn: (id: string, turnId: string) => request<{ swipe: any[]; turn: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/swipe", {}),
+  applyTurnSwipe: (id: string, turnId: string, index: number) => request<{ turn: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/swipe/apply", { index }),
 };
 
 /** POST 回合（SSE 状态流）。若服务器回普通 JSON 则回退解析 JSON。 */
 export async function postTurnStream(id: string, body: { sceneId: string; speaker: string; input: string }, onStatus: (message: string) => void): Promise<RunTurnResult> {
-  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/turns", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body) });
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
+  if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
+  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/turns", { method: "POST", headers, body: JSON.stringify(body) });
   if (!res.ok) { let msg = "HTTP " + res.status; try { const j = await res.json(); msg = j.error || msg; } catch { /* ignore */ } throw new ApiError(msg, res.status); }
   const ct = res.headers.get("content-type") || "";
   if (!ct.includes("text/event-stream") || !res.body) return (await res.json()) as RunTurnResult;
@@ -77,7 +94,8 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
 
 /** 下载剧本包 JSON（浏览器内触发下载）。 */
 export async function downloadScriptPackage(id: string, title: string): Promise<void> {
-  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/export");
+  const headers: Record<string, string> = {}; if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
+  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/export", { headers });
   if (!res.ok) throw new ApiError("导出失败 HTTP " + res.status, res.status);
   const blob = await res.blob(); const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = (title || "script") + ".script.json";

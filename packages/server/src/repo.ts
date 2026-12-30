@@ -95,14 +95,14 @@ export class Repo {
     return r && r.initial_state_json ? JSON.parse(r.initial_state_json) as WorldState : emptyState();
   }
   getMainBranch(scriptId: string): BranchMeta {
-    const r = this.db.prepare("SELECT * FROM branches WHERE script_id = ? ORDER BY created_at LIMIT 1").get(scriptId) as Record<string, string> | undefined;
+    const r = this.db.prepare("SELECT * FROM branches WHERE script_id = ? ORDER BY created_at, rowid LIMIT 1").get(scriptId) as Record<string, string> | undefined;
     if (!r) throw new Error("剧本没有分支：" + scriptId);
-    return { id: r.id!, scriptId, name: r.name!, fromSeq: Number(r.from_seq) || 0, createdAt: r.created_at! };
+    return { id: r.id!, scriptId, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at! };
   }
   getBranch(branchId: string): (BranchMeta & { baseState: WorldState }) | null {
     const r = this.db.prepare("SELECT * FROM branches WHERE id = ?").get(branchId) as Record<string, string> | undefined;
     if (!r) return null;
-    return { id: r.id!, scriptId: r.script_id!, name: r.name!, fromSeq: Number(r.from_seq) || 0, createdAt: r.created_at!, baseState: JSON.parse(r.base_state_json!) as WorldState };
+    return { id: r.id!, scriptId: r.script_id!, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!, baseState: JSON.parse(r.base_state_json!) as WorldState };
   }
   listCharacters(scriptId: string): CharacterMeta[] {
     return (this.db.prepare("SELECT * FROM characters WHERE script_id = ?").all(scriptId) as Record<string, string | number | null>[]).map(r => ({
@@ -192,13 +192,13 @@ export class Repo {
   listTurns(branchId: string): TurnRecord[] {
     return (this.db.prepare("SELECT * FROM turns WHERE branch_id = ? ORDER BY idx").all(branchId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId: r.script_id!, branchId: r.branch_id!, sceneId: r.scene_id!, index: Number(r.idx), speaker: r.speaker!, input: r.input!,
-      blocks: JSON.parse(r.blocks_json || "[]"), manifest: r.manifest_json ? JSON.parse(r.manifest_json) : null, stateResult: r.state_result_json ? JSON.parse(r.state_result_json) : null, createdAt: r.created_at!,
+      blocks: JSON.parse(r.blocks_json || "[]"), swipes: JSON.parse(r.swipes_json || "[]"), manifest: r.manifest_json ? JSON.parse(r.manifest_json) : null, stateResult: r.state_result_json ? JSON.parse(r.state_result_json) : null, createdAt: r.created_at!,
     }));
   }
   insertTurn(turn: TurnRecord, stateResult: unknown): void {
     inTransaction(this.db, () => {
-      this.db.prepare("INSERT INTO turns(id, script_id, branch_id, scene_id, idx, speaker, input, blocks_json, manifest_json, state_result_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-        .run(turn.id, turn.scriptId, turn.branchId, turn.sceneId, turn.index, turn.speaker, turn.input, JSON.stringify(turn.blocks), JSON.stringify(turn.manifest), JSON.stringify(stateResult ?? null), turn.createdAt);
+      this.db.prepare("INSERT INTO turns(id, script_id, branch_id, scene_id, idx, speaker, input, blocks_json, swipes_json, manifest_json, state_result_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(turn.id, turn.scriptId, turn.branchId, turn.sceneId, turn.index, turn.speaker, turn.input, JSON.stringify(turn.blocks), JSON.stringify(turn.swipes || []), JSON.stringify(turn.manifest), JSON.stringify(stateResult ?? null), turn.createdAt);
     });
   }
 
@@ -262,8 +262,8 @@ export class Repo {
     const baseState = this.stateAt(fromBranchId, fromSeq);
     const id = newId("branch");
     inTransaction(this.db, () => {
-      this.db.prepare("INSERT INTO branches(id, script_id, name, from_seq, base_state_json, created_at) VALUES(?,?,?,?,?,?)")
-        .run(id, scriptId, name, fromSeq, JSON.stringify(baseState), nowIso());
+      this.db.prepare("INSERT INTO branches(id, script_id, parent_branch_id, name, from_seq, base_state_json, created_at) VALUES(?,?,?,?,?,?,?)")
+        .run(id, scriptId, fromBranchId, name, fromSeq, JSON.stringify(baseState), nowIso());
       this.db.prepare("INSERT INTO state_snapshots(branch_id, seq, state_json) VALUES(?,?,?)")
         .run(id, 0, JSON.stringify(baseState));
     });
@@ -501,5 +501,16 @@ export class Repo {
     const meta = this.getSummaryMeta(scriptId, "scene", sceneId, "memory"); if (!meta) return null;
     const r = this.db.prepare("SELECT text FROM summaries WHERE id = ?").get("sum-scene-" + sceneId + "-memory") as { text?: string } | undefined;
     return r && r.text ? { text: r.text, meta } : null;
+  }
+  updateTurnBlocks(turnId: string, blocks: unknown[]): void {
+    this.db.prepare("UPDATE turns SET blocks_json = ? WHERE id = ?").run(JSON.stringify(blocks), turnId);
+  }
+  updateTurnBody(turnId: string, blocks: unknown[], swipes: unknown[][]): void {
+    this.db.prepare("UPDATE turns SET blocks_json = ?, swipes_json = ? WHERE id = ?").run(JSON.stringify(blocks), JSON.stringify(swipes || []), turnId);
+  }
+  listBranches(scriptId: string): BranchMeta[] {
+    return (this.db.prepare("SELECT * FROM branches WHERE script_id = ? ORDER BY created_at, rowid").all(scriptId) as Record<string, string>[]).map(r => ({
+      id: r.id!, scriptId, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!,
+    }));
   }
 }

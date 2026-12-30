@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { api } from "./api.ts";
-import type { RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, TurnSnapshot } from "./types.ts";
+import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot } from "./types.ts";
 
 function Ico({ name, sm }: { name: string; sm?: boolean }) {
   return <svg className={"icon" + (sm ? " sm" : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
@@ -121,6 +121,166 @@ export function EventsPanel({ scriptId }: { scriptId: string }) {
   );
 }
 
+const OP_MINI: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", removeFact: "删除事实", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "解除状况", addItem: "物品", removeItem: "移除物品", setRelationship: "关系", advanceThread: "线索", addThread: "新增线索", removeThread: "删除线索", addLocation: "地点", introduceCharacter: "引入人物" };
+function eventOpsText(ev: any): string {
+  const ops = ev.operations || []; if (!ops.length) return "（无状态操作）";
+  return ops.map((o: any) => { const d = o.op || {}; const lbl = OP_MINI[d.op] || d.op || "op"; const who = d.characterId ? "「" + d.characterId + "」" : ""; const what = d.mood || d.goal || d.item || d.condition || d.content || d.stance || d.status || d.note || d.name || d.locationId || ""; return lbl + who + (what ? "：" + String(what).slice(0, 28) : ""); }).join("；");
+}
+
+/** M2-2 分支与回放：分支切换 / 新建；事件时间线 + 任意序号状态预览；回退（追加 system 逆操作）或从该序号建分支。 */
+export function BranchReplayModal({ scriptId, currentBranchId, branches, mainBranchId, characters, locations, onClose, onSelectBranch, onChanged, showToast }: {
+  scriptId: string; currentBranchId: string; branches: BranchInfo[]; mainBranchId: string;
+  characters: { id: string; name: string }[]; locations: { id: string; name: string }[];
+  onClose: () => void; onSelectBranch: (branchId: string) => Promise<void> | void; onChanged: () => Promise<void> | void; showToast: (m: string) => void;
+}) {
+  const [events, setEvents] = useState<any[] | null>(null);
+  const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
+  const [preview, setPreview] = useState<any | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const loadEvents = async () => { setEvents(null); setError(""); try { const r = await api.events(scriptId); setEvents(r.events || []); setPreview(null); setSelectedSeq(null); } catch (e) { setError("读取事件失败：" + (e as Error).message); } };
+  useEffect(() => { void loadEvents(); }, [scriptId, currentBranchId]);
+  const list = [...(events || [])].sort((a, b) => Number(b.seq) - Number(a.seq));
+  const latestSeq = events && events.length ? Math.max(...events.map((e: any) => Number(e.seq) || 0)) : 0;
+  const currentBranch = branches.find(b => b.id === currentBranchId);
+  async function pick(seq: number) { setSelectedSeq(seq); setError(""); try { const r = await api.replay(scriptId, seq); setPreview(r); } catch (e) { setError("回放预览失败：" + (e as Error).message); } }
+  async function createBranch(fromSeq: number) {
+    setBusy("create"); setError("");
+    try { const r = await api.createBranch(scriptId, { name: name.trim() || undefined, fromSeq }); showToast("已创建分支「" + r.branch.name + "」，准备切换"); await onSelectBranch(r.branch.id); }
+    catch (e) { setError("创建分支失败：" + (e as Error).message); } finally { setBusy(""); }
+  }
+  async function doRollback(seq: number) {
+    if (!window.confirm("回退到事件序号 #" + seq + "？将以逆操作追加一条 system 事件（历史保留），当前状态回到该序号投影。")) return;
+    setBusy("rollback"); setError("");
+    try { await api.rollbackTo(scriptId, seq); await onChanged(); await loadEvents(); showToast("已回退到 #" + seq + "（历史保留）"); }
+    catch (e) { setError("回退失败：" + (e as Error).message); } finally { setBusy(""); }
+  }
+  const locName = (id: string) => locations.find(l => l.id === id)?.name || id || "未知";
+  return (
+    <Dlg wide title="分支与回放" sub="事件流只追加不删；回退写成 system 逆操作。分支从指定序号的状态基线分叉，之后事件 / 回合互相独立；章节、场次等静态资料与场次结束状态为剧本级共享。" onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>关闭</button>}>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      <div className="br-branch-row" role="group" aria-label="分支切换">
+        {branches.map(b => (
+          <button key={b.id} className={"btn sm" + (b.id === currentBranchId ? " primary" : " ghost")} type="button" disabled={b.id === currentBranchId || busy !== ""} onClick={() => void onSelectBranch(b.id)}>
+            {b.id === mainBranchId ? "主线" : b.name}{b.id === currentBranchId ? " · 当前" : ""}{b.id !== mainBranchId ? "（从 #" + b.fromSeq + " 分出）" : ""}
+          </button>
+        ))}
+      </div>
+      <div className="br-create">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="新分支名（可选）" aria-label="新分支名" />
+        <button className="btn sm" type="button" disabled={busy !== ""} onClick={() => void createBranch(latestSeq)} title={latestSeq ? "从当前分支最新事件序号 #" + latestSeq + " 分叉" : "当前分支还没有事件，从初始状态基线分叉"}>{busy === "create" ? "创建中…" : "从当前尾部建分支"}</button>
+        <span className="te-hint">当前：{currentBranchId === mainBranchId ? "主线" : (currentBranch?.name || "分支")}{currentBranch ? "（起点 #" + currentBranch.fromSeq + "）" : ""}</span>
+      </div>
+      <div className="br-events">
+        <div className="rail-label"><span>事件回放（点击预览该序号状态）</span><span>{events ? events.length : "…"} 条</span></div>
+        {!events ? <div className="rail-empty">读取事件中…</div> : list.length === 0 ? <div className="rail-empty">当前分支尚无事件。</div> : list.map(ev => (
+          <button key={ev.seq} className={"br-ev" + (selectedSeq === ev.seq ? " active" : "")} type="button" data-seq={ev.seq} onClick={() => void pick(Number(ev.seq))}>
+            <span className="br-ev-head"><span className="seq">#{ev.seq}</span><span className="pill plain" style={{ fontSize: "10px" }}>{ev.source}</span>{ev.turnId ? <span>回合 {String(ev.turnId).slice(-6)}</span> : <span>非回合事件</span>}<span>{String(ev.createdAt || "").replace("T", " ").slice(0, 19)}</span></span>
+            <span className="br-ev-ops">{eventOpsText(ev)}</span>
+          </button>
+        ))}
+      </div>
+      {selectedSeq === null ? <div className="insp-note">点击上方任一事件，预览「该序号时」的活状态，并可从该序号建分支或回退；也可以在顶部输入名字从当前尾部建分支。</div> : (
+        <div className="br-preview">
+          {!preview ? <div className="rail-empty">读取回放状态…</div> : <>
+            <div className="br-preview-title">事件 #{preview.seq} 时的状态投影 <span>（此前 {preview.eventCount} 条事件）</span></div>
+            <div className="br-chars">{characters.map(c => { const st = preview.state?.characters?.[c.id]; if (!st) return null; return <div className="br-char" key={c.id}><strong>{c.name}</strong><span>{st.aliveStatus} · {st.mood || "—"} · @{locName(st.locationId)}</span></div>; })}</div>
+            <div className="br-facts">事实 {Object.keys(preview.state?.facts || {}).length} 条 · 线索 {Object.keys(preview.state?.threads || {}).length} 条</div>
+            <div className="br-actions">
+              <button className="btn sm" type="button" disabled={busy !== ""} onClick={() => void createBranch(selectedSeq)}>从此序号建分支</button>
+              <button className="btn sm ghost" type="button" disabled={busy !== ""} onClick={() => void doRollback(selectedSeq)}>{busy === "rollback" ? "回退中…" : "回退到此序号"}</button>
+              <span className="te-hint">回退 = 追加 system 逆操作；不删除历史事件与回合。</span>
+            </div>
+          </>}
+        </div>
+      )}
+    </Dlg>
+  );
+}
+
+function turnDraft(bs: StageBlock[]): DraftBlock[] { return bs.map(b => b.kind === "dialogue" ? { kind: "dialogue", characterId: b.characterId, text: b.text } : { kind: b.kind, text: b.text }); }
+function draftBlocks(ds: DraftBlock[]): any[] { return ds.map(d => d.kind === "dialogue" ? { kind: "dialogue", characterId: d.characterId || "", text: d.text } : { kind: d.kind, text: d.text }); }
+type DraftBlock = { kind: "narration" | "dialogue" | "action"; characterId?: string; text: string };
+function blocksText(bs: StageBlock[], names: Map<string, string>): string {
+  return bs.map(b => b.kind === "dialogue" ? (names.get(b.characterId) || b.characterId) + "：" + b.text : b.kind === "narration" ? "（旁白）" + b.text : "（" + b.text + "）").join("\n");
+}
+
+/** M2-2 回合编辑：手动改舞台块（不自动改状态）；生成 / 采用 swipe 备选；最新回合可独立重算状态（仅最新 + 本场未结束）。 */
+export function TurnEditModal({ scriptId, turn, isLatest, sceneDone, characters, onClose, onReload, showToast }: {
+  scriptId: string; turn: TurnSnapshot; isLatest: boolean; sceneDone: boolean;
+  characters: { id: string; name: string }[];
+  onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void;
+}) {
+  const [draft, setDraft] = useState<DraftBlock[]>(() => turnDraft(turn.blocks || []));
+  const [swipes, setSwipes] = useState<StageBlock[][]>(() => (turn.swipes || []).map(s => s.map(b => ({ ...b }))));
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const nameMap = new Map(characters.map(c => [c.id, c.name]));
+  const canRecompute = isLatest && !sceneDone;
+  const updateBlock = (i: number, patch: Partial<DraftBlock>) => setDraft(prev => prev.map((b, j) => j === i ? ({ ...b, ...patch } as DraftBlock) : b));
+  function setKind(i: number, kind: string) { setDraft(prev => prev.map((b, j) => { if (j !== i) return b; if (kind === "dialogue") return { kind: "dialogue", characterId: b.characterId || characters[0]?.id || "", text: b.text }; return { kind: kind as "narration" | "action", text: b.text }; })); }
+  function move(i: number, dir: number) { setDraft(prev => { const j = i + dir; if (j < 0 || j >= prev.length) return prev; const next = prev.slice(); const tmp = next[i]!; next[i] = next[j]!; next[j] = tmp; return next; }); }
+  async function doSave(recomputeAfter: boolean) {
+    setError(""); setBusy("save");
+    try {
+      await api.updateTurn(scriptId, turn.id, { blocks: draftBlocks(draft) });
+      if (recomputeAfter) {
+        try { setBusy("recompute"); const r = await api.recomputeTurn(scriptId, turn.id); await onReload(); showToast("已保存正文并重算状态 · 状态变化 " + (r.diff?.length || 0) + " 项"); }
+        catch (er) { await onReload(); setError("正文已保存，但状态重算失败：" + (er as Error).message); showToast("正文已保存，状态重算失败"); }
+      } else { await onReload(); showToast("正文已保存（未重算状态）"); }
+    } catch (e) { setError("保存失败：" + (e as Error).message); } finally { setBusy(""); }
+  }
+  async function doRecompute() {
+    setError(""); setBusy("recompute");
+    try { const r = await api.recomputeTurn(scriptId, turn.id); await onReload(); showToast("已重算本回合状态 · 状态变化 " + (r.diff?.length || 0) + " 项"); }
+    catch (e) { setError("重算状态失败：" + (e as Error).message); } finally { setBusy(""); }
+  }
+  async function genSwipe() {
+    setError(""); setBusy("swipe");
+    try { const r = await api.swipeTurn(scriptId, turn.id); setSwipes((r.turn.swipes || []).map((s: StageBlock[]) => s.map(b => ({ ...b })))); await onReload(); showToast("已生成备选（swipe）"); }
+    catch (e) { setError("生成备选失败：" + (e as Error).message); } finally { setBusy(""); }
+  }
+  async function applySwipe(i: number) {
+    setError(""); setBusy("apply" + i);
+    try { const r = await api.applyTurnSwipe(scriptId, turn.id, i); setDraft(turnDraft(r.turn.blocks || [])); setSwipes((r.turn.swipes || []).map((s: StageBlock[]) => s.map(b => ({ ...b })))); await onReload(); showToast("已采用备选为正文（未重算状态）"); }
+    catch (e) { setError("采用备选失败：" + (e as Error).message); } finally { setBusy(""); }
+  }
+  return (
+    <Dlg wide title={"编辑回合 · Turn " + String(turn.index + 1).padStart(2, "0")} sub="手动编辑舞台块并保存（不改状态）；生成 / 采用 swipe 备选；最新回合可独立重算状态（重跑场记 → 校验 → 追加新事件；历史只增不删）。" onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>关闭</button>}>
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
+      <div className="te-list">
+        {draft.map((b, i) => (
+          <div className="te-block" key={i} data-block={i}>
+            <div className="te-row">
+              <select aria-label={"第 " + (i + 1) + " 块类型"} value={b.kind} onChange={(e) => setKind(i, e.target.value)}><option value="narration">旁白</option><option value="dialogue">对白</option><option value="action">舞台说明</option></select>
+              {b.kind === "dialogue" ? <select aria-label={"第 " + (i + 1) + " 块角色"} value={b.characterId || ""} onChange={(e) => updateBlock(i, { characterId: e.target.value })}>{characters.map(c => <option key={c.id} value={c.id}>{c.name}（{c.id}）</option>)}</select> : <span className="te-hint">{b.kind === "narration" ? "旁白（无角色）" : "舞台说明（无角色）"}</span>}
+              <span className="spacer"></span>
+              <button className="btn sm ghost" type="button" disabled={i === 0} onClick={() => move(i, -1)} title="上移">↑</button>
+              <button className="btn sm ghost" type="button" disabled={i === draft.length - 1} onClick={() => move(i, 1)} title="下移">↓</button>
+              <button className="btn sm danger" type="button" onClick={() => setDraft(prev => prev.filter((_, j) => j !== i))}>删除</button>
+            </div>
+            <textarea aria-label={"第 " + (i + 1) + " 块正文"} value={b.text} onChange={(e) => updateBlock(i, { text: e.target.value })} rows={2}></textarea>
+          </div>
+        ))}
+      </div>
+      <div className="manage-actions"><button className="btn sm ghost" type="button" onClick={() => setDraft(prev => [...prev, { kind: "narration", text: "" }])}>＋ 添加舞台块</button></div>
+      <div className="te-actions">
+        <button className="btn sm primary" type="button" disabled={busy !== ""} onClick={() => void doSave(false)}>{busy === "save" ? "保存中…" : "保存正文"}</button>
+        <button className="btn sm" type="button" disabled={busy !== "" || !canRecompute} title={canRecompute ? "" : (sceneDone ? "本场已结束，不能重算状态" : "只有最新回合支持重算状态")} onClick={() => void doSave(true)}>{busy === "recompute" ? "重算中…" : "保存并重算状态"}</button>
+        <button className="btn sm ghost" type="button" disabled={busy !== "" || !canRecompute} title={canRecompute ? "" : (sceneDone ? "本场已结束，不能重算状态" : "只有最新回合支持重算状态")} onClick={() => void doRecompute()}>单独重算状态</button>
+        <span className="te-hint">{canRecompute ? "「保存正文」只改文字，不改状态；「重算状态」重跑场记并追加新事件（旧事件保留在历史里）。" : (sceneDone ? "本场已结束：只能编辑正文 / 备选，不能重算状态。" : "只有最新回合支持重算状态；其它回合可编辑正文与备选。")}</span>
+      </div>
+      <div className="te-swipe">
+        <div className="rail-label"><span>swipe 备选</span><span>{swipes.length}</span></div>
+        <div className="manage-actions"><button className="btn sm" type="button" disabled={busy !== ""} onClick={() => void genSwipe()}>{busy === "swipe" ? "生成备选中…" : "生成备选（LLM）"}</button><span className="te-hint">swipe 只生成另一种舞台演出备选，不改状态；采用后如需要请再重算状态。</span></div>
+        {swipes.length ? swipes.map((s, i) => (
+          <div className="te-swipe-item" key={i}><pre>{blocksText(s, nameMap)}</pre><button className="btn sm" type="button" disabled={busy !== ""} onClick={() => void applySwipe(i)}>{busy === "apply" + i ? "采用中…" : "采用为正文"}</button></div>
+        )) : <div className="rail-empty">暂无备选。</div>}
+      </div>
+    </Dlg>
+  );
+}
 export function ScriptsModal({ scripts, currentId, onSelect, onCreated, onClose, showToast }: { scripts: ScriptListItem[]; currentId: string; onSelect: (id: string) => void; onCreated: (id: string) => Promise<void> | void; onClose: () => void; showToast: (m: string) => void }) {
   const [title, setTitle] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   async function create(template: "blank" | "demo") {

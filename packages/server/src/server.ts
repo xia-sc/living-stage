@@ -4,6 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DeltaOperation, CharacterLifecycle, CharacterScope, CharacterTier } from "../../engine/src/types.ts";
+import { diffOperations } from "../../engine/src/state.ts";
 import { Repo } from "./repo.ts";
 import type { Db } from "./db.ts";
 import { openDatabase } from "./db.ts";
@@ -12,6 +13,7 @@ import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModel
 import type { LLMAdapter } from "./llm.ts";
 import { seedDemo, demoInput } from "./demo.ts";
 import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary } from "./summaries.ts";
+import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -84,9 +86,26 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, distDir: s
 
 export interface AppOptions { makeLlm?: (repo: Repo) => LLMAdapter; webDist?: string; }
 
-function buildSnapshot(repo: Repo, scriptId: string) {
+/** 分支解析：显式 branchId > 请求头 X-Branch-Id > ?branch= > 主线。分支必须属于该剧本。 */
+function resolveBranch(repo: Repo, scriptId: string, branchId?: string) {
+  if (branchId) {
+    const b = repo.getBranch(branchId);
+    if (!b) throw new HttpError(404, "分支不存在：" + branchId);
+    if (b.scriptId !== scriptId) throw new HttpError(400, "分支不属于该剧本");
+    return b;
+  }
+  return repo.getMainBranch(scriptId);
+}
+function branchForRequest(repo: Repo, req: IncomingMessage, scriptId: string) {
+  const h = req.headers["x-branch-id"]; const hv = Array.isArray(h) ? h[0] : h;
+  let branchId = (hv || "").trim();
+  if (!branchId) { try { branchId = new URL(req.url || "/", "http://localhost").searchParams.get("branch") || ""; } catch { /* ignore */ } }
+  return resolveBranch(repo, scriptId, branchId || undefined);
+}
+
+function buildSnapshot(repo: Repo, scriptId: string, branchId?: string) {
   const script = repo.getScript(scriptId); if (!script) throw new HttpError(404, "剧本不存在：" + scriptId);
-  const branch = repo.getMainBranch(scriptId);
+  const branch = resolveBranch(repo, scriptId, branchId);
   const state = repo.stateAt(branch.id, Infinity);
   const characters = repo.listCharacters(scriptId).map(c => ({ ...c, state: state.characters[c.id] ?? null }));
   const summaryMetas = repo.listSummaryMetas(scriptId);
@@ -99,7 +118,7 @@ function buildSnapshot(repo: Repo, scriptId: string) {
   const locations = repo.listLocations(scriptId);
   const turns = repo.listTurns(branch.id);
   const events = repo.listEvents(branch.id).map(e => ({ seq: e.seq, turnId: e.turnId, source: e.source, createdAt: e.createdAt }));
-  return { script, branchId: branch.id, chapters, scenes, characters, threads, facts, lore, locations, turns, events };
+  return { script, branchId: branch.id, branchName: branch.name, mainBranchId: repo.getMainBranch(scriptId).id, branches: repo.listBranches(scriptId), chapters, scenes, characters, threads, facts, lore, locations, turns, events };
 }
 
 export function createApp(repo: Repo, opts: AppOptions = {}): Server {
@@ -121,7 +140,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("未找到资源（请先 npm run build:web）"); return;
     }
     const seg = path.split("/").filter(Boolean).map(decodeURIComponent); // ["api", ...]
-    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: 4 }); return; }
+    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: 5 }); return; }
     if (seg[1] === "settings" && seg[2] === "model") {
       if (method === "GET") { sendJson(res, 200, publicSettings(getModelSettings(repo))); return; }
       if (method === "PUT") { const body = await readJson(req); const saved = saveModelSettings(repo, body); sendJson(res, 200, publicSettings(saved)); return; }
@@ -169,11 +188,30 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     if (seg[1] !== "scripts" || !seg[2]) throw new HttpError(404, "未知接口");
     const scriptId = seg[2];
     const script = repo.getScript(scriptId); if (!script) throw new HttpError(404, "剧本不存在：" + scriptId);
-    const branch = repo.getMainBranch(scriptId);
+    const branch = branchForRequest(repo, req, scriptId);
     const chars = repo.listCharacters(scriptId);
     const charNames: Record<string, string> = {}; for (const c of chars) charNames[c.id] = c.name;
 
-    if (seg.length === 3 && method === "GET") { sendJson(res, 200, buildSnapshot(repo, scriptId)); return; }
+    if (seg.length === 3 && method === "GET") { sendJson(res, 200, buildSnapshot(repo, scriptId, branch.id)); return; }
+
+    // ---- M2-2 分支列表 / 创建（从当前分支的 fromSeq 分叉；基线状态 = 源分支该序号投影） ----
+    if (seg[3] === "branches" && seg.length === 4 && method === "GET") {
+      sendJson(res, 200, { branches: repo.listBranches(scriptId), mainBranchId: repo.getMainBranch(scriptId).id, branchId: branch.id }); return;
+    }
+    if (seg[3] === "branches" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req);
+      const evs = repo.listEvents(branch.id); const lastSeq = evs.length ? evs[evs.length - 1]!.seq : 0;
+      let fromSeq = lastSeq;
+      if (body.fromSeq !== undefined && body.fromSeq !== null && body.fromSeq !== "") {
+        const n = Number(body.fromSeq);
+        if (!Number.isFinite(n) || n < 0 || Math.floor(n) !== n) throw new HttpError(400, "fromSeq 需为非负整数");
+        if (n > lastSeq) throw new HttpError(400, "fromSeq 不能超过当前分支最后事件序号（" + lastSeq + "）");
+        fromSeq = n;
+      }
+      const name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 60) : ("分支 " + (repo.listBranches(scriptId).length));
+      const created = repo.createBranch(scriptId, branch.id, fromSeq, name);
+      sendJson(res, 201, { branch: { id: created.id, scriptId, name: created.name, fromSeq: created.fromSeq, parentBranchId: created.parentBranchId, createdAt: created.createdAt }, branches: repo.listBranches(scriptId), mainBranchId: repo.getMainBranch(scriptId).id }); return;
+    }
 
     // ---- 回合 ----
     if (seg[3] === "turns" && (seg.length === 4 || (seg.length === 5 && seg[4] === "stream")) && method === "POST") {
@@ -187,11 +225,11 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if ((req.headers.accept || "").includes("text/event-stream") || seg[4] === "stream") {
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive" });
         res.write("event: status\ndata: " + JSON.stringify({ phase: "stage+scribe", message: "主演出与场记校验中" }) + "\n\n");
-        const result = await runner.runTurn({ scriptId, sceneId, speaker, input });
+        const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input });
         res.write("event: result\ndata: " + JSON.stringify(result) + "\n\n");
         res.end(); return;
       }
-      const result = await runner.runTurn({ scriptId, sceneId, speaker, input });
+      const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input });
       sendJson(res, 200, result); return;
     }
 
@@ -211,7 +249,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const scopeRef = body.scopeRef !== undefined ? (String(body.scopeRef || "") || null) : (tier === "bit" ? (sceneId || null) : tier === "arc" ? (scene?.chapterId || null) : null);
       const charId = repo.addCharacter(scriptId, { name, profile: { role: String(body.role || ""), ...(isObj(body.profile) ? body.profile : {}) }, tier, scope: body.scope as CharacterScope | undefined, scopeRef, lifecycle: (body.lifecycle as CharacterLifecycle | undefined) || "active", aliases: Array.isArray(body.aliases) ? body.aliases.map(String) : [], purpose: String(body.purpose || ""), relatedThreads: Array.isArray(body.relatedThreads) ? body.relatedThreads.map(String) : [] });
       const runner = new TurnRunner(repo, llmFor());
-      if (scene && scene.locationId) runner.applyUserOps(scriptId, scene.id, [{ id: "intro-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId, purpose: String(body.purpose || "") || undefined } }]);
+      if (scene && scene.locationId) runner.applyUserOps(scriptId, scene.id, [{ id: "intro-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId, purpose: String(body.purpose || "") || undefined } }], branch.id);
       if (scene && body.addToScene !== false) repo.updateSceneCast(scriptId, scene.id, scene.cast.includes(charId) ? scene.cast : [...scene.cast, charId]);
       const c = repo.getCharacter(scriptId, charId)!; sendJson(res, 201, { character: c, state: repo.stateAt(branch.id, Infinity).characters[charId] ?? null }); return;
     }
@@ -241,7 +279,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const st = repo.stateAt(branch.id, Infinity); const runner = new TurnRunner(repo, llmFor()); const ops: DeltaOperation[] = [];
         if (!st.characters[charId]) ops.push({ id: "recall-intro-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId, purpose: cur.purpose || undefined } });
         else if (scene.locationId && st.characters[charId]!.locationId !== scene.locationId) ops.push({ id: "recall-move-" + charId, op: { op: "move", characterId: charId, toLocationId: scene.locationId } });
-        if (ops.length) runner.applyUserOps(scriptId, scene.id, ops);
+        if (ops.length) runner.applyUserOps(scriptId, scene.id, ops, branch.id);
         repo.updateCharacterMeta(scriptId, charId, { lifecycle: "active" });
         if (!scene.cast.includes(charId)) repo.updateSceneCast(scriptId, scene.id, [...scene.cast, charId]);
         sendJson(res, 200, { character: repo.getCharacter(scriptId, charId), scene: repo.getScene(scriptId, scene.id) }); return;
@@ -253,7 +291,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     if (seg[3] === "ops" && method === "POST") {
       const body = await readJson(req); const sceneId = String(body.sceneId || ""); if (!sceneId || !Array.isArray(body.ops)) throw new HttpError(400, "需要 sceneId 与 ops");
       const runner = new TurnRunner(repo, llmFor());
-      try { const r = runner.applyUserOps(scriptId, sceneId, body.ops as DeltaOperation[]); sendJson(res, 200, { event: r.event, diff: r.diff }); }
+      try { const r = runner.applyUserOps(scriptId, sceneId, body.ops as DeltaOperation[], branch.id); sendJson(res, 200, { event: r.event, diff: r.diff }); }
       catch (e) { throw new HttpError(400, String((e as Error).message || e)); }
       return;
     }
@@ -271,10 +309,60 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const lore = repo.addLoreEntries(scriptId, loreIn);
       const scenes = repo.listScenes(scriptId); const scene = scenes.find(s => s.id === String(body.sceneId || scenes[0]?.id || ""));
       const charId = repo.addCharacter(scriptId, { name, profile, tier: validTier(body.tier) || "lead", scope: "script", lifecycle: "active", purpose: String(data.scenario || "").slice(0, 200) });
-      if (scene && scene.locationId) new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "import-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId } }]);
+      if (scene && scene.locationId) new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "import-" + charId, op: { op: "introduceCharacter", characterId: charId, locationId: scene.locationId } }], branch.id);
       sendJson(res, 201, { character: repo.getCharacter(scriptId, charId), loreCount: lore.length, loreIds: lore.map(l => l.id) }); return;
     }
 
+
+    // ---- M2-2 回放 / 回退到任意事件序号（追加 system 逆操作，不删历史） ----
+    if (seg[3] === "replay" && seg.length === 4 && method === "GET") {
+      const rawSeq = url.searchParams.get("seq"); if (rawSeq === null || rawSeq.trim() === "") throw new HttpError(400, "需要 seq");
+      const seq = Number(rawSeq); if (!Number.isFinite(seq) || seq < 0 || Math.floor(seq) !== seq) throw new HttpError(400, "seq 需为非负整数");
+      const state = repo.stateAt(branch.id, seq);
+      const eventCount = repo.listEvents(branch.id).filter(e => e.seq <= seq).length;
+      sendJson(res, 200, { seq, state, eventCount, branchId: branch.id }); return;
+    }
+    if (seg[3] === "rollback" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req); const seq = Number(body.seq);
+      if (!Number.isFinite(seq) || seq < 0 || Math.floor(seq) !== seq) throw new HttpError(400, "seq 需为非负整数");
+      const before = repo.stateAt(branch.id, Infinity);
+      const event = repo.rollback(branch.id, seq);
+      const after = repo.stateAt(branch.id, Infinity);
+      const diff = event ? diffOperations(before, after, event.operations, event.seq) : [];
+      sendJson(res, 200, { ok: true, seq, event, diff }); return;
+    }
+
+    // ---- M2-2 回合正文编辑 / swipe 备选 / 独立重算状态 ----
+    if (seg[3] === "turns" && seg.length === 5 && method === "PATCH") {
+      const body = await readJson(req);
+      const turn = repo.listTurns(branch.id).find(t => t.id === seg[4]); if (!turn) throw new HttpError(404, "回合不存在：" + seg[4]);
+      const v = validateEditedTurnBlocks(repo, scriptId, branch.id, turn, body.blocks);
+      if (v.errors.length) throw new HttpError(400, v.errors.map(e => e.message).join("；"));
+      repo.updateTurnBlocks(turn.id, v.blocks);
+      sendJson(res, 200, { turn: repo.listTurns(branch.id).find(t => t.id === turn.id) }); return;
+    }
+    if (seg[3] === "turns" && seg.length === 6 && seg[5] === "recompute" && method === "POST") {
+      const r = await recomputeTurnState(repo, llmFor(), scriptId, branch.id, seg[4]!);
+      if (!r.ok) throw new HttpError(r.status, r.message);
+      sendJson(res, 200, { ok: true, turn: r.turn, event: r.event, diff: r.diff }); return;
+    }
+    if (seg[3] === "turns" && seg.length === 6 && seg[5] === "swipe" && method === "POST") {
+      const turn = repo.listTurns(branch.id).find(t => t.id === seg[4]); if (!turn) throw new HttpError(404, "回合不存在：" + seg[4]);
+      const r = await generateSwipeBlocks(repo, llmFor(), scriptId, branch.id, turn.id);
+      if (!r.ok) throw new HttpError(502, r.message || "生成备选失败");
+      const swipes = [...(turn.swipes || []), r.blocks!];
+      repo.updateTurnBody(turn.id, turn.blocks, swipes);
+      sendJson(res, 200, { swipe: r.blocks, turn: repo.listTurns(branch.id).find(t => t.id === turn.id) }); return;
+    }
+    if (seg[3] === "turns" && seg.length === 7 && seg[5] === "swipe" && seg[6] === "apply" && method === "POST") {
+      const body = await readJson(req);
+      const turn = repo.listTurns(branch.id).find(t => t.id === seg[4]); if (!turn) throw new HttpError(404, "回合不存在：" + seg[4]);
+      const swipes = turn.swipes || []; const idx = Number(body.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= swipes.length) throw new HttpError(400, "index 超出备选范围");
+      const next = swipes.slice(); const alt = next[idx]!; next[idx] = turn.blocks;
+      repo.updateTurnBody(turn.id, alt, next);
+      sendJson(res, 200, { turn: repo.listTurns(branch.id).find(t => t.id === turn.id) }); return;
+    }
 
     // ---- 重生成上回合 ----
     if (seg[3] === "turns" && seg.length === 6 && seg[5] === "retry" && method === "POST") {
@@ -289,7 +377,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (sr && sr.status === "ok" && typeof sr.eventSeq === "number") repo.rollback(branch.id, sr.eventSeq - 1);
       repo.updateTurnStateResult(old.id, { ...(old.stateResult || {}), status: "replaced" });
       const runner = new TurnRunner(repo, llmFor());
-      const result = await runner.runTurn({ scriptId, sceneId: old.sceneId, speaker: typeof body.speaker === "string" && body.speaker ? body.speaker : old.speaker, input: typeof body.input === "string" && body.input.trim() ? body.input : old.input });
+      const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId: old.sceneId, speaker: typeof body.speaker === "string" && body.speaker ? body.speaker : old.speaker, input: typeof body.input === "string" && body.input.trim() ? body.input : old.input });
       sendJson(res, 200, result); return;
     }
 
@@ -356,7 +444,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
 
     // ---- 剧本包导出 ----
     if (seg[3] === "export" && seg.length === 4 && method === "GET") {
-      const snap = buildSnapshot(repo, scriptId); const events = repo.listEvents(branch.id);
+      const snap = buildSnapshot(repo, scriptId, branch.id); const events = repo.listEvents(branch.id);
       sendJson(res, 200, { format: "living-stage-script", version: 1, exportedAt: new Date().toISOString(), ...snap, events }); return;
     }
 
@@ -384,7 +472,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const body = await readJson(req); const name = String(body.name || "").trim(); if (!name) throw new HttpError(400, "需要 name");
       const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
       const loc = repo.addLocation(scriptId, { name, description: String(body.description || "") });
-      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "loc-" + loc.id, op: { op: "addLocation", locationId: loc.id } }]);
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "loc-" + loc.id, op: { op: "addLocation", locationId: loc.id } }], branch.id);
       sendJson(res, 201, { location: loc }); return;
     }
     if (seg[3] === "locations" && seg.length === 5 && method === "PATCH") { sendJson(res, 200, { location: repo.updateLocation(scriptId, seg[4]!, await readJson(req)) }); return; }
@@ -403,7 +491,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const body = await readJson(req); const title = String(body.title || "").trim(); if (!title) throw new HttpError(400, "需要 title");
       const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
       const th = repo.addThreadRow(scriptId, { title, status: "open", note: String(body.note || ""), relatedCharacters: Array.isArray(body.relatedCharacters) ? body.relatedCharacters.map(String) : [] });
-      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "th-" + th.id, op: { op: "addThread", threadId: th.id, status: "open", note: th.note } }]);
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "th-" + th.id, op: { op: "addThread", threadId: th.id, status: "open", note: th.note } }], branch.id);
       sendJson(res, 201, { thread: th }); return;
     }
     if (seg[3] === "threads" && seg.length === 5 && method === "PATCH") {
@@ -414,7 +502,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
         const st = repo.stateAt(branch.id, Infinity); const cur = st.threads[tid] || { status: existed.status, note: existed.note };
         const status = body.status !== undefined ? String(body.status) : cur.status; const note = body.note !== undefined ? String(body.note) : cur.note;
-        new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "th-up-" + tid, op: { op: "advanceThread", threadId: tid, status: status as never, note } }]);
+        new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "th-up-" + tid, op: { op: "advanceThread", threadId: tid, status: status as never, note } }], branch.id);
       }
       sendJson(res, 200, { thread: repo.listThreads(scriptId).find(t => t.id === tid) }); return;
     }
@@ -424,14 +512,14 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
       const certainty = Number.isFinite(Number(body.certainty)) ? Math.max(0, Math.min(1, Number(body.certainty))) : 0.8;
       const fid = String(body.factId || "").trim() || ("f-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5));
-      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "fact-" + fid, op: { op: "addFact", factId: fid, content, certainty } }]);
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "fact-" + fid, op: { op: "addFact", factId: fid, content, certainty } }], branch.id);
       const ns = repo.stateAt(branch.id, Infinity); sendJson(res, 201, { fact: { id: fid, content: ns.facts[fid]?.content || content, certainty: ns.facts[fid]?.certainty ?? certainty } }); return;
     }
     if (seg[3] === "facts" && seg.length === 5 && method === "PATCH") {
       const body = await readJson(req); const fid = seg[4]!; const scene = repo.listScenes(scriptId)[0]; if (!scene) throw new HttpError(400, "请先创建章与场次");
       const cur = repo.stateAt(branch.id, Infinity).facts[fid]; if (!cur) throw new HttpError(404, "事实不存在");
       const content = body.content !== undefined ? String(body.content) : cur.content; const certainty = body.certainty !== undefined ? Math.max(0, Math.min(1, Number(body.certainty))) : cur.certainty;
-      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "fact-up-" + fid, op: { op: "addFact", factId: fid, content, certainty } }]);
+      new TurnRunner(repo, llmFor()).applyUserOps(scriptId, scene.id, [{ id: "fact-up-" + fid, op: { op: "addFact", factId: fid, content, certainty } }], branch.id);
       sendJson(res, 200, { fact: { id: fid, content, certainty } }); return;
     }
 

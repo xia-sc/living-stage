@@ -201,7 +201,7 @@ test("⑦ 事务回滚：写事件失败不留半截状态", () => {
   assert.equal(repo.stateAt(branchId, Infinity).characters.rai!.mood, "警觉");
   db.close();
 });
-test("⑧ v1→v2→v3→v4 迁移：works/work_id 改名 scripts/script_id，补人物表列 / settings / summaries / search_fts，数据保留", () => {
+test("⑧ v1→…→v5 迁移：works/work_id 改名 scripts/script_id，补人物表列 / settings / summaries / search_fts / 分支父级 / 回合 swipes，数据保留", () => {
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   db.prepare("INSERT INTO meta(key, value) VALUES('schema_version', '1')").run();
@@ -218,7 +218,7 @@ test("⑧ v1→v2→v3→v4 迁移：works/work_id 改名 scripts/script_id，�
   assert.ok(!cols.includes("work_id"));
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM scripts").get() as { n: number }).n, 1, "旧数据保留");
   assert.equal((db.prepare("SELECT script_id FROM branches WHERE id = 'b1'").get() as { script_id: string }).script_id, "old");
-  assert.equal((db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "4");
+  assert.equal((db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "5");
   assert.ok(!!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'summaries'").get(), "summaries 表应创建");
   assert.ok(!!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'search_fts'").get(), "search_fts 表应创建");
   const charCols = (db.prepare("PRAGMA table_info(characters)").all() as { name: string }[]).map(c => c.name);

@@ -3,13 +3,13 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS scripts (id TEXT PRIMARY KEY, meta_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, parent_branch_id TEXT, name TEXT NOT NULL, from_seq INTEGER NOT NULL DEFAULT 0, base_state_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS characters (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL, initial_state_json TEXT NOT NULL, tier TEXT NOT NULL DEFAULT 'lead', scope TEXT NOT NULL DEFAULT 'script', scope_ref TEXT, lifecycle TEXT NOT NULL DEFAULT 'active', aliases_json TEXT NOT NULL DEFAULT '[]', purpose TEXT NOT NULL DEFAULT '', related_threads_json TEXT NOT NULL DEFAULT '[]', first_seen_seq INTEGER, last_seen_seq INTEGER, PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS locations (id TEXT NOT NULL, script_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', exits_json TEXT NOT NULL DEFAULT '[]', conditions_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(script_id, id))`,
   `CREATE TABLE IF NOT EXISTS chapters (id TEXT NOT NULL, script_id TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '', synopsis TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', summary TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(script_id, id))`,
@@ -20,7 +20,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, turn_id TEXT, source TEXT NOT NULL, operations_json TEXT NOT NULL, evidence TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_events_branch ON events(branch_id, seq)`,
   `CREATE TABLE IF NOT EXISTS state_snapshots (branch_id TEXT NOT NULL, seq INTEGER NOT NULL, state_json TEXT NOT NULL, PRIMARY KEY(branch_id, seq))`,
-  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, swipes_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_turns_branch ON turns(branch_id, idx)`,
   `CREATE TABLE IF NOT EXISTS summaries (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, scope TEXT NOT NULL, ref_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, from_turn_id TEXT, to_turn_id TEXT, from_seq INTEGER, to_seq INTEGER, model TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_summaries_ref ON summaries(scope, ref_id, kind)`,
@@ -70,6 +70,8 @@ export function migrate(db: Db): void {
     // v3：人物表层元数据 + 场次群像（对旧库幂等补列）。
     for (const [col, decl] of CHARACTER_COLUMNS) ensureColumn(db, "characters", col, decl);
     ensureColumn(db, "scenes", "ensemble_json", "TEXT NOT NULL DEFAULT '[]'");
+    ensureColumn(db, "branches", "parent_branch_id", "TEXT");
+    ensureColumn(db, "turns", "swipes_json", "TEXT NOT NULL DEFAULT '[]'");
     if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }

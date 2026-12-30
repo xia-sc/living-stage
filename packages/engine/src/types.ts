@@ -81,6 +81,6 @@ export type StageBlock =
 export interface TurnRecord {
   id: string; scriptId: string; branchId: string; sceneId: string; index: number;
   /** "director" | "narrator" | 角色 id */
-  speaker: string; input: string; blocks: StageBlock[]; manifest: unknown; stateResult?: unknown; createdAt: string;
+  speaker: string; input: string; blocks: StageBlock[]; /** swipe 备选（不含当前正文） */ swipes?: StageBlock[][]; manifest: unknown; stateResult?: unknown; createdAt: string;
 }
-export interface BranchMeta { id: string; scriptId: string; name: string; fromSeq: number; createdAt: string }
+export interface BranchMeta { id: string; scriptId: string; name: string; fromSeq: number; parentBranchId?: string | null; createdAt: string }

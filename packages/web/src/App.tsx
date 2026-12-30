@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { api, downloadScriptPackage, postTurnStream } from "./api.ts";
-import { AddCharacterModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal } from "./manage.tsx";
+import { api, downloadScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
+import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
 import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, Tier, TurnSnapshot } from "./types.ts";
 
@@ -213,7 +213,7 @@ export function App() {
   const [railOpen, setRailOpen] = useState(false);
   const [railTab, setRailTab] = useState<"roles" | "lore" | "threads">("roles");
   const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "import" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "import" | "branches" | null>(null);
   const [toast, setToast] = useState("");
   const [speaker, setSpeaker] = useState("director");
   const [input, setInput] = useState("");
@@ -233,15 +233,21 @@ export function App() {
   const [showAddChar, setShowAddChar] = useState(false);
   const [endSceneOpen, setEndSceneOpen] = useState(false);
   const [regenTurnId, setRegenTurnId] = useState<string | null>(null);
+  const [branchId, setBranchId] = useState("");
+  const [editTurnId, setEditTurnId] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError("加载剧本列表失败：" + (e as Error).message); } }
   function enterStage(id: string) {
-    if (id !== scriptId) { setSnap(null); setSceneId(""); }
+    const same = id === scriptId;
+    if (!same) { setSnap(null); setSceneId(""); }
+    setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setScriptId(id); setDrawer(null); setDialog(null); setRailOpen(false); setMobileNav(false); setView("stage");
+    if (same) void loadSnapshot(id, "").catch(e => setError("加载剧本失败：" + (e as Error).message));
   }
   function goHome() {
+    setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setView("home"); setIntroId(""); setDrawer(null); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
     if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
     void reloadScripts();
@@ -263,16 +269,28 @@ export function App() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 3000);
   }
-  async function loadSnapshot(id: string) {
+  async function loadSnapshot(id: string, branch?: string) {
+    if (branch !== undefined) setActiveBranch(branch);
     const s = await api.snapshot(id);
     setSnap(s);
+    setBranchId(s.branchId || "");
     setSceneId(prev => s.scenes.some(x => x.id === prev) ? prev : (s.scenes[0]?.id || ""));
+  }
+  async function selectBranch(nextBranchId: string) {
+    const prev = branchId;
+    setDialog(null); setDrawer(null); setEditTurnId(null);
+    try { await loadSnapshot(scriptId, nextBranchId); showToast("已切换分支"); }
+    catch (e) {
+      setActiveBranch(prev);
+      try { await loadSnapshot(scriptId, prev); } catch { /* 保留旧快照 */ }
+      showToast("切换分支失败：" + (e as Error).message);
+    }
   }
   useEffect(() => {
     api.scripts().then(d => { setScripts(d.scripts); })
       .catch(e => setError("加载失败：" + (e as Error).message));
   }, []);
-  useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId).catch(e => setError("加载剧本失败：" + (e as Error).message)); }, [scriptId]);
+  useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId, "").catch(e => setError("加载剧本失败：" + (e as Error).message)); }, [scriptId]);
   useEffect(() => { try { const t = localStorage.getItem("lsp-theme"); if (t === "paper" || t === "night") setTheme(t); } catch { /* ignore */ } }, []);
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("lsp-theme", theme); } catch { /* ignore */ } }, [theme]);
   useEffect(() => { const on = () => setNarrow(window.innerWidth <= 1240); on(); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []);
@@ -331,6 +349,9 @@ export function App() {
   const sceneOrdinal = chapter ? Math.max(1, scenes.filter(s => s.chapterId === chapter.id).findIndex(s => s.id === scene?.id) + 1) : 1;
   const playerId = snap?.script?.playerCharacterId || "";
   const playerInCast = !!playerId && cast.includes(playerId);
+  const branches = snap?.branches || [];
+  const mainBranchId = snap?.mainBranchId || "";
+  const currentBranchName = branchId && mainBranchId && branchId !== mainBranchId ? (branches.find(b => b.id === branchId)?.name || "分支") : "主线";
   const speakerOptions = [
     { id: "director", label: "导演指令", mine: false },
     { id: "narrator", label: "旁白", mine: false },
@@ -637,7 +658,7 @@ export function App() {
                   <div className="stage-title-row">
                     <h1 className="stage-title">{scene?.title || "未选择场次"}</h1>
                     <div className="stage-actions">
-                      <button className="btn sm ghost" type="button" onClick={() => showToast("分支：M2（路线分支与切换）")}><Icon name="branch" sm />分支</button>
+                      <button className="btn sm ghost" type="button" onClick={() => setDialog("branches")} aria-label="分支与回放"><Icon name="branch" sm />分支</button>
                       <button className="btn sm ghost" type="button" onClick={() => void rollbackLatest()}><Icon name="undo" sm />回退</button>
                       <button className="btn sm" type="button" disabled={sceneDone || !scene} onClick={() => { if (sceneDone) showToast("本场已结束"); else if (scene) setEndSceneOpen(true); }}><Icon name="flag" sm />{sceneDone ? "本场已结束" : "结束本场"}</button>
                     </div>
@@ -646,6 +667,7 @@ export function App() {
                     <span className="meta-item"><Icon name="pin" sm />{scene ? (locationMap.get(scene.locationId) || "未知地点") : "—"}</span>
                     <span className="meta-item"><Icon name="moon" sm />{scene?.time || "—"}</span>
                     <span className="meta-item">氛围 · {scene?.mood || "—"}</span>
+                    {branches.length > 1 ? <span className="meta-item" title="当前分支（在「分支」里切换 / 新建）"><Icon name="branch" sm />分支 · {currentBranchName}</span> : null}
                     <span className="meta-item">视角 · 第三人称</span>
                   </div>
                   {scene?.goal ? <div className="stage-goal"><span className="label">本场目的</span><span>{scene.goal}</span></div> : null}
@@ -671,6 +693,8 @@ export function App() {
                           <span>{label}</span><span className="turn-sep">/</span><span>{time}</span>
                           {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={"查看本轮 " + diffCount + " 项状态变化"}><Icon name="layers" sm />状态变化 · {diffCount}</button> : null}
                           {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>已重生成（旧版本）</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? "状态校验未通过" : "演出失败"}</span>) : null}
+                          {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>备选 {turn.swipes!.length}</span> : null}
+                          <button className="turn-diff plain" type="button" onClick={() => setEditTurnId(turn.id)} aria-label={"编辑第 " + (turn.index + 1) + " 回合正文与备选"}><Icon name="edit" sm />编辑正文</button>
                         </div>
                         {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? "导演" : turn.speaker === "narrator" ? "旁白" : ((turn.speaker === playerId ? "我 · " : "") + (characterMap.get(turn.speaker)?.name || "用户"))}</span><span>{turn.input}</span></div> : null}
                         <div className="blocks">
@@ -897,6 +921,8 @@ export function App() {
       {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
+      {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
+      {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}
       {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}

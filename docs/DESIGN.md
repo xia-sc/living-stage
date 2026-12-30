@@ -178,7 +178,7 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 
 > M1 进度口径（2026-12-30）：按 ROADMAP，M1 已完成（核心闭环 + 收尾批 + 首页/封面 + 我的角色）。上表 M1 范围中的「回合编辑 / swipe」已移出 M1：只做了「重生成上回合」（正文编辑 / swipe 备选 / 独立重算状态未做，在 M2）；「真实模型从第一章演到三场」尚无单独验收记录（已实测为真实 Magpie 第一场的多轮演出 / 场记 / 重生成 / 撤销，其余由脚本化集成测试覆盖）。
 
-> M2 进度（2026-12-30）：M2-1 已完成（场末 / 章末摘要、FTS5 检索、自动压缩、摘要模型档位）；M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本、M2-4 剧本类型与私有剧本包尚未开始。详见 §18。
+> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）与 M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）已完成；M2-3 流式与成本、M2-4 剧本类型与私有剧本包尚未开始。详见 §18。
 
 ## 12. 测试与人工评估
 
@@ -293,3 +293,13 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - **模型档位**：摘要在设置 / 环境变量里用独立的 `summaryModel`（OpenAI 兼容任意模型），与主演出 / 场记分开配置。
 - **验证**：`tests/m2-memory.test.mts` 5 项（HTTP 摘要生成 / 重生成 / 来源区间 / 快照 / 导出、场末自动摘要、FTS 中文命中 + 增改删同步 + 上下文注入、摘要提示词、演示种子 + 98 轮 = 100 轮多次压缩后状态保持与重放一致）；全量 36 项通过、`tsc` 通过、Web 构建成功。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 实测：UI 生成场摘要（来源事件 #1–#2）、章摘要（来源事件 #1–#2）；真实回合 Turn 03 `status: ok`；上下文检查器显示「本章摘要 110/300」「设定检索 77/500」，系统提示含本章摘要与「海雾」设定；控制台 0 错误。证据截图 `design/prototype/shots/m2-scene-summary-1440.png`、`m2-chapter-summary-1440.png`、`m2-context-summary-1440.png`。
 - 边界：未做 M2-2（回放 / 分支 / 回合编辑）、M2-3（流式 / 成本）、M2-4（类型 / 剧本包）；FTS 未新增 lore 的场次 / 角色归属字段（由场次与人物文本构造检索）；`summary` / `memory` 摘要不替代事件与状态。
+
+### 18.2 M2-2 回放 / 分支 / 回合编辑（已完成，2026-12-30）
+
+- **分支**：schema v5 给 `branches` 加 `parent_branch_id`、给 `turns` 加 `swipes_json`。`GET /api/scripts/:id/branches` / `POST .../branches { name?, fromSeq? }`；`fromSeq` 默认当前分支最后事件序号、不得大于它，基线状态 = `stateAt(fromBranchId, fromSeq)`；`createBranch` 记录父分支。API 客户端模块级 `activeBranchId`（`setActiveBranch`），所有 `request` / SSE / 导出自动带 `X-Branch-Id`；服务端 `branchForRequest` 依次读 `X-Branch-Id` 头、`?branch`、否则主线，并校验分支属于该剧本。快照返回 `branchId / branchName / mainBranchId / branches`；turn / retry / events revert / ops / 角色新增与召回 / 摘要 / 导出均传当前 `branchId`。
+- **回放与回退**：`GET /api/scripts/:id/replay?seq=N` → `{ seq, state, eventCount }`（`stateAt(branch, N)` 投影）；`POST /api/scripts/:id/rollback { seq }` → `Repo.rollback` 生成 system 逆操作事件（只追加），返回 `event / diff`；同一状态无差异时 `event: null`。`BranchReplayModal`：分支切换 / 新建（当前尾部或选中事件）、事件时间线（按 seq 倒序，显示 source / turn / 操作摘要）、点击事件预览该序号角色状态与事实 / 线索数量、回退（二次确认）、从序号建分支。
+- **回合正文编辑**：`turn-edit.ts`：`normalizeEditedBlocks`（kind 白名单、对白必须有 characterId、正文非空、最多 60 块）；`stateBeforeTurn` 取回合 `stateResult.eventSeq - 1`（无事件则当前状态）；`validateEditedTurnBlocks` = normalize + `validateStageBlocks(stateBefore, scene.cast, blocks, userOnly)`。`PATCH /api/scripts/:id/turns/:turnId { blocks }` 只改 `blocks_json`，不动状态与事件；`TurnEditModal` 逐块编辑（类型 / 角色 / 正文 / 上移下移 / 增删）、显示当前正文即状态说明。
+- **swipe 备选**：`generateSwipeBlocks` 取原回合 `manifest.systemText` 追加「备选生成 · swipe」指令，调用主演出模型（同输入 / 说者 / 在场名单 / playerId），用 `stateBeforeTurn` 做 `validateStageBlocks`（两次尝试），成功后追加 `turns.swipes_json`（不改正文 / 状态）；`POST .../turns/:turnId/swipe/apply { index }` 把选中的备选设为当前正文，原正文放回该备选位；`TurnEditModal` 可生成、显示、采用备选，采用后不自动重算状态。
+- **独立重算状态**：`recomputeTurnState` 只允许最新回合、本场未结束（分别 409 / 400）；先以 `stateBeforeTurn` 校验当前 blocks + 场记调用（最多两次）并整批 `validateOperations`（模型引入人物同样做唯一名 / 每场上限 3 / 预建行），任何校验失败返回 400/422/502 且不改数据；全部通过才 `rollback(branch, oldEventSeq - 1)`、`appendEvent(..., "model", ops)`（并处理 model devised 新人物 / 加入 cast）、`updateTurnStateResult({ status: "ok", eventSeq, diff })`，返回新 turn / event / diff。旧事件仍保留在历史里可回放。`TurnEditModal` 有「保存正文」「保存并重算状态」「单独重算状态」，非最新 / 场已结束按钮禁用。
+- **验证**：`tests/m2-branch-edit.test.mts` 5 项（分支基线 / 隔离与非法参数、回放 / 任意序号回退 / 历史只增 / 相同状态不追加、正文编辑 + 非法拒绝、独立重算含失败不污染 / 非最新 409 / 旧事件可回放、swipe 生成 / 采用 / 交换）。全量 41 项通过、`tsc`、`build:web`。真实 OpenKodo `openkodo/deepseek-v4.1-flash-1214` 通过 UI 实测：预览 #1、建支线 A 并切换、支线发一轮（1 回合 5 块 status ok；主线仍 2 回合 2 事件）、主线编辑正文保存不改状态、生成 swipe 并采用、单独重算状态成功、回退到 #1 追加 system 事件并恢复 seq1 状态；控制台 0 错误；截图 `m2-branch-replay-1440.png`、`m2-branch-stage-1440.png`、`m2-turn-edit-1440.png`。
+- **边界与已知限制**：分支只隔离事件 / 状态投影 / 回合；章节 / 场次等静态资料、人物表元数据、场次结束状态为剧本级共享；新分支不复制源分支回合 / 事件，开局上下文 = 基线状态 + 剧本级摘要；对已结束场次的回退 / 分支不会自动重新打开该场；重算状态仅最新回合，并以该回合事件前状态为基线（回合后的 system 事件可能被一并回退）；手动正文编辑只校验舞台块 / 对白合法性，不校验 / 修改状态操作（需另行重算）。
