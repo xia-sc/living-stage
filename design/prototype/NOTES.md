@@ -176,3 +176,10 @@
 - `shots/m2-library-mode-1440.png` 首页剧本库：卡片「导演剧本」类型标签、全部 / 导演剧本 / 沉浸剧本筛选与「导入剧本包」入口
 - `shots/m2-script-mode-1440.png` 编辑剧本资料 → 剧本信息：剧本类型选「沉浸剧本（以我的角色为中心）」，说明与 .lspkg 封面读取入口
 - `shots/m2-imported-library-1440.png` 从 .lspkg 导入后的剧本库（共 3 本 · 全部为沉浸剧本）：原剧本与导入副本的封面还原（封面图 / 渐变色块），底部「已导入剧本包：雾港谜案」
+
+### 10.8 M3-1 我的视角 / 导演视角（2026-12-30；真实 OpenKodo 1214 + Magpie）
+
+- `shots/m3-my-view-1440.png` 我的视角 · 雷伊：顶栏视角芯片；右栏线索与事实仅显示雷伊已知的事实（1/3）、线索标题无备注；角色 tab 与 banner 过滤
+- `shots/m3-director-view-1440.png` 导演视角 · 全知：线索备注与全部事实恢复、人物档案 / 目标 / 已知恢复、计划中魏斯可见
+- `shots/m3-real-turn-1440.png` 我的视角下用「我 · 雷伊」发出的真实回合（OpenKodo）：`manifest.playerView: true`、8 blocks、status ok
+- `shots/m3-player-diff-1440.png` 本轮状态变化（我的视角）：全部 12 项 diff 中只显示 2 条雷伊「得知事实」（原操作序号 8/12、12/12），标「场记提取 · 2 条操作（我的视角）」

@@ -178,7 +178,7 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 
 > M1 进度口径（2026-12-30）：按 ROADMAP，M1 已完成（核心闭环 + 收尾批 + 首页/封面 + 我的角色）。上表 M1 范围中的「回合编辑 / swipe」已移出 M1：只做了「重生成上回合」（正文编辑 / swipe 备选 / 独立重算状态未做，在 M2）；「真实模型从第一章演到三场」尚无单独验收记录（已实测为真实 Magpie 第一场的多轮演出 / 场记 / 重生成 / 撤销，其余由脚本化集成测试覆盖）。
 
-> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）、M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）、M2-3（主演出流式草稿 / usage / max_tokens 与 reasoning 成本配置）、M2-4（剧本类型 mode / 私有剧本包 .lspkg 导出导入 / 冒险书 MD·HTML 导出）已完成；M2 全部完成，下一项 M3。详见 §18。
+> M2 进度（2026-12-30）：M2-1（摘要 / FTS5 / 自动压缩 / 摘要档位）、M2-2（回放 / 分支 / 回合正文编辑 / swipe 备选 / 独立重算状态）、M2-3（主演出流式草稿 / usage / max_tokens 与 reasoning 成本配置）、M2-4（剧本类型 mode / 私有剧本包 .lspkg 导出导入 / 冒险书 MD·HTML 导出）已完成；M2 全部完成。**M3 进行中：M3-1（建议 1 我的视角 / 导演视角）已完成**，M3 其余建议、动态章节导演与生态打磨尚未开始。详见 §18 / §19。
 
 ## 12. 测试与人工评估
 
@@ -262,6 +262,7 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - 两类共用同一事件流 / 状态投影 / 章场数据模型，不是两套引擎；差异在默认视角、默认设置（我的角色、章节生成）、界面呈现与体验约束。作者可以同时创作两类剧本。
 - 字段（M2-4 已实现）：`ScriptMeta.mode?: "director" | "immersive"`，缺省 `director`（存 meta JSON；随 `.lspkg` 导出；`PATCH` 非法值 400；首页卡片 / 介绍页显示类型，剧本库可筛选）。「传统剧本」不再作为名称（工作名可在正式定稿时调整）。
 - 现状（M2-4 后）：`mode` 已实现，用于剧本库标签 / 筛选、资料编辑与包导出；沉浸的「我的视角」体验层软锁（界面按 `knows` 隐藏、提示词约束未公开事实不主动剧透、切导演视角警告 / 二次确认）尚未实现，排在 M3；`playerCharacterId`（我的角色，16.3）已对任意剧本可用；沉浸剧本在 M3 把它作为默认必需项（进入前选人 / 锁定）。
+- 现状（M3-1 后）：沉浸剧本 + 可用「我的角色」默认「我的视角」，导演剧本 / 无我的角色默认「导演视角（全知）」；顶栏可双向切换（均二次确认）。「我的视角」只做普通用户体验层软锁：事实仅按 `knows`、线索备注 / 他人档案等隐藏、状态变化只留与我的角色相关的项、主演出提示词不主动剧透；快照 / 上下文检查器 / `.lspkg` 仍全量（不防技术型剧透）。实现与边界见 §19.1。
 
 ### 17.2 私有剧本包（多 JSON 文件 + 资产；M2-4 已实现，见 §18.4）
 
@@ -272,7 +273,7 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 ### 17.3 信息边界：当前不防技术型剧透
 
 - **当前决定（2026-12-30）**：不防开发者。开发者工具查看、直接读快照 / 上下文检查器 / manifest、解压剧本包获得全部信息是**预期行为**；不做加密 / 混淆 / 权限隔离 / 打包反读。
-- **沉浸只做普通用户的体验层软锁**：默认「我的视角」的界面隐藏（按 `knows`）、提示词约束未公开事实不得主动剧透、切导演视角的警告 / 二次确认；工坊 / 作者必须把**公开引子**与**隐藏真相**分开（首页 `intro`、人物公开简介只放公开内容，真相进隐藏事实 / 线索）。
+- **沉浸只做普通用户的体验层软锁**：默认「我的视角」的界面隐藏（按 `knows`）、提示词约束未公开事实不得主动剧透、切导演视角的警告 / 二次确认；工坊 / 作者必须把**公开引子**与**隐藏真相**分开（首页 `intro`、人物公开简介只放公开内容，真相进隐藏事实 / 线索）。**M3-1 已落地**（见 §19.1）；「进入前选人 / 锁定我的角色」、动态章节导演仍待后续。
 - **后置（产品稳定后再考虑，不是明确不做）**：后端按视角过滤返回、隐藏上下文检查器全知内容、输出防泄露校验、严格知识模式下按角色调用等；这些可能带来可观的工程 / 成本开销，不进入当前路线图承诺。
 - 与 §13「角色知识泄露」的关系：严格模式 / 后端裁剪为后置；当前阶段依靠界面软锁 + 提示词约束，并且接受技术型剧透。
 
@@ -324,3 +325,14 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - **冒险书**：`adventure.ts: buildAdventureBook(repo, scriptId, branchId?)` 生成 Markdown 与自包含 HTML（内联 `<style>`，不使用 `<script>`；所有插值经 `escHtml`）；`GET /api/scripts/:id/adventure?format=md|html`（其它 format 400）按 `branchForRequest` 的当前分支导出；内容含剧本标题 / 类型 / 当前分支 / 简介 / 介绍、人物、地点、章节与场次（场 / 章摘要）、有回合场次的演出正文（旁白 / 对白 / 舞台说明）、设定与线索附录（含当前状态），空内容给占位文案；HTML 标题 `… · 冒险书`，文件 `…-adventure.md|html`。
 - **验证**：新增 `tests/m2-package.test.mts` 4 项——(1) mode 默认 / 切换 / 非法 400 / 列表与快照；(2) 导出→导入往返（14 JSON + assets、manifest sha256、新 id、分支父子与 fromSeq、状态 / 事实 / 线索 / 回合 diff / 摘要 / 封面 / FTS，按映射后的序号比对 lastChangedSeq，导入后可继续发回合）；(3) 非 zip / 缺 manifest / 篡改 script.json / format 不符 400 且不产生新剧本；(4) 冒险书 MD / HTML 内容与标题转义（`<雾港&谜案>`）、HTML 无 `<script`、format=xml 400。全量测试通过、`tsc`、`build:web`。真实 UI 实测（OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie）：首页类型标签与筛选（全部 1 / 沉浸 0 空态 → 切类型后沉浸 1）；资料弹层改 immersive 保存（toast 与 API 确认）；导出 `.lspkg`（14 JSON，sha256 全匹配）；冒险书 MD / HTML 下载（章节齐全、HTML 无脚本）；首页导入 → 2 本（类型 immersive），导入后的剧本用真实 OpenKodo 发一轮（回合 2→3、`status: ok`、6 blocks、`eventSeq 5`、usage 记录、事件 3 条、toast「本轮完成 · 状态变化 6 项」）；给 demo 设封面后导出带 `assets/cover.jpg` 的包（manifest.cover、哈希全对、script.json 无内嵌 cover）再导入 → 首页封面还原；无封面剧本「从剧本包读取封面」解 `.lspkg` 预览 `image/jpeg` 并保存（72351 字符 data URL）；浏览器控制台 0 错误。
 - **边界**：私有格式，不做 ST 兼容；包内资产目前仅封面（角色卡 PNG / CHARX 属 M3）；导入只新建、不合并 / 覆盖；无跨版本迁移（1.0 前可破坏性变更）；冒险书只读、不含事件操作日志；`mode` 尚未接入视角过滤 / 提示词软锁（M3）。
+
+## 19. M3 施工进展（2026-12-30）
+
+### 19.1 M3-1 我的视角 / 导演视角（建议 1，已完成，2026-12-30）
+
+- **视角规则**：`packages/web/src/view.ts`（无 React 依赖的纯函数）`usablePlayerId` / `defaultViewMode`（沉浸剧本 + 可用「我的角色」→ `player`；导演剧本 / 无我的角色 → `director`）/ `resolvePlayerView`（选 `player` 但无有效我的角色 → 回退 `director`）。前端 state `viewMode` 只在进入剧本首次 `loadSnapshot` 按 `defaultViewMode` 初始化（`viewInitRef`，`enterStage` 重置）；切分支 / 回合后刷新不重置；舞台顶栏 `.view-toggle` 显示当前（我的视角 · 角色名 / 导演视角）并用 `window.confirm`：切到导演视角提示会显示全部档案 / 线索备注 / 未公开事实；切回我的视角提示将隐藏未公开信息；无「我的角色」时点我的视角只 toast 提示去资料设置；拒绝 confirm 保持原视角。
+- **右栏过滤（纯函数）**：`visibleFactsForView`——`player` 时仅保留 `knows` 含该事实 id 的事实；`visibleThreadsForView`——`player` 时清空 `note`（标题 / 状态仍显示）；`visibleOthersForView`——`player` 时过滤 `lifecycle === "planned"`；`relationshipsForView`——`player` 时我的角色卡保留全部关系，其他角色卡只留 `target === playerId`（显示「对你」）。`App.tsx` 渲染：他人角色卡显示「在场」/ 地点 / 情绪 / 对你的关系，隐藏 profile role / tier / 目标 / 状况 / 携带 / 已知；其他人物行隐藏 tier / 生命周期（除我的）/ role / purpose；对话中非我角色的 role 子标题隐藏；我的角色卡完整。Tab 计数按可见项（角色 = 在场 + 过滤后的其他人物；线索与事实 = 线索 + 已知事实）；`.rail-view-banner` 说明当前视角；`.rail-view-note` 在「线索与事实」面板说明我的视角。设定库（lore）原文暂不按视角隐藏。
+- **状态变化**：`StateDiff.targetId` 由 `diffOperations` 对 `setRelationship` 填充。`visibleDiffRows(diffs, playerView, playerId)` 在 `player` 时只留 `item.characterId === playerId` 或 `item.kind === "setRelationship" && item.targetId === playerId`，返回 `{ item, index }[]` 保留原始 diff 下标；`App.tsx` 的回合「状态变化 · n」、`submitTurn` 的 toast / 自动开抽屉、抽屉标题与说明均按可见数 / 可见行，`undoOp(seq, i)` 仍用原始下标（不重排），`undoAll` 仍按全量 diff。「我的视角」下撤销按钮仍保留（见边界）。
+- **主演出提示约束**：`POST /api/scripts/:id/turns`（SSE 与普通 JSON 同）及 `/turns/:turnId/retry` 读取 body `view`（仅 `"player"` 视为我的视角；缺省 / 其他为导演视角）→ `TurnRunner.runTurn({ playerView })`：`manifest.playerView` 记录布尔值，`performStage` 传 `StageRequest.playerView`。`buildStagePrompt(req)` 仅在 `req.playerId` 有效且 `req.playerView` 时追加【我的视角】约束：只把玩家已知事实当确定信息；未公开事实 / 线索备注 / 他人目标与秘密不得在旁白 / 对白 / 舞台说明中主动揭示；可用隐瞒 / 回避 / 传闻 / 误解；仍不得替玩家角色行动或决定。**不改** `buildContext` / 状态卡 / 线索注入（上下文仍全知，约束是提示词软锁），不改校验、事件、事实与 `stateResult`；快照、上下文检查器、`.lspkg` 均保持全量（不防技术型剧透）。前端 `submitTurn` 在生效「我的视角」时传 `view: "player"`，并用 `visibleDiffRows` 计算 toast / 自动开抽屉的可见数量；`api.ts` 的 `postTurnStream` / `retryTurn` 类型加 `view`。swipe / 重算状态 / 手动编辑属导演操作，未加 view。
+- **验证**：`tests/m3-view.test.mts` 5 项——(1) 默认视角 / 回退 / 可用我的角色；(2) 右栏过滤（事实 known、线索 note 清空、planned 过滤、关系只留对我）；(3) `visibleDiffRows` 原始下标与 `targetId`（我的变化 / 他人对我的关系 / 我 learnFact 可见；他人变化、世界 addFact、线索推进隐藏）；(4) `buildStagePrompt` 仅在「我的角色 + 我的视角」加约束，导演视角 / 无我的角色不加；(5) HTTP 回合 `view: "player"` → `manifest.playerView === true`、导演视角 / 未传为 false；回合与事件正常追加；快照事实 / 线索备注 / 人物仍全量。全量测试通过、`tsc`、`build:web`。真实 UI + OpenKodo `openkodo/deepseek-v4.1-flash-1214` 经 Magpie 实测：初始导演视角（无我的角色，点击我的视角只提示先设置）；把 demo 设为沉浸 + 我的角色 `rai` 后重新进入默认「我的视角 · 雷伊」；我的视角下角色 5 / 线索与事实 3，我的角色卡完整、其他角色卡「在场」且无 profile / tier / 目标 / 携带 / 已知、计划中魏斯隐藏；线索 2 条标题但备注 0 条、已知事实 1/3（f1「账本藏在灯塔地窖」）、无 knownBy；切导演视角 confirm 文案「切换到导演视角（全知）…」→ 接受后全知恢复（线索备注 2、事实 3 含 knownBy、人物 3 含魏斯与档案，角色 6 / 线索与事实 5）；切回我的视角 confirm 文案「切回我的视角后，只显示雷伊…」→ 接受后隐藏恢复；拒绝 confirm 保持；以「我 · 雷伊」发真实回合：`turns 3`、`status ok`、8 blocks、`manifest.playerView: true`、usage 记录；全部 12 项 diff 中我的视角仅可见 2 项（均为 rai 的 `learnFact`，抽屉标「场记提取 · 2 条操作（我的视角）」，原序号 8/12 与 12/12），各回合按钮显示 1 / 1 / 2；回复未出现未公开事实字符串（`钥匙是钟楼的` / `门锁被换过` / `塞拉斯说第二天早上才发现新划痕`）；沉浸但取消我的角色 → 默认导演视角且点击我的视角只提示；控制台 0 错误。
+- **边界**：当前只做普通用户体验层软锁——快照 / 上下文检查器 / `.lspkg` / 开发者读取仍全量，不防技术型剧透；后端按视角过滤、隐藏检查器全知内容、输出防泄露校验属后置。导演级操作按钮（撤销 / 全部撤销 / 分支 / 回退 / 编辑正文 / 设为我的角色 / 提升 / 新增等）未在「我的视角」下禁用；`view` 是前端选择并提交的提示词参数（切导演视角必须确认，但不是安全边界）；swipe / 重算状态 / 编辑未接 view；设定库 lore 原文、首页 intro 未按视角隐藏；视角不持久化（每次进入按剧本 mode + 我的角色默认，期间当前舞台会话保持）；实时草稿（M2-3）在 playerView 下由同一主演出生成，仍以最终校验结果为准；提示约束依赖模型遵守。

@@ -105,7 +105,7 @@ export function replay(events: EventRecord[], initial: WorldState, maxSeq = Infi
   return s;
 }
 
-export interface StateDiff { seq: number; op: string; characterId?: string; kind: string; before: unknown; after: unknown; evidence?: string }
+export interface StateDiff { seq: number; op: string; characterId?: string; /** M3 建议 1：关系变化的目标角色（setRelationship） */ targetId?: string; kind: string; before: unknown; after: unknown; evidence?: string }
 
 /** 逐 op 产出界面展示用的 diff（前值/后值）。 */
 export function diffOperations(before: WorldState, after: WorldState, ops: DeltaOperation[], seq: number): StateDiff[] {
@@ -137,7 +137,8 @@ export function diffOperations(before: WorldState, after: WorldState, ops: Delta
       case "introduceCharacter": b = bc ? "(已在场)" : null; a = ac ? (ac.mood || "新人物") : null; break;
       default: break;
     }
-    return { seq, op: o.id || String(i), characterId: cid, kind: d.op, before: b, after: a, evidence: o.evidence };
+    const targetId = d.op === "setRelationship" ? (d as { targetId?: string }).targetId : undefined;
+    return { seq, op: o.id || String(i), characterId: cid, targetId, kind: d.op, before: b, after: a, evidence: o.evidence };
   });
 }
 

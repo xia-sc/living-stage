@@ -14,6 +14,8 @@ export interface RunTurnInput {
   onStagePreview?: (preview: string) => void;
   /** M2-3：阶段提示（stage → scribe） */
   onPhase?: (phase: "stage" | "scribe") => void;
+  /** M3 建议 1：我的视角（主演出不主动剧透未公开事实 / 线索 / 他人秘密；不影响事件与事实真源） */
+  playerView?: boolean;
   /** 用户/测试可显式给出操作，跳过场记调用（例如用户手改状态走 applyUserOps） */
 }
 
@@ -101,7 +103,7 @@ export class TurnRunner {
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
       id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
-      blocks: [], manifest: { ...built.manifest, systemText: built.systemText }, createdAt: new Date().toISOString(),
+      blocks: [], manifest: { ...built.manifest, systemText: built.systemText, playerView: input.playerView === true }, createdAt: new Date().toISOString(),
     };
 
     let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;
@@ -112,7 +114,7 @@ export class TurnRunner {
       try {
         stageRes = await this.llm.performStage({
           script, scene, systemText: built.systemText, userInput: input.input, speaker: input.speaker,
-          cast: scene.cast, characterNames, playerId,
+          cast: scene.cast, characterNames, playerId, playerView: input.playerView === true,
         }, (chunk) => {
           raw += chunk;
           if (input.onStagePreview) input.onStagePreview(extractStagePreview(raw, characterNames));

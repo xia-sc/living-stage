@@ -7,6 +7,8 @@ export interface StageRequest {
   cast: string[]; characterNames: Record<string, string>;
   /** 我的角色 id：只由用户本人扮演，AI 不得为其输出对白（可选） */
   playerId?: string;
+  /** M3 建议 1：我的视角（只把玩家已知事实当确定信息，不主动剧透未公开事实 / 线索 / 他人秘密） */
+  playerView?: boolean;
 }
 export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
 export interface StageResponse { blocks: StageBlock[]; raw?: string; usage?: TokenUsage }
@@ -213,6 +215,9 @@ export function buildStagePrompt(req: StageRequest): StagePrompt {
   if (player) {
     system += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：不得为 ta 写 dialogue，不得描述 ta 主动说话、行动或做出决定；" +
       "如本轮说者是 ta，用户输入就是 ta 自己的台词或行动，你只演其他角色的反应、旁白与世界的回应，并在需要时把选择留给用户。";
+  }
+  if (player && req.playerView) {
+    system += "\n【我的视角】当前按玩家角色「" + player.name + "」可知范围演出：只把 ta 已知的事实当作确定信息；ta 尚未知道的事实、线索备注、其他人物目标与秘密属于未公开信息，除非本轮用户输入已公开或剧情已揭示，不得在旁白、对白或舞台说明中主动揭示真相；可用隐瞒、回避、传闻或误解表现。仍不得替 ta 行动或做决定。";
   }
   const user = player && req.speaker === player.id
     ? "【用户以「" + player.name + "」的身份输入】" + req.userInput

@@ -15,7 +15,7 @@ export interface ScriptMeta { id: string; title: string; premise: string; intro?
 export interface ScriptListItem extends ScriptMeta { chapterCount: number; sceneCount: number; characterCount?: number }
 export interface SummaryMeta { scope: "scene" | "chapter"; refId: string; kind: "final" | "memory"; fromTurnId: string | null; toTurnId: string | null; fromSeq: number | null; toSeq: number | null; model: string; createdAt: string }
 export type StageBlock = { kind: "narration"; text: string } | { kind: "dialogue"; characterId: string; text: string } | { kind: "action"; text: string };
-export interface StateDiff { seq: number; op: string; characterId?: string; kind: string; before: unknown; after: unknown; evidence?: string }
+export interface StateDiff { seq: number; op: string; characterId?: string; targetId?: string; kind: string; before: unknown; after: unknown; evidence?: string }
 export interface TurnStateResult { status: string; eventSeq?: number; diff?: StateDiff[]; errors?: { code: string; message: string }[]; error?: string }
 export interface TurnSnapshot { id: string; scriptId: string; branchId: string; sceneId: string; index: number; speaker: string; input: string; blocks: StageBlock[]; swipes?: StageBlock[][]; manifest: any; stateResult?: TurnStateResult | null; createdAt: string }
 export interface BranchInfo { id: string; scriptId: string; name: string; fromSeq: number; parentBranchId?: string | null; createdAt: string }

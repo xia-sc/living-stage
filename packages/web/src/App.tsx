@@ -4,6 +4,8 @@ import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
+import { defaultViewMode, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
+import type { ViewMode } from "./view.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
 import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, Tier, TurnSnapshot } from "./types.ts";
@@ -237,7 +239,9 @@ export function App() {
   const [homeTitle, setHomeTitle] = useState("");
   const [homeModeFilter, setHomeModeFilter] = useState<"all" | "director" | "immersive">("all");
   const [homeImporting, setHomeImporting] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("director");
   const cardClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const viewInitRef = useRef("");
   const [showEditor, setShowEditor] = useState(false);
   const [showAddChar, setShowAddChar] = useState(false);
   const [endSceneOpen, setEndSceneOpen] = useState(false);
@@ -250,6 +254,7 @@ export function App() {
   async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError("加载剧本列表失败：" + (e as Error).message); } }
   function enterStage(id: string) {
     const same = id === scriptId;
+    viewInitRef.current = "";
     if (!same) { setSnap(null); setSceneId(""); }
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setScriptId(id); setDrawer(null); setDialog(null); setRailOpen(false); setMobileNav(false); setView("stage");
@@ -289,6 +294,7 @@ export function App() {
   async function loadSnapshot(id: string, branch?: string) {
     if (branch !== undefined) setActiveBranch(branch);
     const s = await api.snapshot(id);
+    if (viewInitRef.current !== id) { viewInitRef.current = id; setViewMode(defaultViewMode(s.script, s.characters)); }
     setSnap(s);
     setBranchId(s.branchId || "");
     setSceneId(prev => s.scenes.some(x => x.id === prev) ? prev : (s.scenes[0]?.id || ""));
@@ -365,6 +371,11 @@ export function App() {
   const chapter = chapters.find(c => c.id === scene?.chapterId) || null;
   const sceneOrdinal = chapter ? Math.max(1, scenes.filter(s => s.chapterId === chapter.id).findIndex(s => s.id === scene?.id) + 1) : 1;
   const playerId = snap?.script?.playerCharacterId || "";
+  const myCharacter = playerId ? characterMap.get(playerId) : undefined;
+  const isPlayerView = resolvePlayerView(viewMode, { playerCharacterId: playerId }, characters);
+  const factsForView = visibleFactsForView(facts, isPlayerView, playerId, characters);
+  const threadsForView = visibleThreadsForView(threads, isPlayerView);
+  const othersForView = visibleOthersForView(others, isPlayerView);
   const playerInCast = !!playerId && cast.includes(playerId);
   const branches = snap?.branches || [];
   const mainBranchId = snap?.mainBranchId || "";
@@ -414,17 +425,28 @@ export function App() {
       showToast(c ? "已设为我的角色：" + c.name + "（只有你能扮演）" : "已取消我的角色");
     } catch (e) { showToast("设置我的角色失败：" + (e as Error).message); }
   }
+  function toggleViewMode() {
+    if (!snap) return;
+    if (isPlayerView) {
+      if (!window.confirm("切换到导演视角（全知）会显示全部人物档案、线索备注与未公开事实，可能破坏沉浸体验。确定切换？")) return;
+      setViewMode("director"); showToast("已切到导演视角（全知）");
+    } else {
+      if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能使用我的视角"); return; }
+      if (!window.confirm("切回我的视角后，只显示" + myCharacter.name + "已知的事实、线索与关系；未公开信息将被隐藏。确定切换？")) return;
+      setViewMode("player"); showToast("已切到我的视角 · " + myCharacter.name);
+    }
+  }
   async function submitTurn() {
     if (!scriptId || !scene || busy) return;
     const text = input.trim();
     if (!text) { showToast("先写一句导演指令或角色行动"); if (inputRef.current) inputRef.current.focus(); return; }
     setBusy(true); setBusyMessage("主演出流式生成中…"); setError(""); setStagePreview("");
     try {
-      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker, input: text }, (msg) => setBusyMessage(msg), (preview) => setStagePreview(preview));
+      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker, input: text, view: isPlayerView ? "player" : "director" }, (msg) => setBusyMessage(msg), (preview) => setStagePreview(preview));
       setInput("");
       await loadSnapshot(scriptId);
       if (res.status === "ok") {
-        const n = res.diff ? res.diff.length : 0;
+        const n = visibleDiffRows(res.diff || [], isPlayerView, playerId).length;
         showToast(n ? "本轮完成 · 状态变化 " + n + " 项" : "本轮完成");
         if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
       } else {
@@ -446,17 +468,19 @@ export function App() {
 
   const diffTurnId = drawer?.kind === "diff" ? drawer.turnId : undefined;
   const diffTurnObj = diffTurnId ? (snap?.turns || []).find(t => t.id === diffTurnId) || null : null;
-  const diffItems: StateDiff[] = diffTurnObj?.stateResult?.diff || [];
-  const diffSeq = diffItems.length ? diffItems[0]!.seq : (diffTurnObj?.stateResult?.eventSeq ?? 0);
+  const diffAll: StateDiff[] = diffTurnObj?.stateResult?.diff || [];
+  const diffRows = visibleDiffRows(diffAll, isPlayerView, playerId);
+  const diffItems = diffRows.map(r => r.item);
+  const diffSeq = diffAll.length ? diffAll[0]!.seq : (diffTurnObj?.stateResult?.eventSeq ?? 0);
   const diffStatus = diffTurnObj?.stateResult?.status || "";
-  const allUndone = diffItems.length > 0 && diffItems.every((_, i) => undoneOps[diffSeq + ":" + i]);
+  const allUndone = diffAll.length > 0 && diffAll.every((_, i) => undoneOps[diffSeq + ":" + i]);
   async function undoOp(seq: number, index: number) {
     try { await api.revertOp(scriptId, seq, index); setUndoneOps(prev => ({ ...prev, [seq + ":" + index]: true })); await loadSnapshot(scriptId); showToast("已撤销：写入 system 事件，可再回退"); }
     catch (e) { showToast("撤销失败：" + (e as Error).message); }
   }
   async function undoAll() {
-    if (!diffItems.length) return;
-    try { for (let i = diffItems.length - 1; i >= 0; i--) { await api.revertOp(scriptId, diffSeq, i); setUndoneOps(prev => ({ ...prev, [diffSeq + ":" + i]: true })); } await loadSnapshot(scriptId); showToast("已全部撤销"); }
+    if (!diffAll.length) return;
+    try { for (let i = diffAll.length - 1; i >= 0; i--) { await api.revertOp(scriptId, diffSeq, i); setUndoneOps(prev => ({ ...prev, [diffSeq + ":" + i]: true })); } await loadSnapshot(scriptId); showToast("已全部撤销"); }
     catch (e) { showToast("撤销失败：" + (e as Error).message); }
   }
 
@@ -612,6 +636,7 @@ export function App() {
           <span className="prototype-badge">M1 · 本地</span>
           <span className="topbar-spacer"></span>
           <div className="topbar-actions">
+            <button className={"view-toggle state-toggle" + (isPlayerView ? " player-view" : "")} type="button" aria-pressed={isPlayerView} aria-label={"当前：" + (isPlayerView ? "我的视角 · " + (myCharacter?.name || "我的角色") : "导演视角") + "；点击切换视角"} title="我的视角按「我的角色」可知范围呈现；导演视角看全局" onClick={toggleViewMode}><Icon name="eye" sm /><span className="state-label">{isPlayerView ? "我的视角 · " + (myCharacter?.name || "我") : "导演视角"}</span></button>
             <button className="budget-chip" type="button" onClick={() => setDrawer({ kind: "inspector" })} aria-label={"打开上下文检查器，已用 " + usedTokens + "，上限 " + (budget.total || 3500) + " token"}>
               <Icon name="layers" sm />
               <span className="budget-full">上下文 <b>{usedTokens}</b> / {budget.total || 3500}</span>
@@ -670,7 +695,7 @@ export function App() {
               <div className="side-nav">
                 <button type="button" title="在右侧面板打开角色库" onClick={() => openRail("roles")}><Icon name="users" sm />角色库<span className="count">{characters.length}</span></button>
                 <button type="button" title="在右侧面板打开设定库" onClick={() => openRail("lore")}><Icon name="book" sm />设定库<span className="count">{lore.length}</span></button>
-                <button type="button" title="在右侧面板打开线索与事实" onClick={() => openRail("threads")}><Icon name="layers" sm />线索与事实<span className="count">{threads.length + facts.length}</span></button>
+                <button type="button" title="在右侧面板打开线索与事实" onClick={() => openRail("threads")}><Icon name="layers" sm />线索与事实<span className="count">{threads.length + factsForView.length}</span></button>
                 <button type="button" onClick={() => setDialog("import")}><Icon name="upload" sm />导入角色卡…</button>
               </div>
             </div>
@@ -719,7 +744,7 @@ export function App() {
                   {sceneTurns.map(turn => {
                     const isOk = (turn.stateResult?.status || "ok") === "ok";
                     const status = turn.stateResult?.status || "ok";
-                    const diffCount = turn.stateResult?.diff?.length || 0;
+                    const diffCount = visibleDiffRows(turn.stateResult?.diff || [], isPlayerView, playerId).length;
                     const label = SPEAKER_LABEL(turn.speaker, characterMap, playerId);
                     let time = ""; try { time = new Date(turn.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { /* ignore */ }
                     return (
@@ -738,7 +763,7 @@ export function App() {
                             if (b.kind === "narration") return <p className="narration" key={i}>{b.text}</p>;
                             if (b.kind === "action") return <p className="action" key={i}>{b.text}</p>;
                             const c = characterMap.get(b.characterId);
-                            const role = String((c?.profile as Record<string, unknown> | undefined)?.role || "");
+                            const role = isPlayerView && b.characterId !== playerId ? "" : String((c?.profile as Record<string, unknown> | undefined)?.role || "");
                             return (
                               <div key={i} className={"dialogue" + (c?.tier === "lead" ? " lead" : "")}>
                                 <span className="avatar" aria-hidden="true">{(c?.name || "?").slice(0, 1)}</span>
@@ -792,10 +817,13 @@ export function App() {
               <div className="rail-title">活状态<span className="rail-live"><span className="dot ok"></span>实时</span></div>
               <button className="iconbtn side-close" type="button" aria-label="收起活状态面板" style={{ width: 32, height: 32 }} onClick={closeRail}><Icon name="x" sm /></button>
             </div>
+            <div className={"rail-view-banner" + (isPlayerView ? " player" : "")} role="note">
+              {isPlayerView ? "我的视角 · " + (myCharacter?.name || "我的角色") + "：仅显示 ta 已知的事实与可见的关系变化；线索备注、他人档案与计划中人物已隐藏。" : "导演视角 · 全知：显示全部事实、线索备注、人物档案与状态变化。"}
+            </div>
             <div className="rail-tabs" role="tablist" aria-label="剧本资料分段">
               {(["roles", "lore", "threads"] as const).map(t => {
                 const label = t === "roles" ? "角色" : t === "lore" ? "设定" : "线索与事实";
-                const count = t === "roles" ? characters.length : t === "lore" ? lore.length : threads.length + facts.length;
+                const count = t === "roles" ? (isPlayerView ? onstage.length + othersForView.length : characters.length) : t === "lore" ? lore.length : threadsForView.length + factsForView.length;
                 return (
                   <button key={t} className="rail-tab" type="button" role="tab" id={"tab-" + t} aria-controls={"panel-" + t} aria-selected={railTab === t} tabIndex={railTab === t ? 0 : -1} onClick={() => setRailTab(t)} onKeyDown={(e) => onTabKeyDown(e, t)}>{label} <span className="n">{count}</span></button>
                 );
@@ -807,21 +835,23 @@ export function App() {
                 {onstage.map(c => {
                   const st = c.state; const statusKey = st?.aliveStatus || "alive"; const statusCls = ALIVE_CLASS[statusKey] || "ok";
                   const locName = locationMap.get(st?.locationId || "") || "未知";
-                  const rels = (st?.relationships || []).map(r => (characterMap.get(r.target)?.name || r.target) + " · " + r.stance + " · 信任 " + (r.trust > 0 ? "+" : "") + r.trust);
+                  const isMine = playerId === c.id;
+                  const masked = isPlayerView && !isMine;
+                  const rels = relationshipsForView(st?.relationships || [], isPlayerView, isMine, playerId).map(r => (r.target === playerId ? "对你" : (characterMap.get(r.target)?.name || r.target)) + " · " + r.stance + " · 信任 " + (r.trust > 0 ? "+" : "") + r.trust);
                   const knows = (st?.knows || []).map(id => factMap.get(id) || id);
                   return (
                     <div className="char-card" key={c.id}>
                       <div className="char-top"><span className={"char-avatar" + (c.tier === "lead" ? " gold" : "")} aria-hidden="true">{c.name.slice(0, 1)}</span>
-                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span>{playerId === c.id ? <span className="mine-tag">我的角色</span> : null}</div></div>
+                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{masked ? "在场" : <>{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span></>}{isMine ? <span className="mine-tag">我的角色</span> : null}</div></div>
                         <span className={"char-status " + statusCls}><span className={"dot " + statusCls}></span>{ALIVE_LABEL[statusKey] || statusKey}</span></div>
                       <div className="char-fields">
                         <div className="char-field"><span className="k">地点</span><span className="v">{locName}</span></div>
                         {st?.mood ? <div className="char-field"><span className="k">情绪</span><span className="v">{st.mood}</span></div> : null}
-                        {st && st.goals.length ? <div className="char-field"><span className="k">目标</span><span className="v">{st.goals.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
-                        {st && st.conditions.length ? <div className="char-field"><span className="k">状况</span><span className="v">{st.conditions.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
-                        {st && st.inventory.length ? <div className="char-field"><span className="k">携带</span><span className="v">{st.inventory.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {!masked && st && st.goals.length ? <div className="char-field"><span className="k">目标</span><span className="v">{st.goals.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {!masked && st && st.conditions.length ? <div className="char-field"><span className="k">状况</span><span className="v">{st.conditions.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {!masked && st && st.inventory.length ? <div className="char-field"><span className="k">携带</span><span className="v">{st.inventory.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
                         {rels.length ? <div className="char-field"><span className="k">关系</span><span className="v">{rels.join("；")}</span></div> : null}
-                        {knows.length ? <div className="char-field"><span className="k">已知</span><span className="v">{knows.join("；")}</span></div> : null}
+                        {!masked && knows.length ? <div className="char-field"><span className="k">已知</span><span className="v">{knows.join("；")}</span></div> : null}
                       </div>
                       <div className="char-foot">
                         {playerId === c.id
@@ -833,12 +863,13 @@ export function App() {
                   );
                 })}
                 {onstage.length === 0 ? <div className="rail-empty">本场没有登记在场角色。</div> : null}
-                <div className="rail-label" style={{ marginTop: 14 }}><span>其他人物</span><span>{others.length}</span></div>
-                {others.map(c => {
+                <div className="rail-label" style={{ marginTop: 14 }}><span>其他人物</span><span>{othersForView.length}</span></div>
+                {othersForView.map(c => {
+                  const masked = isPlayerView && c.id !== playerId;
                   const lifeLabel = c.lifecycle === "archived" ? "已归档" : c.lifecycle === "planned" ? "计划中" : "未在场"; const lifeCls = c.lifecycle === "active" ? "info" : "plain";
                   return (
                     <div className="person-row" key={c.id}>
-                      <div className="person-info"><div className="person-name">{c.name} <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span>{playerId === c.id ? <span className="mine-tag">我的角色</span> : null}<span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span></div><div className="person-desc">{String((c.profile as Record<string, unknown>).role || "角色")}{c.purpose ? " · " + c.purpose : ""}</div></div>
+                      <div className="person-info"><div className="person-name">{c.name} {!masked ? <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span> : null}{playerId === c.id ? <span className="mine-tag">我的角色</span> : null}{!masked ? <span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span> : null}</div>{!masked ? <div className="person-desc">{String((c.profile as Record<string, unknown>).role || "角色")}{c.purpose ? " · " + c.purpose : ""}</div> : null}</div>
                       <div className="person-actions">
                         {playerId === c.id ? <button className="mini" type="button" onClick={() => void setMyCharacter(null)}>取消我的角色</button> : <button className="mini gold" type="button" onClick={() => void setMyCharacter(c)}>设为我的角色</button>}
                         <button className="mini" type="button" onClick={() => void recall(c)}>召回</button>
@@ -847,7 +878,7 @@ export function App() {
                     </div>
                   );
                 })}
-                {others.length === 0 ? <div className="rail-empty">没有其他人物。</div> : null}
+                {othersForView.length === 0 ? <div className="rail-empty">没有其他人物。</div> : null}
                 <div className="ensemble-note"><b>群像（非角色）</b>：{scene && scene.ensemble.length ? scene.ensemble.join("；") : "本场暂无群像登记"}。不建角色卡、不占角色状态卡预算；被点名互动时才具名化为场次人物。</div>
                 <div className="rail-label" style={{ marginTop: 12 }}><span>人物确认处</span><span>场末</span></div>
                 <div className="ensemble-note"><b>场末确认条</b>：本场新具名人物（场次人物）→ 模型建议提升为章节人物 / 保持并自动归档；用户点「提升」或「归档」确认。任意人物也可在上方列表随时召回或直接提升。</div>
@@ -865,14 +896,15 @@ export function App() {
                 {lore.length === 0 ? <div className="rail-empty">尚无设定条目。</div> : null}
               </section>
               <section className="rail-panel" role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={railTab !== "threads"}>
+                {isPlayerView ? <div className="rail-view-note">我的视角 · 仅显示「{myCharacter?.name || "你的角色"}」已知的事实；线索备注已隐藏。</div> : null}
                 <div className="rail-label"><span>未结线索</span><span>{threads.filter(t => t.status === "open" || t.status === "advanced").length}</span></div>
                 {threads.filter(t => t.status === "open" || t.status === "advanced").map(t => (
-                  <div className="thread-item" key={t.id}><span className={"dot " + (t.status === "open" ? "gold" : "info")} style={{ marginTop: 6 }}></span><div><div className="thread-title">{t.title}</div>{t.note ? <div className="thread-note">{t.note}</div> : null}</div><span className={"pill " + (t.status === "open" ? "gold" : "info")}>{t.status === "open" ? "进行中" : "已推进"}</span></div>
+                  <div className="thread-item" key={t.id}><span className={"dot " + (t.status === "open" ? "gold" : "info")} style={{ marginTop: 6 }}></span><div><div className="thread-title">{t.title}</div>{!isPlayerView && t.note ? <div className="thread-note">{t.note}</div> : null}</div><span className={"pill " + (t.status === "open" ? "gold" : "info")}>{t.status === "open" ? "进行中" : "已推进"}</span></div>
                 ))}
                 {threads.filter(t => t.status === "open" || t.status === "advanced").length === 0 ? <div className="rail-empty">暂无未结线索。</div> : null}
-                <div className="rail-label" style={{ marginTop: 14 }}><span>关键事实</span><span>{facts.length}</span></div>
-                {facts.map(f => <div className="fact-item" key={f.id}><span className="fact-text">{f.content}</span><span className="fact-know">知：{f.knownBy.map(id => characterMap.get(id)?.name || id).join("、") || "—"}</span></div>)}
-                {facts.length === 0 ? <div className="rail-empty">暂无事实。</div> : null}
+                <div className="rail-label" style={{ marginTop: 14 }}><span>关键事实</span><span>{factsForView.length}</span></div>
+                {factsForView.map(f => <div className="fact-item" key={f.id}><span className="fact-text">{f.content}</span>{!isPlayerView ? <span className="fact-know">知：{f.knownBy.map(id => characterMap.get(id)?.name || id).join("、") || "—"}</span> : null}</div>)}
+                {factsForView.length === 0 ? <div className="rail-empty">{isPlayerView ? "我的角色还没有已知的事实。" : "暂无事实。"}</div> : null}
               </section>
             </div>
             <div className="rail-foot">
@@ -894,15 +926,16 @@ export function App() {
         </header>
         <div className="drawer-body">
           <div className="drawer-sec">
-            <h3>场记提取 · {diffItems.length} 条操作</h3>
-            {diffItems.length === 0 ? <div className="rail-empty">本回合没有状态变化。</div> : diffItems.map((d, i) => {
+            <h3>场记提取 · {diffItems.length} 条操作{isPlayerView ? "（我的视角）" : ""}</h3>
+            {isPlayerView ? <div className="insp-note" style={{ marginBottom: "8px" }}>我的视角 · 仅显示与你相关或你已知的状态变化；其他人的状态、线索备注与未公开事实已隐藏。</div> : null}
+            {diffItems.length === 0 ? <div className="rail-empty">{isPlayerView ? "本回合没有与你相关或你已知的状态变化。" : "本回合没有状态变化。"}</div> : diffRows.map(({ item: d, index: i }) => {
               const key = diffSeq + ":" + i; const undone = !!undoneOps[key]; const who = d.characterId ? (characterMap.get(d.characterId)?.name || d.characterId) : "场记";
               return (
                 <div className={"diff-item" + (undone ? " undone" : "")} key={key}>
                   <div className="diff-main">
                     <div className="diff-line"><span className="who">{who}</span><span>{KIND_LABEL[d.kind] || d.kind}</span><span className="diff-before">{fmtSide(d.kind, d.before)}</span><span className="diff-arrow" aria-hidden="true">→</span><span className="diff-after">{fmtSide(d.kind, d.after)}</span></div>
                     {d.evidence ? <div className="diff-evidence">{d.evidence}</div> : null}
-                    <div className="diff-seq">事件 #{d.seq} · 操作 {i + 1}/{diffItems.length} · {d.kind}</div>
+                    <div className="diff-seq">事件 #{d.seq} · 操作 {i + 1}/{diffAll.length} · {d.kind}</div>
                   </div>
                   <button className="btn sm danger diff-undo" type="button" aria-pressed={undone} disabled={undone} onClick={() => void undoOp(d.seq, i)}>{undone ? "已撤销" : "撤销"}</button>
                 </div>
@@ -911,7 +944,7 @@ export function App() {
           </div>
           <div className="insp-note"><b>撤销规则：</b>撤销不会删除历史事件；它会以一条新的 system 事件把对应字段恢复为变化前的值。同一回合的其余操作不受影响。</div>
           <div className="diff-actions">
-            <button className="btn sm danger" type="button" disabled={!diffItems.length || allUndone} onClick={() => void undoAll()}>全部撤销</button>
+            <button className="btn sm danger" type="button" disabled={!diffAll.length || allUndone} onClick={() => void undoAll()}>全部撤销</button>
             <button className="btn sm ghost" type="button" onClick={() => setDrawer(null)}>关闭</button>
           </div>
         </div>

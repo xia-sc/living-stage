@@ -233,6 +233,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     if (seg[3] === "turns" && (seg.length === 4 || (seg.length === 5 && seg[4] === "stream")) && method === "POST") {
       const body = await readJson(req);
       const sceneId = String(body.sceneId || ""); const input = String(body.input || ""); const speaker = String(body.speaker || "director");
+      const playerView = body.view === "player";
       if (!sceneId || !input.trim()) throw new HttpError(400, "需要 sceneId 与 input");
       const scNow = repo.getScene(scriptId, sceneId);
       if (!scNow) throw new HttpError(404, "场次不存在：" + sceneId);
@@ -245,14 +246,14 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         let lastPreview = "";
         // M2-3：主演出的流式分片只作为展示草稿（stage-preview）；完整 JSON 解析 + 确定性校验通过后才写入回合 / 事件。
         const result = await runner.runTurn({
-          scriptId, branchId: branch.id, sceneId, speaker, input,
+          scriptId, branchId: branch.id, sceneId, speaker, input, playerView,
           onStagePreview: (preview) => { if (preview === lastPreview) return; lastPreview = preview; sendEvent("stage-preview", { preview }); },
           onPhase: (phase) => { sendEvent("status", { phase, message: phase === "scribe" ? "主演出完成，场记校验中…" : "主演出流式生成中…" }); },
         });
         sendEvent("result", result);
         res.end(); return;
       }
-      const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input });
+      const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input, playerView });
       sendJson(res, 200, result); return;
     }
 
@@ -400,7 +401,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (sr && sr.status === "ok" && typeof sr.eventSeq === "number") repo.rollback(branch.id, sr.eventSeq - 1);
       repo.updateTurnStateResult(old.id, { ...(old.stateResult || {}), status: "replaced" });
       const runner = new TurnRunner(repo, llmFor());
-      const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId: old.sceneId, speaker: typeof body.speaker === "string" && body.speaker ? body.speaker : old.speaker, input: typeof body.input === "string" && body.input.trim() ? body.input : old.input });
+      const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId: old.sceneId, speaker: typeof body.speaker === "string" && body.speaker ? body.speaker : old.speaker, input: typeof body.input === "string" && body.input.trim() ? body.input : old.input, playerView: body.view === "player" });
       sendJson(res, 200, result); return;
     }
 

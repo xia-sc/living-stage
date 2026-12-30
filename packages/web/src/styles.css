@@ -632,3 +632,9 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 /* M2-4 剧本类型筛选 */
 .home-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
 .home-filter-count { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
+
+/* M3-1 我的视角 / 导演视角（体验层软锁） */
+.view-toggle.player-view { border-color: rgba(202, 138, 4, .5); color: var(--accent-2); background: rgba(202, 138, 4, .08); }
+.rail-view-banner { margin: 0 0 10px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2); font-size: 10.5px; line-height: 1.6; color: var(--text-muted); }
+.rail-view-banner.player { border-color: rgba(202, 138, 4, .4); background: rgba(202, 138, 4, .06); color: var(--text-2); }
+.rail-view-note { margin: 0 0 10px; padding: 6px 8px; border-left: 2px solid rgba(202, 138, 4, .5); background: var(--bg-2); border-radius: 0 6px 6px 0; font-size: 10.5px; line-height: 1.6; color: var(--text-muted); }

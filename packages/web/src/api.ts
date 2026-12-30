@@ -37,7 +37,7 @@ export const api = {
   summarizeScene: (id: string, sceneId: string) => request<{ summary: string; meta: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/summary", {}),
   summarizeChapter: (id: string, chapterId: string) => request<{ summary: string; meta: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/chapters/" + encodeURIComponent(chapterId) + "/summary", {}),
   endScene: (id: string, sceneId: string, decisions: { characterId: string; action: "promote" | "archive" }[]) => request<{ scene: any; resolved: any[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/scenes/" + encodeURIComponent(sceneId) + "/end", { decisions }),
-  retryTurn: (id: string, turnId: string, patch: { input?: string; speaker?: string }) => request<RunTurnResult>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/retry", patch),
+  retryTurn: (id: string, turnId: string, patch: { input?: string; speaker?: string; view?: "player" | "director" }) => request<RunTurnResult>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/retry", patch),
   importWorldbook: (id: string, data: unknown) => request<{ loreCount: number; loreIds: string[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/import/worldbook", { data }),
   addCharacter: (id: string, payload: Record<string, unknown>) => request<{ character: any; state: any }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters", payload),
   addChapter: (id: string, payload: Record<string, unknown>) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/chapters", payload),
@@ -65,7 +65,7 @@ export const api = {
 };
 
 /** POST 回合（SSE 状态流）。若服务器回普通 JSON 则回退解析 JSON。 */
-export async function postTurnStream(id: string, body: { sceneId: string; speaker: string; input: string }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void): Promise<RunTurnResult> {
+export async function postTurnStream(id: string, body: { sceneId: string; speaker: string; input: string; view?: "player" | "director" }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void): Promise<RunTurnResult> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
   if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/turns", { method: "POST", headers, body: JSON.stringify(body) });

@@ -16,7 +16,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1 已完成；M2 已完成（M2-1 长程记忆核心、M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本、M2-4 剧本类型与私有剧本包）；下一项 M3
+## 当前状态：M1、M2 已完成；M3 进行中（M3-1 建议 1 我的视角 / 导演视角已完成）；下一项 M3 建议 2
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -39,7 +39,8 @@ M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本�
 - **M2-2 回放 / 分支 / 回合编辑（已完成）**：schema v5 新增 `branches.parent_branch_id` 与 `turns.swipes_json`；API 客户端 `setActiveBranch` 后所有请求（SSE / 导出）自动带 `X-Branch-Id`，服务端按分支解析快照 / 回合 / 事件 / 回退 / 摘要（默认主线，`?branch=` 可选）；`GET /api/scripts/:id/branches`、`POST .../branches {name, fromSeq}` 从当前分支指定序号分叉（基线状态 = 该序号投影，之后事件 / 回合独立；分支互不影响）；前端「分支与回放」弹层：分支切换 / 新建、事件时间线、点击事件调用 `GET .../replay?seq=N` 预览该序号状态、`POST .../rollback {seq}` 追加 system 逆操作回退、从选中序号建分支；每条回合新增「编辑正文」弹层：`PATCH .../turns/:turnId {blocks}` 手动改舞台块（校验结构 / 对白 / 在场 / 用户角色禁演，只改正文不改状态）、`POST .../turns/:turnId/swipe` 生成并保存 swipe 备选（复用原上下文，不改状态，`.../swipe/apply {index}` 采用交换）、`POST .../turns/:turnId/recompute` 仅最新回合且本场未结束时可独立重算状态（先校验正文与场记整批操作，通过后才回滚旧事件、追加新事件与 diff；失败不污染状态）。边界：章节 / 场次等静态资料、人物表元数据与场次结束状态仍为剧本级共享；新分支不复制源分支回合 / 事件，只继承基线状态（+ 剧本级摘要）。
 - **M2-3 流式与成本（已完成）**：主演出 OpenAI 适配器带 `stream: true` 调 `/chat/completions`（SSE delta 解析；非 SSE 响应自动回退 JSON）；`TurnRunner` 通过 `extractStagePreview` 把流式中的舞台块 JSON 提取为可读草稿，服务端 SSE 顺序为 `status → stage-preview* → status(场记校验中…) → result`；前端 `postTurnStream` 接收 `stage-preview`，在 `#feed` 内显示「主演出流式草稿 · 整段 JSON 校验通过前不入库」，结束后清除并刷新最终回合（草稿不落库、不参与校验 / 撤销）；设置新增「成本与输出限制」：`maxTokens`（`max_tokens`，0 不传）与 `reasoning`（`reasoning_effort`：low/medium/high，留空不传），settings > 环境变量 `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` > 默认，统一作用于主演出 / 场记 / 摘要；OpenAI 响应 usage 写入回合 `manifest.usage.stage / .scribe`（如供应商返回）。
 - **M2-4 剧本类型与私有剧本包（已完成）**：`ScriptMeta.mode`（`director` 缺省 / `immersive`），`PATCH /api/scripts/:id` 校验保存，列表 / 快照 / 导出携带；剧本资料「剧本信息」可选类型，首页卡片 / 介绍页显示类型标签，剧本库按「全部 / 导演剧本 / 沉浸剧本」筛选（类型目前只是元数据；沉浸的「我的视角」隐藏、提示词约束、导演视角确认与动态章节导演排在 M3）。私有剧本包升级为 **`.lspkg`**（ZIP，fflate；`manifest.json` 含 format / version / mode / cover / 各文件 sha256 + 14 个部分 JSON + `assets/cover.*`）；`GET /api/scripts/:id/export` 下载 `.lspkg`；首页「导入剧本包」上传 → `POST /api/scripts/import/package` 校验大小 / ZIP / manifest / 版本 / 哈希 / 封面并**始终新建剧本**（新 id、事件按新自增序号映射并重写 fromSeq / eventSeq / diff.seq、重建分支快照 / 摘要 / FTS / 封面还原）；旧单文件 `.script.json` 不保留兼容；「从剧本包读取封面」改为解 `.lspkg` 取 `assets/cover.*`（浏览器校验 ≤32MB / ≤2MB）。冒险书：`adventure.ts` 按当前分支生成 Markdown / 自包含 HTML（正文全部转义、无脚本；含人物 / 地点 / 章节与场次摘要 / 回合对白 / 设定与线索附录），侧栏「冒险书 Markdown」「冒险书 HTML」下载。
-**下一项**：M3 生态与打磨（PNG/CHARX 等）、沉浸感与玩家视角、动态章节导演；状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M3-1 我的视角 / 导演视角（已完成，建议 1）**：`packages/web/src/view.ts` 纯函数做视角默认 / 回退与过滤；沉浸剧本 + 可用「我的角色」默认「我的视角 · 角色名」，导演剧本 / 无我的角色默认「导演视角（全知）」；顶栏 `.view-toggle` 双向 `window.confirm`（切导演提示全知会破坏沉浸；切回我的视角提示将隐藏未公开信息；无我的角色点击只提示先设置）。我的视角下：事实仅显示 `knows` 的；线索标题可见但 `note` 隐藏；他人档案 / tier / 目标 / 状况 / 携带 / 已知隐藏（只保留「在场」/ 地点 / 情绪 / 对你的关系）；计划中人物隐藏；状态变化抽屉与回合「状态变化 · n」只留我的变化或他人对我的关系变化（`StateDiff.targetId`；撤销仍用原始操作序号）。回合请求 `view: "player"` → `TurnRunner.playerView` → `buildStagePrompt` 仅在「有我的角色且我的视角」追加【我的视角】不主动剧透未公开事实 / 线索备注 / 他人秘密约束，`manifest.playerView` 记录；不改上下文 / 校验 / 事件 / 事实真源，快照与上下文检查器保持全量（当前阶段不防技术型剧透）。新增 5 项测试；真实 UI 与 OpenKodo 回合实测通过。
+**下一项**：M3 建议 2 第二人称叙述 +「你的」状态变化；M3 还含建议 3 / 4·5 / 7 / 10、动态章节导演与生态与打磨；状态以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 运行
 
@@ -85,7 +86,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
 packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts
-packages/web/src/       main.tsx App.tsx manage.tsx api.ts types.ts sprite.ts styles.css（React + Vite）
+packages/web/src/       main.tsx App.tsx manage.tsx api.ts view.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
@@ -97,7 +98,7 @@ tests/                  engine.test.mts server.test.mts server-http.test.mts m1-
 scripts/m0-acceptance.mts
 ```
 
-## 下一步（M3）
+## 下一步（M3 余下）
 
-- M2-1 长程记忆核心、M2-2 回放 / 分支 / 回合编辑、M2-3 流式与成本、M2-4 剧本类型与私有剧本包均已完成；
-- 下一项：M3 生态与打磨（PNG/CHARX 等）、沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）、动态章节导演；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- M2 已完成；M3 建议 1（我的视角 / 导演视角）已完成；
+- 下一项：M3 建议 2 第二人称叙述 +「你的」状态变化 → 建议 3 → 4/5 → 7 → 10，以及动态章节导演与生态与打磨；剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
