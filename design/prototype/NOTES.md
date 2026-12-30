@@ -262,3 +262,28 @@
 - `shots/i18n-en-settings-1440.png` 英文「Model & Gateway」弹层：Model tiers / Cost & output limits / Interface language / Stage display (applies immediately) / Strict knowledge mode (experimental) / Connection test
 - `shots/i18n-zh-stage-1440.png` 切回中文后的舞台（`lang=zh-CN`、`lsp-lang=zh`、导演视角、快捷指令中文、hint「注入上限 3500 token」、toast 已切换为中文）
 - 词表：`docs/i18n-glossary.md`（1000 条）；测试 `tests/m3-i18n.test.mts`
+
+### 10.21 M4 剧本工坊设计稿（2026-12-30；设计文档 + 新设计图，未实现）
+
+- 设计文档：`../../docs/M4-WORKSHOP.md`（五步流程、公开引子与隐藏真相隔离、`playable` 可扮演约束、schema / LLM / API 草案、验收清单与待确认决策）。
+- 设计图：`m4-workshop.html`（**新文件，不覆盖 `index.html`**；单文件、零依赖、离线可打开；原创示例《退潮之后》；5 步 + 抽卡进度层 + 确认弹层；夜幕 / 纸页主题；`EN` 语言示意）。**本轮没有修改 `packages/` 业务代码。**
+- 可点交互（Chromium 真实浏览器验收：1440×900、1024、768、390×844；Console 0 错误、无横向滚动）：
+  - 步骤条 / 上一步 / 主按钮走完 5 步；抽卡进度层可取消 / 自动完成；步骤 1 题材 chips 上限 2、随机点子、规划中的「两章」禁用。
+  - 第 2 屏：公开引子 / 人物公开简介可编辑；重抽公开引子或人物时**保留已编辑字段**并 toast 报告保留数量；隐藏真相为全宽三栏（隐藏事实 / 线索真相 / 人物秘密 + 揭晓节奏），可收起。
+  - 第 3 屏：仅沈砚（`playable`）可选，另 3 位灰置 NPC；「不设置我的角色」切为导演视角并禁用沉浸单选；导演单选 / 恢复与第 4 步、确认弹层、成功页信息联动。
+  - 第 4 屏：标题与第 2 屏双向同步、创建前检查；确认弹层「再想想」留在第 4 步；确认后进入第 5 屏；成功页「进入第一场」等以 toast 示意（不写库、不自动写回合）。
+  - 主题切换：夜幕 ↔ 纸页；移动端底部动作条自动换行、步骤条横向滚动、文本框内容自适应高度。
+- 截图：
+  - `shots/m4-workshop-seed-1440.png` 第 1 屏灵感种子（题材 / 基调 / 篇幅 / 分级 / 输出语言 / 一个念头 + 侧栏说明）
+  - `shots/m4-workshop-drawing-1440.png` 抽卡进行中（4 阶段 + 进度条 + 取消 / 后台继续）
+  - `shots/m4-workshop-result-1440.png` 第 2 屏整页（公开引子 + 人物候选 + 全宽三栏隐藏真相 + 侧栏；去固定底栏遮挡的静态布局拍摄）
+  - `shots/m4-workshop-result-hidden-1440.png` 第 2 屏滚到隐藏真相区域（PRIVATE 密封视觉、公开钩子、校验徽章）
+  - `shots/m4-workshop-cast-1440.png` 第 3 屏我的角色（仅沈砚可选 / NPC 灰置；默认视角与类型单选；切导演视角说明）
+  - `shots/m4-workshop-draft-1440.png` 第 4 屏整页（剧本信息 / 人物与初始状态 / 第一场 / 地点与设定 / 线索与隐藏真相 + 创建前检查；静态布局拍摄）
+  - `shots/m4-workshop-confirm-1440.png` 确认弹层（我的角色 / 默认视角 / 剧本类型 / 第一场 / 来源）
+  - `shots/m4-workshop-done-1440.png` 第 5 屏成功页（未自动写回合说明 / 场景预览 / 进入第一场按钮 / 来源）
+  - `shots/m4-workshop-paper-1440.png` 纸页主题（第 2 屏，比例 / 文字色与夜幕的主题对照）
+  - `shots/m4-workshop-mobile-390.png` 390×844 移动端第 1 屏（顶部换行 / 步骤条横向滚动 / 底部动作条）
+  - `shots/m4-workshop-mobile-result-390.png` 移动端第 2 屏（单列、文本框自适应，无横向溢出）
+  - `shots/m4-workshop-mobile-done-390.png` 移动端第 5 屏成功页
+- 说明：设计图为方案稿而非实现；数据模型 / API 以 `docs/M4-WORKSHOP.md` 为准，实现前待确认 §14（`playable` 可扮演范围、草案保留 / 撤销、字段锁与完整编辑器范围等）。

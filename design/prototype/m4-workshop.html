@@ -1,0 +1,1260 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>幕间 · AI 剧本工坊（M4 设计稿）</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%231E1B4B%27/%3E%3Ctext x=%2732%27 y=%2745%27 font-size=%2738%27 text-anchor=%27middle%27 fill=%27%23E9B949%27 font-family=%27serif%27%3E幕%3C/text%3E%3C/svg%3E">
+<style>
+/* =========================================================
+   幕间 Living Stage — M4 剧本工坊设计稿（独立原型，不覆盖 M1 index.html）
+   设计 tokens 复用 design-system/living-stage/MASTER.md / tokens.css
+   暗色夜幕默认 + 纸页主题；单文件离线，无外链资源。
+   ========================================================= */
+:root {
+  color-scheme: dark;
+  --bg: #0F0F23; --bg-2: #0C0C1E; --surface: #131327; --card: #1B1B30; --card-2: #22223C;
+  --muted: #27273B; --border: #2C2C52; --border-strong: #4338CA;
+  --text: #F8FAFC; --text-2: #D7DFEC; --text-muted: #94A3B8;
+  --accent: #CA8A04; --accent-2: #E9B949; --accent-ink: #0F172A;
+  --primary: #1E1B4B; --secondary: #312E81; --ring: #A5B4FC; --danger: #F87171; --success: #34D399; --info: #93C5FD; --warn: #FBBF24;
+  --glow: rgba(67, 56, 202, 0.18); --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  --font-display: "Cormorant Garamond", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --font-sans: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --radius: 14px; --radius-sm: 9px; --ease: cubic-bezier(.2, .7, .2, 1);
+}
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #F2ECE1; --bg-2: #EAE2D3; --surface: #F8F3E9; --card: #FFFDF7; --card-2: #F4EEE1;
+  --muted: #E8DFCF; --border: #D9CEBB; --border-strong: #B29B74;
+  --text: #221D16; --text-2: #3A3328; --text-muted: #6C5F4D;
+  --accent: #8A5A10; --accent-2: #9A6514; --accent-ink: #FFFDF7;
+  --primary: #E7D9BC; --secondary: #EFE4CF; --ring: #8A5A10; --danger: #B42318; --success: #1B7A5A; --info: #1E5B8F; --warn: #8A5A10;
+  --glow: rgba(138, 90, 16, 0.08); --shadow: 0 18px 50px rgba(60, 45, 20, 0.18);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { min-height: 100vh; background: radial-gradient(1100px 520px at 82% -12%, rgba(67, 56, 202, 0.24), transparent 62%), radial-gradient(900px 460px at -5% 30%, rgba(202, 138, 4, 0.06), transparent 60%), var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+a { color: var(--accent-2); text-decoration: none; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 6px; }
+::selection { background: rgba(202, 138, 4, 0.35); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon.sm { width: 14px; height: 14px; } .icon.lg { width: 22px; height: 22px; }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 22px; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); background: none; }
+.brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: var(--primary); border: 1px solid var(--border-strong); color: var(--accent-2); font-family: var(--font-serif); font-weight: 700; font-size: 17px; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.12; }
+.brand-name { font-family: var(--font-serif); font-weight: 700; font-size: 16px; letter-spacing: .12em; }
+.brand-sub { font-size: 8.5px; letter-spacing: .28em; color: var(--text-muted); text-transform: uppercase; }
+.crumb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: 6px; font-size: 12px; color: var(--text-muted); }
+.crumb strong { color: var(--text-2); font-weight: 600; } .crumb .sep { opacity: .45; }
+.spacer { flex: 1; }
+.top-actions { display: flex; align-items: center; gap: 7px; }
+.iconbtn { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; border: 1px solid var(--border); background: var(--card); color: var(--text-2); transition: background .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease); }
+.iconbtn:hover { background: var(--card-2); border-color: var(--border-strong); color: var(--text); }
+.iconbtn.lang { width: auto; padding: 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text-muted); font-size: 10.5px; letter-spacing: .04em; white-space: nowrap; }
+.badge.ai { border-color: rgba(202, 138, 4, 0.4); background: rgba(202, 138, 4, 0.1); color: var(--accent-2); }
+.badge.private { border-color: rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.1); color: #FCA5A5; }
+.badge.ok { border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.08); color: var(--success); }
+:root[data-theme="paper"] .badge.private { color: var(--danger); }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; border: 1px solid var(--border); color: var(--text-muted); background: rgba(255, 255, 255, 0.02); }
+.pill.gold { border-color: rgba(202, 138, 4, 0.42); color: var(--accent-2); background: rgba(202, 138, 4, 0.1); }
+.pill.ok { border-color: rgba(52, 211, 153, 0.35); color: var(--success); background: rgba(52, 211, 153, 0.07); }
+.pill.danger { border-color: rgba(248, 113, 113, 0.38); color: var(--danger); background: rgba(248, 113, 113, 0.08); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+
+/* ---------- workshop shell ---------- */
+.workshop { max-width: 1260px; margin: 0 auto; padding: 22px 26px 112px; }
+.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+.hero h1 { font-family: var(--font-serif); font-size: 34px; line-height: 1.12; letter-spacing: .06em; margin: 0; }
+.hero .sub { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; }
+.hero-badges { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin: 0 0 16px; }
+.step { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 8px 10px; text-align: left; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text-muted); transition: background .18s var(--ease), border-color .18s var(--ease), transform .18s var(--ease); }
+.step:hover { border-color: var(--border-strong); background: var(--card-2); }
+.step .n { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); font-size: 10.5px; font-weight: 700; color: var(--text-muted); }
+.step .t { display: flex; flex-direction: column; min-width: 0; }
+.step .t b { font-size: 11.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .t small { font-size: 9.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step[aria-current="step"] { border-color: rgba(202, 138, 4, 0.65); background: linear-gradient(180deg, rgba(202, 138, 4, 0.14), rgba(202, 138, 4, 0.03)); box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.18), 0 8px 22px rgba(0, 0, 0, 0.2); }
+.step[aria-current="step"] .t b { color: var(--text); }
+.step[aria-current="step"] .n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.step.done .n { border-color: rgba(52, 211, 153, 0.55); background: rgba(52, 211, 153, 0.1); color: var(--success); }
+.step.done .t b { color: var(--text-2); }
+.step:disabled { opacity: .55; cursor: not-allowed; }
+
+/* ---------- generic layout / panels ---------- */
+.screen { animation: screenIn .25s var(--ease); } .screen[hidden] { display: none; }
+@keyframes screenIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.grid-main { display: grid; grid-template-columns: minmax(0, 1.52fr) minmax(290px, 0.88fr); gap: 15px; align-items: start; }
+.grid-result { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(290px, 0.9fr); gap: 15px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel { background: linear-gradient(180deg, rgba(255, 255, 255, 0.015), transparent), var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 15px 17px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14); min-width: 0; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.panel-head h2, .panel-head h3 { margin: 0; font-family: var(--font-serif); font-weight: 700; letter-spacing: .03em; }
+.panel-head h2 { font-size: 18.5px; } .panel-head h3 { font-size: 15.5px; }
+.panel-head .left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.panel-head .right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.eyebrow { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; letter-spacing: .12em; color: var(--accent-2); text-transform: uppercase; }
+.hint { font-size: 11px; line-height: 1.65; color: var(--text-muted); margin: 0; }
+.muted { color: var(--text-muted); }
+.divider { height: 1px; background: var(--border); margin: 10px 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.col-span { grid-column: 1 / -1; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .row.between { justify-content: space-between; }
+
+/* ---------- forms ---------- */
+.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 9px; min-width: 0; }
+.field:last-child { margin-bottom: 0; }
+.flabel, .field > span, .field > label { font-size: 10.5px; letter-spacing: .05em; color: var(--text-muted); }
+.input { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); font-size: 12.5px; line-height: 1.55; transition: border-color .18s var(--ease), box-shadow .18s var(--ease); }
+textarea.input { resize: vertical; min-height: 64px; max-height: 300px; field-sizing: content; }
+.input:hover { border-color: var(--border-strong); }
+.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(202, 138, 4, 0.16); }
+.input::placeholder { color: var(--text-muted); opacity: .65; }
+.title-input { width: 100%; font-family: var(--font-serif); font-weight: 700; font-size: 25px; letter-spacing: .04em; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px 5px; margin-left: -5px; transition: border-color .18s var(--ease), background .18s var(--ease); }
+.title-input:hover { border-color: var(--border); } .title-input:focus { outline: none; background: var(--bg-2); border-color: var(--accent); }
+.combo-wrap { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-2); color: var(--text-muted); font-size: 11.5px; transition: background .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease); }
+.chip:hover { border-color: var(--border-strong); color: var(--text-2); }
+.chip.on { border-color: rgba(202, 138, 4, 0.65); background: rgba(202, 138, 4, 0.12); color: var(--accent-2); }
+.chip.on .dot { color: var(--accent-2); }
+.chip.sm { padding: 3px 8px; font-size: 10.5px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.02); color: var(--text-muted); font-size: 10px; white-space: nowrap; }
+.tag.gold { border-color: rgba(202, 138, 4, 0.45); background: rgba(202, 138, 4, 0.08); color: var(--accent-2); }
+.tag.ok { border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.07); color: var(--success); }
+.tag.hide { border-color: rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.08); color: #FCA5A5; }
+:root[data-theme="paper"] .tag.hide { color: var(--danger); }
+.tag.lead { border-color: rgba(202, 138, 4, 0.5); color: var(--accent-2); background: rgba(202, 138, 4, 0.08); }
+.tag.recurring { border-color: rgba(147, 197, 253, 0.35); color: var(--info); background: rgba(147, 197, 253, 0.06); }
+.tag.arc { border-color: rgba(196, 181, 253, 0.35); color: #C4B5FD; background: rgba(196, 181, 253, 0.06); }
+
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--card); color: var(--text-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease), transform .18s var(--ease); }
+.btn:hover { background: var(--card-2); border-color: var(--border-strong); color: var(--text); } .btn:active { transform: translateY(1px); }
+.btn.primary { border-color: rgba(233, 185, 73, 0.65); background: linear-gradient(180deg, #E9B949, #CA8A04); color: #1A1205; font-weight: 700; box-shadow: 0 10px 26px rgba(202, 138, 4, 0.18); }
+.btn.primary:hover { background: linear-gradient(180deg, #F1C863, #D79A0B); color: #1A1205; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-muted); } .btn.ghost:hover { background: var(--card); color: var(--text); }
+.btn.soft { background: var(--bg-2); }
+.btn.sm { min-height: 28px; padding: 0 9px; border-radius: 8px; font-size: 11px; } .btn .icon { width: 15px; height: 15px; } .btn.sm .icon { width: 13px; height: 13px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.linkbtn { color: var(--accent-2); font-size: 11.5px; text-decoration: underline; text-decoration-color: rgba(202, 138, 4, 0.35); text-underline-offset: 3px; }
+.linkbtn:hover { color: #F1C863; }
+
+/* ---------- seed screen ---------- */
+.seed-hero { position: relative; overflow: hidden; padding: 18px 18px 16px; border-radius: var(--radius); border: 1px solid var(--border); background: radial-gradient(520px 220px at 88% 0%, rgba(202, 138, 4, 0.16), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent), var(--card); margin-bottom: 12px; }
+.seed-hero h2 { font-family: var(--font-serif); font-size: 25px; line-height: 1.22; letter-spacing: .04em; margin: 0 0 4px; }
+.seed-hero p { margin: 0; color: var(--text-muted); font-size: 12.5px; }
+.notice { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(202, 138, 4, 0.25); background: rgba(202, 138, 4, 0.06); color: var(--text-2); font-size: 11.5px; line-height: 1.6; }
+.notice .icon { color: var(--accent-2); margin-top: 2px; }
+.side-list { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.side-list li { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; color: var(--text-2); line-height: 1.55; } .side-list li .icon { color: var(--accent-2); margin-top: 2px; }
+.costline { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border); color: var(--text-muted); font-size: 10.5px; }
+
+/* ---------- result screen ---------- */
+.public-panel { border-color: rgba(202, 138, 4, 0.28); background: radial-gradient(520px 200px at 96% 0%, rgba(202, 138, 4, 0.1), transparent 70%), var(--card); }
+.meta-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.scene-mini { margin-top: 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-2); padding: 10px 12px; }
+.scene-mini .scene-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.scene-mini h4 { font-family: var(--font-serif); font-size: 15px; margin: 0; letter-spacing: .03em; }
+.kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .kv .k { font-size: 10px; letter-spacing: .05em; color: var(--text-muted); } .kv .v { font-size: 12px; color: var(--text-2); line-height: 1.55; overflow-wrap: anywhere; }
+.cast-row { display: flex; gap: 9px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-2); }
+.avatar { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(202, 138, 4, 0.35); background: rgba(202, 138, 4, 0.12); color: var(--accent-2); font-family: var(--font-serif); font-weight: 700; font-size: 15px; }
+.avatar.sm { width: 27px; height: 27px; font-size: 12px; } .avatar.lg { width: 46px; height: 46px; font-size: 19px; }
+.cast-body { min-width: 0; flex: 1; } .cast-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .cast-name strong { font-family: var(--font-serif); font-size: 14px; letter-spacing: .03em; }
+.cast-role { font-size: 10.5px; color: var(--text-muted); margin-left: 2px; }
+.cast-bio { font-size: 11.5px; color: var(--text-2); line-height: 1.55; margin: 3px 0 0; overflow-wrap: anywhere; }
+.hr-soft { height: 1px; background: var(--border); margin: 10px 0; }
+
+/* ---------- private / hidden truth ---------- */
+.privacy-panel { border-color: rgba(202, 138, 4, 0.42); background: radial-gradient(600px 260px at 0% 0%, rgba(248, 113, 113, 0.07), transparent 65%), linear-gradient(180deg, rgba(202, 138, 4, 0.08), rgba(202, 138, 4, 0.015)), var(--card); border-style: dashed; }
+.privacy-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; } .privacy-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .privacy-title h2 { font-family: var(--font-serif); font-size: 18px; margin: 0; letter-spacing: .03em; } .privacy-title .icon { color: var(--accent-2); }
+.privacy-sub { font-size: 11px; color: var(--text-muted); margin: 4px 0 10px; line-height: 1.6; }
+.privacy-body[hidden] { display: none; }
+.truth-card { border: 1px solid var(--border); border-radius: 11px; background: var(--bg-2); padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.truth-card h4 { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-2); margin: 0; display: flex; align-items: center; gap: 5px; }
+.truth-row { border-bottom: 1px solid var(--border); padding-bottom: 7px; margin-bottom: 7px; } .truth-row:last-child { border-bottom: 0; padding-bottom: 0; margin: 0; }
+.truth-text { font-size: 12px; color: var(--text-2); line-height: 1.55; margin: 0; overflow-wrap: anywhere; }
+.known-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 4px; } .known-row .k { font-size: 10px; color: var(--text-muted); }
+.truth-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border); }
+.seal-note { display: flex; align-items: flex-start; gap: 7px; color: var(--text-muted); font-size: 10.5px; line-height: 1.6; margin-top: 8px; } .seal-note .icon { color: var(--success); margin-top: 1px; }
+
+/* ---------- cast select screen ---------- */
+.cast-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cast-option { display: flex; align-items: flex-start; gap: 11px; text-align: left; padding: 13px 13px; border: 1px solid var(--border); border-radius: 13px; background: var(--card); color: var(--text); transition: border-color .18s var(--ease), background .18s var(--ease), transform .18s var(--ease), box-shadow .18s var(--ease); position: relative; min-width: 0; }
+.cast-option:hover { border-color: var(--border-strong); background: var(--card-2); transform: translateY(-1px); }
+.cast-option[aria-pressed="true"] { border-color: rgba(202, 138, 4, 0.7); background: linear-gradient(180deg, rgba(202, 138, 4, 0.12), rgba(202, 138, 4, 0.02)), var(--card); box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.22), 0 10px 26px rgba(0, 0, 0, 0.22); }
+.cast-option .body { min-width: 0; flex: 1; } .cast-option .bio { font-size: 11.5px; line-height: 1.55; color: var(--text-2); margin: 4px 0 6px; overflow-wrap: anywhere; }
+.cast-option .foot { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.mine-badge { display: none; } .cast-option[aria-pressed="true"] .mine-badge { display: inline-flex; }
+.view-panel { position: sticky; top: 72px; }
+.view-banner { border: 1px solid rgba(202, 138, 4, 0.35); border-radius: 11px; background: linear-gradient(180deg, rgba(202, 138, 4, 0.1), transparent); padding: 10px 12px; margin-bottom: 9px; }
+.view-banner .vp-label { font-size: 10px; letter-spacing: .1em; color: var(--accent-2); display: block; margin-bottom: 2px; } .view-banner strong { font-family: var(--font-serif); font-size: 18px; letter-spacing: .03em; }
+.hide-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; } .hide-list li { font-size: 11.5px; color: var(--text-2); display: flex; gap: 6px; align-items: flex-start; line-height: 1.5; } .hide-list .icon { width: 13px; height: 13px; color: var(--accent-2); margin-top: 2px; }
+.radio-cards { display: flex; flex-direction: column; gap: 6px; }
+.radio-card { display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-2); cursor: pointer; transition: border-color .18s var(--ease), background .18s var(--ease); }
+.radio-card:hover { border-color: var(--border-strong); } .radio-card input { margin-top: 3px; accent-color: var(--accent); } .radio-card strong { font-size: 12px; display: block; } .radio-card span { font-size: 10.5px; color: var(--text-muted); line-height: 1.5; display: block; margin-top: 1px; }
+.radio-card:has(input:checked) { border-color: rgba(202, 138, 4, 0.55); background: rgba(202, 138, 4, 0.07); }
+
+/* ---------- draft screen ---------- */
+.char-mini-row { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; border-bottom: 1px dashed var(--border); } .char-mini-row:last-child { border-bottom: 0; }
+.char-mini-body { min-width: 0; flex: 1; } .char-mini-body .name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .char-mini-body .name-line strong { font-family: var(--font-serif); font-size: 13.5px; }
+.mini-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .mini-chips .tag { font-size: 9.5px; padding: 1px 7px; }
+.loc-item { display: flex; gap: 6px; align-items: baseline; font-size: 11.5px; color: var(--text-2); line-height: 1.55; } .loc-item b { color: var(--text); font-family: var(--font-serif); font-weight: 600; }
+.check-panel { position: sticky; top: 72px; }
+.check-list { list-style: none; margin: 0 0 11px; padding: 0; display: flex; flex-direction: column; gap: 6px; } .check-list li { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; color: var(--text-2); line-height: 1.5; } .check-list .icon { color: var(--success); width: 14px; height: 14px; margin-top: 2px; }
+.check-actions { display: flex; flex-direction: column; gap: 7px; } .check-actions .btn { width: 100%; }
+.source-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border); color: var(--text-muted); font-size: 10.5px; }
+.hidden-mini { display: flex; flex-direction: column; gap: 6px; } .hidden-mini .hm-row { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.55; color: var(--text-2); } .hidden-mini .hm-row .icon { width: 13px; height: 13px; margin-top: 3px; color: var(--accent-2); }
+
+/* ---------- done screen ---------- */
+.done-wrap { display: flex; justify-content: center; padding: 10px 0 8px; }
+.success-card { width: min(100%, 760px); text-align: center; padding: 26px 28px 22px; border-radius: 18px; border: 1px solid rgba(202, 138, 4, 0.32); background: radial-gradient(600px 260px at 50% 0%, rgba(202, 138, 4, 0.16), transparent 70%), var(--card); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28); }
+.success-icon { width: 56px; height: 56px; margin: 0 auto 10px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.1); color: var(--success); } .success-icon .icon { width: 26px; height: 26px; }
+.success-card h2 { font-family: var(--font-serif); font-size: 27px; margin: 0 0 4px; letter-spacing: .04em; } .success-card .sub { color: var(--text-muted); font-size: 12.5px; margin: 0 0 14px; }
+.success-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; text-align: left; } .success-cell { border: 1px solid var(--border); border-radius: 11px; background: var(--bg-2); padding: 9px 10px; } .success-cell .k { color: var(--text-muted); font-size: 10px; display: block; margin-bottom: 2px; } .success-cell .v { font-size: 12px; color: var(--text-2); display: block; line-height: 1.45; overflow-wrap: anywhere; }
+.success-note { border: 1px dashed var(--border); border-radius: 10px; padding: 9px 11px; font-size: 11px; color: var(--text-muted); line-height: 1.6; text-align: left; margin-bottom: 14px; }
+.success-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- action bar ---------- */
+.actionbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--border); }
+.actionbar-inner { max-width: 1260px; margin: 0 auto; padding: 9px 26px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.actionbar .status { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); margin-right: auto; }
+.actionbar .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* ---------- overlays ---------- */
+.overlay { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--scrim, rgba(5, 5, 14, 0.68)); backdrop-filter: blur(8px); } .overlay[hidden] { display: none; }
+:root[data-theme="paper"] .overlay { --scrim: rgba(34, 29, 22, 0.44); }
+.draw-card { width: min(100%, 540px); background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px 22px 18px; box-shadow: var(--shadow); }
+.draw-card h2 { font-family: var(--font-serif); font-size: 22px; margin: 0 0 4px; letter-spacing: .03em; } .draw-card .sub { color: var(--text-muted); font-size: 12px; margin: 0 0 14px; }
+.spinner { width: 16px; height: 16px; border: 2px solid rgba(202, 138, 4, 0.25); border-top-color: var(--accent-2); border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; vertical-align: middle; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.draw-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; } .draw-steps li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-2); font-size: 12px; color: var(--text-muted); } .draw-steps li .st { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); font-size: 9px; flex: none; } .draw-steps li.active { border-color: rgba(202, 138, 4, 0.5); color: var(--text); background: rgba(202, 138, 4, 0.07); } .draw-steps li.done { color: var(--text-2); } .draw-steps li.done .st { border-color: rgba(52, 211, 153, 0.5); color: var(--success); background: rgba(52, 211, 153, 0.1); }
+.progress { height: 5px; border-radius: 99px; background: var(--muted); overflow: hidden; margin-bottom: 12px; } .progress > i { display: block; height: 100%; width: 8%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .35s var(--ease); }
+.dialog-card { width: min(100%, 480px); background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 20px 16px; box-shadow: var(--shadow); } .dialog-card h2 { font-family: var(--font-serif); font-size: 21px; margin: 0 0 5px; letter-spacing: .03em; } .dialog-card p { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; line-height: 1.65; }
+.confirm-list { margin: 0 0 12px; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-2); overflow: hidden; } .confirm-list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); } .confirm-list li:last-child { border-bottom: 0; } .confirm-list li span { color: var(--text-muted); font-size: 10.5px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
+.toast { position: fixed; left: 50%; bottom: 76px; transform: translate(-50%, 10px); z-index: 90; max-width: min(92vw, 640px); padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(202, 138, 4, 0.35); background: color-mix(in srgb, var(--card) 92%, var(--accent)); color: var(--text); font-size: 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3); opacity: 0; pointer-events: none; transition: opacity .2s var(--ease), transform .2s var(--ease); text-align: center; } .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1024px) {
+  .workshop { padding: 18px 18px 110px; }
+  .grid-main, .grid-result { grid-template-columns: 1fr; }
+  .view-panel, .check-panel { position: static; }
+  .steps { grid-template-columns: repeat(5, minmax(150px, 1fr)); overflow-x: auto; padding-bottom: 4px; }
+  .topbar { flex-wrap: wrap; }
+  .crumb { order: 3; flex-basis: 100%; margin-left: 0; }
+}
+@media (max-width: 720px) {
+  .workshop { padding: 14px 12px 124px; }
+  .topbar { padding: 8px 12px; gap: 8px; } .brand-sub { display: none; } .brand-name { font-size: 14px; } .hero h1 { font-size: 26px; } .hero .sub { font-size: 12px; }
+  .steps { grid-template-columns: repeat(5, minmax(138px, 1fr)); gap: 5px; margin-bottom: 12px; } .step { padding: 6px 8px; gap: 6px; } .step .t small { display: none; } .step .n { width: 21px; height: 21px; font-size: 9.5px; }
+  .grid-2, .grid-3, .cast-grid { grid-template-columns: 1fr; }
+  .kv-grid { grid-template-columns: 1fr; }
+  .panel { padding: 12px 12px; } .panel-head h2 { font-size: 16.5px; }
+  .title-input { font-size: 21px; }
+  .actionbar-inner { padding: 8px 12px; gap: 6px; } .actionbar .status { flex-basis: 100%; font-size: 10px; } .actionbar .actions { width: 100%; justify-content: flex-end; } .actionbar .actions .btn { min-height: 32px; padding: 0 10px; font-size: 11.5px; } .actionbar .actions .btn.ghost { padding: 0 6px; }
+  .success-card { padding: 18px 14px 14px; } .success-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .success-card h2 { font-size: 22px; }
+  .toast { bottom: 132px; }
+  .cast-option { padding: 10px 10px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<style>[hidden] { display: none !important; } .done-wrap { align-items: center; min-height: calc(100vh - 245px); }</style>
+
+<!-- ===== icon sprite（内联，无外链） ===== -->
+<svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.7 2.1L22 18l-2.3.9L19 21l-.7-2.1L16 18l2.3-.9L19 15z"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.2 5.1M4 12a8 8 0 0 1 14.2-5.1M4 4v5h5M20 20v-5h-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 5l4 4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h14"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6"/><path d="M16 5a3.5 3.5 0 0 1 0 7M17 14c2.8.4 5 2.8 5 6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17l9 5 9-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4c4-2 7 2 12 0v9c-5 2-8-2-12 0"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M8.5 12l2.4 2.4L16 9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5V3z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 21h18M5 10h14M4 10l8-6 8 6M6 10v8M10 10v8M14 10v8M18 10v8"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3z"/><path d="M14 3v4h4M8 12h8M8 16h6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+</svg>
+
+<div class="app">
+<header class="topbar">
+  <button class="brand" type="button" id="brandHome" aria-label="返回剧本库（原型演示）">
+    <span class="brand-mark" aria-hidden="true">幕</span>
+    <span class="brand-text"><span class="brand-name">幕间</span><span class="brand-sub">Living Stage</span></span>
+  </button>
+  <nav class="crumb" aria-label="面包屑"><span>剧本库</span><span class="sep">/</span><span>工坊</span><span class="sep">/</span><strong>AI 剧本工坊</strong><span class="badge ai"><svg class="icon" style="width:12px;height:12px"><use href="#i-spark"></use></svg>设计稿 · M4</span></nav>
+  <span class="spacer"></span>
+  <span class="badge ai"><svg class="icon" style="width:12px;height:12px"><use href="#i-spark"></use></svg>AI 生成 · 可编辑</span>
+  <div class="top-actions">
+    <button class="iconbtn lang" type="button" id="langBtn" aria-label="切换界面语言" title="切换界面语言">EN</button>
+    <button class="iconbtn" type="button" id="themeBtn" aria-label="切换到纸页主题" title="切换纸页 / 夜幕主题"><svg class="icon"><use href="#i-moon"></use></svg></button>
+    <button class="iconbtn" type="button" id="helpBtn" aria-label="帮助" title="帮助"><svg class="icon"><use href="#i-info"></use></svg></button>
+  </div>
+</header>
+
+<main class="workshop">
+  <div class="hero">
+    <div>
+      <h1>AI 剧本工坊</h1>
+      <p class="sub">从一个念头，抽出一张可玩的故事种子卡。你可以改、可以重抽——确认之后才创建剧本。</p>
+    </div>
+    <div class="hero-badges"><span class="badge ai">AI 生成 · 可编辑</span><span class="badge">轻量 MVP · 一章一场</span><span class="badge" id="dirtyBadge">本地草稿 · 自动保存</span></div>
+  </div>
+
+  <nav class="steps" id="steps" aria-label="工坊步骤">
+    <button class="step" type="button" data-step-goto="1" aria-current="step"><span class="n">1</span><span class="t"><b>灵感种子</b><small>题材 · 基调 · 篇幅</small></span></button>
+    <button class="step" type="button" data-step-goto="2"><span class="n">2</span><span class="t"><b>抽卡结果</b><small>公开引子 + 隐藏真相</small></span></button>
+    <button class="step" type="button" data-step-goto="3"><span class="n">3</span><span class="t"><b>我的角色</b><small>选你扮演的人</small></span></button>
+    <button class="step" type="button" data-step-goto="4"><span class="n">4</span><span class="t"><b>草案预览</b><small>落库前最后检查</small></span></button>
+    <button class="step" type="button" data-step-goto="5"><span class="n">5</span><span class="t"><b>进入第一场</b><small>创建完成</small></span></button>
+  </nav>
+
+  <!-- ============ 1 · 灵感种子 ============ -->
+  <section class="screen" data-step="1">
+    <div class="grid-main">
+      <div class="stack">
+        <div class="seed-hero">
+          <span class="eyebrow">Step 01 · 灵感种子</span>
+          <h2>不用先写完整设定，<br>先告诉我你想看一个怎样的故事。</h2>
+          <p>勾几个词就够了；不选也可以，抽卡会按随机点子补全。</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>题材</h2><span class="hint">最多选 2 个 · 可不选</span></div>
+          <div class="chips" data-limit="2">
+            <button class="chip on" type="button" aria-pressed="true">海港悬疑</button>
+            <button class="chip on" type="button" aria-pressed="true">民国奇谭</button>
+            <button class="chip" type="button" aria-pressed="false">山野志怪</button>
+            <button class="chip" type="button" aria-pressed="false">都市怪谈</button>
+            <button class="chip" type="button" aria-pressed="false">学院推理</button>
+            <button class="chip" type="button" aria-pressed="false">旅途群像</button>
+            <button class="chip" type="button" id="randomIdea"><svg class="icon sm"><use href="#i-dice"></use></svg>换一个随机点子</button>
+          </div>
+          <div class="divider"></div>
+          <div class="panel-head"><h2>基调</h2><span class="hint">影响文风与旁白口吻</span></div>
+          <div class="chips">
+            <button class="chip on" type="button" aria-pressed="true">冷峻克制</button>
+            <button class="chip" type="button" aria-pressed="false">潮湿宿命</button>
+            <button class="chip" type="button" aria-pressed="false">荒诞幽默</button>
+            <button class="chip" type="button" aria-pressed="false">温柔奇想</button>
+            <button class="chip" type="button" aria-pressed="false">浓烈戏剧</button>
+          </div>
+          <div class="divider"></div>
+          <div class="grid-3">
+            <div class="field"><span class="flabel">篇幅</span><div class="chips">
+              <button class="chip sm on" type="button" data-radio="length" aria-pressed="true">一章一场 · 轻量</button>
+              <button class="chip sm" type="button" data-radio="length" aria-pressed="false" disabled title="规划中 · MVP 固定一章一场">两章 · 完整弧光（规划）</button>
+            </div></div>
+            <div class="field"><span class="flabel">内容分级</span><div class="chips">
+              <button class="chip sm on" type="button" data-radio="rating" aria-pressed="true">全年龄</button>
+              <button class="chip sm" type="button" data-radio="rating" aria-pressed="false">青春向</button>
+            </div></div>
+            <div class="field"><span class="flabel">AI 输出语言</span><div class="chips">
+              <button class="chip sm on" type="button" data-radio="outlang" aria-pressed="true">简体中文</button>
+              <button class="chip sm" type="button" data-radio="outlang" aria-pressed="false">English</button>
+            </div></div>
+          </div>
+          <div class="field" style="margin-top:12px">
+            <label class="flabel" for="ideaInput">一个念头（选填）</label>
+            <textarea class="input" id="ideaInput" rows="2">退潮后的海港，钟楼下面埋着一本不该存在的账本。一个归乡的验尸人，必须决定要不要把它挖出来。</textarea>
+            <p class="hint">写一句就够，不必完整。工坊不替你写成正文，只生成可编辑的种子草案。</p>
+          </div>
+        </div>
+      </div>
+      <aside class="stack">
+        <div class="panel">
+          <div class="panel-head"><h3>抽卡会生成什么</h3><span class="badge ai">Seed Card</span></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-doc"></use></svg><span><b>公开引子</b>：标题、一句话前提、公开介绍、标签、文风与旁白口吻、规则</span></li>
+            <li><svg class="icon sm"><use href="#i-users"></use></svg><span><b>人物候选 3–5 位</b>：公开简介、层级、初始位置与目标</span></li>
+            <li><svg class="icon sm"><use href="#i-pin"></use></svg><span><b>第一场</b>：地点、时间、氛围、目的、在场人物</span></li>
+            <li><svg class="icon sm"><use href="#i-lock"></use></svg><span><b>隐藏真相</b>：隐藏事实、线索真相、人物秘密与揭晓节奏</span></li>
+            <li><svg class="icon sm"><use href="#i-shield"></use></svg><span><b>隔离校验</b>：公开引子与隐藏真相分开存放，玩家初始只知道指定的公开事实</span></li>
+          </ul>
+          <div class="divider"></div>
+          <div class="notice"><svg class="icon"><use href="#i-info"></use></svg><span>AI 只会生成一张可编辑草案；<b>确认前不会写入剧本库</b>，也不会动任何现有剧本。</span></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>不想抽卡？</h3></div>
+          <p class="hint">可以跳过工坊，直接用空白剧本手动写，或从演示剧本开始；工坊只是多一条「从零到第一场」的启动路径。</p>
+          <div class="row" style="margin-top:9px"><button class="btn sm" type="button" data-action="toast" data-msg="原型：从演示剧本开始">从演示剧本开始</button><button class="btn sm ghost" type="button" data-action="toast" data-msg="原型：打开空白新建">空白新建</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>设计稿说明</h3><span class="badge">M4 · 未实现</span></div>
+          <p class="hint">这是工坊的交互设计图：步骤条可直接点击跳转，草稿可编辑，重抽 / 重抽整张 / 创建确认均可点击体验。实现计划见 <b>docs/M4-WORKSHOP.md</b>。</p>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 2 · 抽卡结果（公开引子 + 隐藏真相） ============ -->
+  <section class="screen" data-step="2" hidden>
+    <div class="grid-result">
+      <div class="stack">
+        <div class="panel public-panel">
+          <div class="panel-head">
+            <div class="left"><span class="eyebrow">PUBLIC PREMISE</span><span class="badge">公开引子 · 会出现在首页与剧本介绍</span></div>
+            <div class="right"><button class="btn sm soft" type="button" id="redrawPublic"><svg class="icon"><use href="#i-refresh"></use></svg>重抽公开引子</button></div>
+          </div>
+          <input class="title-input" id="pubTitle" value="退潮之后" aria-label="剧本标题">
+          <div class="meta-row"><span class="tag gold">海港悬疑</span><span class="tag">民国奇谭</span><span class="tag">冷峻克制</span><span class="tag ok"><i class="dot"></i>公开引子 · 0 处隐藏真相泄露</span></div>
+          <div class="field"><label class="flabel" for="pubPremise">一句话前提</label><textarea class="input" id="pubPremise" rows="2">退潮后的海港，钟楼下面埋着一本不该存在的账本。归乡的验尸人被迫在旧案与活人之间，决定要不要把它挖出来。</textarea></div>
+          <div class="field"><label class="flabel" for="pubIntro">公开介绍（首页 / 剧本介绍可见）</label><textarea class="input" id="pubIntro" rows="3">雾港市退潮的第三天，旧钟楼的钟声停了。沈砚回到这座被海雾泡软的小城，只想处理完父亲的旧宅。可码头的渔民开始谈论一本从不在账册上出现的账本——而所有拿到它的人，都在同一场潮水里失踪。你可以独自查下去，也可以先问问守夜人、账房先生和那个总在码头画鸟的女孩。</textarea></div>
+          <div class="grid-2">
+            <div class="field"><label class="flabel" for="pubStyle">文风</label><div class="input" id="pubStyle" contenteditable="true" spellcheck="false">克制冷峻，画面优先，少写心理</div></div>
+            <div class="field"><label class="flabel" for="pubTone">旁白口吻</label><div class="input" id="pubTone" contenteditable="true" spellcheck="false">第三人称，潮湿、克制，像海雾一样贴着人物走</div></div>
+          </div>
+          <div class="field"><span class="flabel">规则 / 写作边界（可编辑）</span><div class="combo-wrap"><span class="tag">不替玩家做决定</span><span class="tag">不主动揭露隐藏真相</span><span class="tag">每场至少 2 个可行动线索</span><button class="chip sm" type="button" data-action="toast" data-msg="原型：添加一条规则">+ 添加</button></div></div>
+          <div class="scene-mini">
+            <div class="scene-top"><h4>第一章 · 退潮之后 <span class="muted" style="font-family:var(--font-sans);font-size:11.5px;font-weight:400">/ 第一场 · 潮汐钟楼</span></h4><span class="tag ok">第一场 · 已生成</span></div>
+            <div class="kv-grid">
+              <div class="kv"><span class="k">地点</span><span class="v">旧钟楼 — 退潮后的石阶还湿着，钟停在零点</span></div>
+              <div class="kv"><span class="k">时间 / 氛围</span><span class="v">傍晚，涨潮前一小时 · 安静、潮湿、有钟表齿轮的余响</span></div>
+              <div class="kv"><span class="k">本场目的</span><span class="v">让玩家发现钟楼里不该有的账本线索，并决定是否带走它</span></div>
+              <div class="kv"><span class="k">在场人物</span><span class="v">沈砚（我的角色）· 白禾 · 周伯川</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="left"><h2>人物候选</h2><span class="hint">4 位 · 1 位可设为你扮演的角色 · 公开简介可编辑</span></div>
+            <div class="right"><button class="btn sm soft" type="button" id="redrawCast"><svg class="icon"><use href="#i-refresh"></use></svg>重抽人物</button></div>
+          </div>
+          <div class="grid-2">
+            <div class="cast-row" data-char="shen"><span class="avatar" aria-hidden="true">沈</span><div class="cast-body"><div class="cast-name"><strong>沈砚</strong><span class="tag lead">主演 · 可扮演</span><span class="cast-role">归乡的验尸人</span></div><p class="cast-bio" contenteditable="true" spellcheck="false">三十二岁，在省城做了七年验尸人。父亲去世后回到雾港，对这座城的记忆停在十七岁那年。</p><div class="mini-chips"><span class="tag">初始：旧钟楼</span><span class="tag">目标：找到账本</span><span class="tag">情绪：警觉</span></div></div></div>
+            <div class="cast-row" data-char="baihe"><span class="avatar" aria-hidden="true">白</span><div class="cast-body"><div class="cast-name"><strong>白禾</strong><span class="tag recurring">常驻 · 关键人物</span><span class="cast-role">码头画鸟的女孩</span></div><p class="cast-bio" contenteditable="true" spellcheck="false">十九岁，账房先生的养女，总在退潮时坐在码头画海鸟。她记得所有沉船的位置，却从不解释自己为什么知道。</p><div class="mini-chips"><span class="tag">初始：码头</span><span class="tag">目标：守住养父的秘密</span><span class="tag">情绪：戒备</span></div></div></div>
+            <div class="cast-row" data-char="zhou"><span class="avatar" aria-hidden="true">周</span><div class="cast-body"><div class="cast-name"><strong>周伯川</strong><span class="tag recurring">常驻 · 知情者</span><span class="cast-role">旧钟楼守夜人</span></div><p class="cast-bio" contenteditable="true" spellcheck="false">六十岁上下，守着钟楼已经二十年。海雾大的夜里，他会把钟声敲三下，但没人知道那是什么规矩。</p><div class="mini-chips"><span class="tag">初始：旧钟楼</span><span class="tag">目标：不让钟声停</span><span class="tag">情绪：紧张</span></div></div></div>
+            <div class="cast-row" data-char="lu"><span class="avatar" aria-hidden="true">陆</span><div class="cast-body"><div class="cast-name"><strong>陆晚舟</strong><span class="tag arc">章节 · 外部压力</span><span class="cast-role">省城来的清查专员</span></div><p class="cast-bio" contenteditable="true" spellcheck="false">三十岁，带着一份没有署名的调查令来到雾港。说话客气，记性极好，似乎认识沈砚的父亲。</p><div class="mini-chips"><span class="tag">初始：码头</span><span class="tag">目标：拿到账本</span><span class="tag">情绪：客气</span></div></div></div>
+          </div>
+        </div>
+        <div class="panel privacy-panel" id="privacyPanel">
+          <div class="privacy-head">
+            <div class="privacy-title"><svg class="icon lg"><use href="#i-lock"></use></svg><h2>隐藏真相</h2><span class="badge private">PRIVATE · 仅作者与导演视角可见</span></div>
+            <button class="btn sm ghost" type="button" id="privacyToggle" aria-expanded="true" aria-controls="privacyBody">收起</button>
+          </div>
+          <p class="privacy-sub">以下内容不会进入公开引子或人物公开简介，也不会出现在玩家首页。「我的视角」下，每个角色只看得到自己 knows 中的事实；线索备注与他人档案隐藏。</p>
+          <div class="privacy-body" id="privacyBody">
+            <div class="grid-3">
+              <div class="truth-card">
+                <h4><svg class="icon sm"><use href="#i-eye"></use></svg>世界真相 · 隐藏事实（3）</h4>
+                <div class="truth-row"><p class="truth-text" contenteditable="true" spellcheck="false"><b>账本在钟楼齿轮箱里，不在码头。</b>二十年前的海难是人为的；账本记的不是账，是每个失踪者被卖掉的名字。</p><div class="known-row"><span class="k">谁知道</span><span class="tag hide">周伯川</span><span class="tag hide">白禾</span><span class="tag">沈砚 · 未知</span><span class="tag">陆晚舟 · 怀疑</span></div></div>
+                <div class="truth-row"><p class="truth-text" contenteditable="true" spellcheck="false"><b>沈砚的父亲是最后一位经手人。</b>他烧掉了账本封面上的名单，却没能烧掉订在齿轮箱里的原本。</p><div class="known-row"><span class="k">谁知道</span><span class="tag hide">周伯川</span><span class="tag">沈砚 · 不知</span></div></div>
+                <div class="truth-row"><p class="truth-text" contenteditable="true" spellcheck="false"><b>清查专员陆晚舟是来毁账的。</b>他带来的不是调查令，是让旧案永远沉底的许可。</p><div class="known-row"><span class="k">谁知道</span><span class="tag hide">陆晚舟</span><span class="tag">沈砚 · 初疑</span></div></div>
+              </div>
+              <div class="truth-card">
+                <h4><svg class="icon sm"><use href="#i-bank"></use></svg>线索真相（2）</h4>
+                <div class="truth-row"><p class="truth-text"><b>停在零点的钟</b> <span class="tag hide">隐藏真相</span></p><p class="truth-text">钟楼停摆不是故障。有人在涨潮前把主发条拆走了，为的是让钟声盖住齿轮箱里的动静。</p><div class="known-row"><span class="k">我的视角只显示</span><span class="tag">「钟楼停在零点，没有人来修」</span></div></div>
+                <div class="truth-row"><p class="truth-text"><b>白禾画的鸟</b> <span class="tag hide">隐藏真相</span></p><p class="truth-text">她画的不是海鸟，是二十年前沉船的落点。每一只鸟都对着一个被抹掉的名字。</p><div class="known-row"><span class="k">我的视角只显示</span><span class="tag">「画鸟的女孩，总在退潮时出现」</span></div></div>
+              </div>
+              <div class="truth-card">
+                <h4><svg class="icon sm"><use href="#i-user"></use></svg>人物秘密（2）</h4>
+                <div class="truth-row"><p class="truth-text"><b>白禾</b> <span class="tag hide">秘密</span></p><p class="truth-text">她从养父的旧账册里撕下过一页，知道账本藏在钟楼；她画鸟是在标记沉船的位置，不是在等谁回来。</p><div class="known-row"><span class="k">谁知道</span><span class="tag hide">白禾</span><span class="tag">沈砚 · 不知</span></div></div>
+                <div class="truth-row"><p class="truth-text"><b>周伯川</b> <span class="tag hide">秘密</span></p><p class="truth-text">二十年前那一夜，是他亲手把装账本的木箱钉进齿轮箱。此后每晚敲钟，是在提醒自己还活着。</p><div class="known-row"><span class="k">谁知道</span><span class="tag hide">周伯川</span><span class="tag">沈砚 · 不知</span></div></div>
+                <div class="truth-card" style="background:transparent;border-style:dashed">
+                  <h4><svg class="icon sm"><use href="#i-clock"></use></svg>揭晓节奏</h4>
+                  <p class="truth-text">第一场只给「停摆的钟」与「画鸟的女孩」；账本的存在由白禾的口误漏出；周伯川在玩家选择带走线索后，才承认自己知道齿轮箱。</p>
+                </div>
+              </div>
+            </div>
+            <div class="truth-foot">
+              <span class="badge ok"><svg class="icon sm"><use href="#i-check"></use></svg>隔离校验：公开引子未检出隐藏真相原文</span>
+              <span class="badge ok"><svg class="icon sm"><use href="#i-check"></use></svg>人物公开简介未泄露秘密</span>
+              <span class="badge ok"><svg class="icon sm"><use href="#i-check"></use></svg>玩家初始 knows = 2 条公开事实</span>
+              <span class="linkbtn" role="button" tabindex="0" data-action="toast" data-msg="原型：打开「公开 / 隐藏」拆分对照">查看公开 / 隐藏对照</span>
+            </div>
+            <div class="seal-note"><svg class="icon"><use href="#i-shield"></use></svg><span>实现时，玩家进入「我的视角」后不会渲染「隐藏真相」区域，也不会把这些文本注入主演出提示词；快照与上下文检查器仍为全量（当前阶段不防技术型剧透）。</span></div>
+          </div>
+        </div>
+      </div>
+      <aside class="stack">
+        <div class="panel">
+          <div class="panel-head"><h3>这张种子卡</h3><span class="badge ai">AI 初稿</span></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-users"></use></svg><span>4 位人物，公开简介可逐字编辑或整组重抽</span></li>
+            <li><svg class="icon sm"><use href="#i-flag"></use></svg><span>第一场可直接开演，不需要再补设定</span></li>
+            <li><svg class="icon sm"><use href="#i-lock"></use></svg><span>隐藏真相与公开引子分开存放，不共用一个字段</span></li>
+            <li><svg class="icon sm"><use href="#i-refresh"></use></svg><span>重抽只替换对应分组；你已编辑的字段会保留，未编辑字段更新为新候选；旧稿可撤销</span></li>
+          </ul>
+          <div class="divider"></div>
+          <p class="hint"><b>关于重抽</b>：重抽公开引子只动标题 / 前提 / 介绍，不动人物与隐藏真相；你编辑过的字段会保留，只更新未编辑字段（改一句介绍再点重抽试试）。重抽人物同理。重抽整张前会提示确认并保留当前草稿。</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>接下来</h3></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-user"></use></svg><span>第 3 步：选择你要扮演的角色</span></li>
+            <li><svg class="icon sm"><use href="#i-eye"></use></svg><span>第 4 步：确认默认「我的视角」</span></li>
+            <li><svg class="icon sm"><use href="#i-flag"></use></svg><span>第 5 步：确认后才创建剧本并进入第一场</span></li>
+          </ul>
+          <p class="hint" style="margin-top:8px">AI 生成内容由你掌控；不满意可以继续改，或整张重抽。</p>
+          <div class="costline"><svg class="icon sm"><use href="#i-spark"></use></svg><span>本卡由 <b>summary 档位模型</b> 生成（草案阶段，约 1–2 次调用）；进入演出后才使用主演出模型。</span></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>内容边界</h3></div>
+          <p class="hint">提示词会约束不仿写既有 IP、不生成未经指定的外部作品角色；封面与简介需由你确认后再发布。生成内容标注「来源：AI 工坊 · 可编辑」。</p>
+        </div>
+      </aside>
+    </div>
+  </section>
+<style>
+.chip:disabled { opacity: .45; cursor: not-allowed; }
+.chip:disabled:hover { border-color: var(--border); color: var(--text-muted); }
+@media (min-width: 1025px) {
+  .screen[data-step="2"] .grid-result > div.stack { display: contents; }
+  .screen[data-step="2"] .grid-result > div.stack > .public-panel { grid-column: 1; grid-row: 1; }
+  .screen[data-step="2"] .grid-result > div.stack > .panel:not(.public-panel):not(.privacy-panel) { grid-column: 1; grid-row: 2; }
+  .screen[data-step="2"] .grid-result > div.stack > .privacy-panel { grid-column: 1 / -1; grid-row: 3; }
+  .screen[data-step="2"] .grid-result > aside { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 860px) {
+  .privacy-body .grid-3 { grid-template-columns: 1fr; }
+}
+.cast-option:disabled { opacity: .66; cursor: not-allowed; }
+.cast-option:disabled:hover { transform: none; background: var(--card); border-color: var(--border); }
+.cast-option .name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cast-option .name-line strong { font-family: var(--font-serif); font-size: 15px; letter-spacing: .03em; }
+.cast-option .role-line { display: block; font-size: 10.5px; color: var(--text-muted); margin-top: 1px; }
+.cast-option .bio { display: block; margin: 4px 0 6px; }
+.char-mini-body .cast-bio { margin: 3px 0 5px; }
+.draft-panel h3 { font-family: var(--font-serif); font-size: 14px; margin: 0 0 7px; letter-spacing: .03em; display: flex; align-items: center; gap: 6px; }
+.draft-panel h3 .icon { color: var(--accent-2); width: 14px; height: 14px; }
+.view-banner p { margin: 4px 0 0; }
+.step .n .icon { width: 13px; height: 13px; }
+.cast-card .mine-badge[aria-hidden="true"] { display: none; }
+</style>
+
+  <!-- ============ 3 · 我的角色 ============ -->
+  <section class="screen" data-step="3" hidden>
+    <div class="grid-main">
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><div class="left"><span class="eyebrow">Step 03 · 我的角色</span><h2>这次，你想成为谁？</h2></div><span class="hint">本剧本有 1 位可扮演人物 · 也可以不设</span></div>
+          <p class="hint" style="margin-bottom:10px">你的角色会被设为「我的角色」，进入后默认用「我的视角」：只看得到沈砚知道的事——事实按 knows 显示，线索备注与他人档案隐藏；可以切导演视角，但会二次确认。</p>
+          <div class="cast-grid" id="castGrid">
+            <button class="cast-option" type="button" data-cast="shen" aria-pressed="true">
+              <span class="avatar lg" aria-hidden="true">沈</span>
+              <span class="body">
+                <span class="name-line"><strong>沈砚</strong><span class="tag lead">主演</span><span class="tag gold mine-badge"><svg class="icon sm"><use href="#i-check"></use></svg>我的角色</span></span>
+                <span class="role-line">归乡的验尸人 · 可扮演</span>
+                <span class="bio">三十二岁，在省城做了七年验尸人。父亲去世后回到雾港，对这座城的记忆停在十七岁那年。</span>
+                <span class="foot"><span class="tag">初始：旧钟楼</span><span class="tag">目标：找到账本</span><span class="tag">情绪：警觉</span></span>
+              </span>
+            </button>
+            <button class="cast-option" type="button" data-cast="baihe" disabled title="NPC · 本种子未标记为可扮演">
+              <span class="avatar lg" aria-hidden="true">白</span>
+              <span class="body">
+                <span class="name-line"><strong>白禾</strong><span class="tag recurring">常驻</span><span class="tag">NPC · 不可扮演</span></span>
+                <span class="role-line">码头画鸟的女孩 · 账房先生的养女</span>
+                <span class="bio">十九岁，总在退潮时坐在码头画海鸟。她记得所有沉船的位置，却从不解释自己为什么知道。</span>
+                <span class="foot"><span class="tag">初始：码头</span><span class="tag">目标：守住养父的秘密</span></span>
+              </span>
+            </button>
+            <button class="cast-option" type="button" data-cast="zhou" disabled title="NPC · 本种子未标记为可扮演">
+              <span class="avatar lg" aria-hidden="true">周</span>
+              <span class="body">
+                <span class="name-line"><strong>周伯川</strong><span class="tag recurring">常驻</span><span class="tag">NPC · 不可扮演</span></span>
+                <span class="role-line">旧钟楼守夜人</span>
+                <span class="bio">六十岁上下，守着钟楼已经二十年。海雾大的夜里，他会把钟声敲三下，但没人知道那是什么规矩。</span>
+                <span class="foot"><span class="tag">初始：旧钟楼</span><span class="tag">目标：不让钟声停</span></span>
+              </span>
+            </button>
+            <button class="cast-option" type="button" data-cast="lu" disabled title="NPC · 本种子未标记为可扮演">
+              <span class="avatar lg" aria-hidden="true">陆</span>
+              <span class="body">
+                <span class="name-line"><strong>陆晚舟</strong><span class="tag arc">章节</span><span class="tag">NPC · 不可扮演</span></span>
+                <span class="role-line">省城来的清查专员</span>
+                <span class="bio">三十岁，带着一份没有署名的调查令来到雾港。说话客气，记性极好，似乎认识沈砚的父亲。</span>
+                <span class="foot"><span class="tag">初始：码头</span><span class="tag">目标：拿到账本</span></span>
+              </span>
+            </button>
+          </div>
+          <div class="divider"></div>
+          <div class="row between"><span class="hint">「可扮演」由工坊按人物是否合适写入 knows 来标记；没有被标记的候选不能作为你的角色。</span><button class="btn sm ghost" type="button" id="skipCast"><svg class="icon"><use href="#i-refresh"></use></svg>不设置我的角色</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>为什么只有沈砚可以扮演？</h3><span class="badge">防剧透体验</span></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-eye"></use></svg><span>白禾、周伯川知道隐藏事实，陆晚舟直接知道账本真相；如果玩家扮演他们，「我的视角」会看到完整真相，悬疑就不成立了。</span></li>
+            <li><svg class="icon sm"><use href="#i-check"></use></svg><span>沈砚初始只 knows 2 条公开事实；他的视角既不剧透，也够用来调查。</span></li>
+            <li><svg class="icon sm"><use href="#i-edit"></use></svg><span>想换人？在后续的「编辑剧本资料 → 剧本信息」里可修改我的角色；工坊抽到不同种子时，可扮演人物也会不同。</span></li>
+          </ul>
+          <div class="seal-note"><svg class="icon"><use href="#i-shield"></use></svg><span>当前阶段只是体验层软锁；快照 / 开发者工具 / 上下文检查器仍全量（不防技术型剧透）。</span></div>
+        </div>
+      </div>
+      <aside class="stack">
+        <div class="panel view-panel">
+          <div class="panel-head"><h3>进入后的默认视角</h3><span class="badge ai">体验层软锁</span></div>
+          <div class="view-banner">
+            <span class="vp-label">DEFAULT VIEW</span>
+            <strong id="viewName">我的视角 · 沈砚</strong>
+            <p class="hint" id="viewDesc">只看得到沈砚知道的事：事实按 knows 显示，线索备注与他人档案隐藏。可以切导演视角，但会二次确认。</p>
+          </div>
+          <ul class="hide-list">
+            <li><svg class="icon"><use href="#i-eye"></use></svg><span>人物档案：其他角色的隐藏事实与秘密不显示</span></li>
+            <li><svg class="icon"><use href="#i-flag"></use></svg><span>线索：只显示已知的标题与状态，备注隐藏</span></li>
+            <li><svg class="icon"><use href="#i-book"></use></svg><span>提示词：未公开事实不主动向你揭露</span></li>
+          </ul>
+          <div class="divider"></div>
+          <span class="flabel">剧本类型（决定默认视角）</span>
+          <div class="radio-cards" style="margin-top:6px">
+            <label class="radio-card"><input type="radio" name="mode" value="immersive" checked><span><strong>沉浸剧本 · 我的视角</strong><span>推荐。只按你角色的 knows 看故事；导演视角可随时切换（二次确认）。</span></span></label>
+            <label class="radio-card"><input type="radio" name="mode" value="director"><span><strong>导演剧本 · 导演视角</strong><span>全知视角，适合自己导戏 / 看全局；不会以「我的角色」代入。</span></span></label>
+          </div>
+          <p class="hint" style="margin-top:9px">当前阶段不防技术型剧透（快照 / 开发者工具 / 检查器仍全量显示）。进入后可在「编辑剧本资料 → 剧本信息」里修改我的角色与类型。</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>切到导演视角时会发生什么</h3></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-lock"></use></svg><span>弹出确认：「切到导演视角会看到隐藏真相，确定吗？」</span></li>
+            <li><svg class="icon sm"><use href="#i-eye"></use></svg><span>确认后显示全量线索备注、隐藏事实与人物档案</span></li>
+            <li><svg class="icon sm"><use href="#i-refresh"></use></svg><span>切回我的视角再确认一次；选择写在本机浏览器设置</span></li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 4 · 草案预览（确认前最后检查） ============ -->
+  <section class="screen" data-step="4" hidden>
+    <div class="grid-main">
+      <div class="stack">
+        <div class="panel draft-panel">
+          <div class="panel-head"><div class="left"><span class="eyebrow">Step 04 · 草案预览</span><h2>落库前的最后一次检查</h2></div><div class="right"><span class="badge ai">来源 workshop</span><button class="btn sm ghost" type="button" data-action="toast" data-msg="原型：在完整编辑器中打开草案"><svg class="icon"><use href="#i-edit"></use></svg>完整编辑器</button></div></div>
+          <div class="grid-2">
+            <div class="field col-span"><label class="flabel" for="draftTitle">标题</label><input class="title-input" id="draftTitle" value="退潮之后" style="font-size:22px" aria-label="剧本标题"></div>
+            <div class="field"><span class="flabel">我的角色</span><div class="input" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" id="draftMine"><span>沈砚</span><span class="tag gold">我的角色</span><span class="tag">我的视角</span></div></div>
+            <div class="field"><span class="flabel">剧本类型</span><div class="input" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span id="draftModeType">沉浸剧本</span><span class="tag ok" id="draftViewTag"><i class="dot"></i>默认我的视角</span></div></div>
+            <div class="field col-span"><label class="flabel">一句话前提</label><div class="input" contenteditable="true" spellcheck="false">退潮后的海港，钟楼下面埋着一本不该存在的账本。归乡的验尸人被迫在旧案与活人之间，决定要不要把它挖出来。</div></div>
+            <div class="field col-span"><label class="flabel">公开介绍（首页 / 剧本介绍可见）</label><div class="input" contenteditable="true" spellcheck="false" style="min-height:66px">雾港市退潮的第三天，旧钟楼的钟声停了。沈砚回到这座被海雾泡软的小城，只想处理完父亲的旧宅。可码头的渔民开始谈论一本从不在账册上出现的账本——而所有拿到它的人，都在同一场潮水里失踪。你可以独自查下去，也可以先问问守夜人、账房先生和那个总在码头画鸟的女孩。</div></div>
+            <div class="field"><label class="flabel">文风</label><div class="input" contenteditable="true" spellcheck="false">克制冷峻，画面优先，少写心理</div></div>
+            <div class="field"><label class="flabel">旁白口吻</label><div class="input" contenteditable="true" spellcheck="false">第三人称，潮湿、克制，像海雾一样贴着人物走</div></div>
+            <div class="field col-span"><span class="flabel">规则 / 写作边界</span><div class="combo-wrap"><span class="tag">不替玩家做决定</span><span class="tag">不主动揭露隐藏真相</span><span class="tag">每场至少 2 个可行动线索</span><button class="chip sm" type="button" data-action="toast" data-msg="原型：添加一条规则">+ 添加</button></div></div>
+          </div>
+          <div class="source-line"><svg class="icon sm"><use href="#i-spark"></use></svg><span>来源：AI 工坊（workshop）· 种子 wd-7f3a21c</span><span class="dot"></span><span>AI 初稿 + 人工编辑</span><span class="dot"></span><span>草案 v1</span></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="left"><h2>人物与初始状态</h2><span class="hint">4 位 · 公开简介 + 初始状态卡</span></div><div class="right"><button class="btn sm ghost" type="button" data-action="toast" data-msg="原型：在完整编辑器中编辑人物"><svg class="icon"><use href="#i-edit"></use></svg>编辑人物</button></div></div>
+          <div class="char-mini-row">
+            <span class="avatar sm" aria-hidden="true">沈</span>
+            <div class="char-mini-body">
+              <div class="name-line"><strong>沈砚</strong><span class="tag lead">主演</span><span class="tag gold">我的角色</span><span class="tag">初始位置：旧钟楼</span></div>
+              <p class="cast-bio" contenteditable="true" spellcheck="false">三十二岁，在省城做了七年验尸人。父亲去世后回到雾港，对这座城的记忆停在十七岁那年。</p>
+              <div class="mini-chips"><span class="tag">情绪：警觉</span><span class="tag">目标：找到账本</span><span class="tag">携带：验尸箱</span><span class="tag ok">初始 knows：2 条公开事实</span></div>
+            </div>
+          </div>
+          <div class="char-mini-row">
+            <span class="avatar sm" aria-hidden="true">白</span>
+            <div class="char-mini-body">
+              <div class="name-line"><strong>白禾</strong><span class="tag recurring">常驻</span><span class="tag">NPC · 不可扮演</span><span class="tag">初始位置：码头</span></div>
+              <p class="cast-bio" contenteditable="true" spellcheck="false">十九岁，总在退潮时坐在码头画海鸟。她记得所有沉船的位置，却从不解释自己为什么知道。</p>
+              <div class="mini-chips"><span class="tag">情绪：戒备</span><span class="tag">目标：守住养父的秘密</span><span class="tag">状态：正常</span><span class="tag hide">隐藏 knows：1 条</span></div>
+            </div>
+          </div>
+          <div class="char-mini-row">
+            <span class="avatar sm" aria-hidden="true">周</span>
+            <div class="char-mini-body">
+              <div class="name-line"><strong>周伯川</strong><span class="tag recurring">常驻</span><span class="tag">NPC · 不可扮演</span><span class="tag">初始位置：旧钟楼</span></div>
+              <p class="cast-bio" contenteditable="true" spellcheck="false">六十岁上下，守着钟楼已经二十年。海雾大的夜里，他会把钟声敲三下，但没人知道那是什么规矩。</p>
+              <div class="mini-chips"><span class="tag">情绪：紧张</span><span class="tag">目标：不让钟声停</span><span class="tag">状态：正常</span><span class="tag hide">隐藏 knows：2 条</span></div>
+            </div>
+          </div>
+          <div class="char-mini-row">
+            <span class="avatar sm" aria-hidden="true">陆</span>
+            <div class="char-mini-body">
+              <div class="name-line"><strong>陆晚舟</strong><span class="tag arc">章节</span><span class="tag">NPC · 不可扮演</span><span class="tag">初始位置：码头</span></div>
+              <p class="cast-bio" contenteditable="true" spellcheck="false">三十岁，带着一份没有署名的调查令来到雾港。说话客气，记性极好，似乎认识沈砚的父亲。</p>
+              <div class="mini-chips"><span class="tag">情绪：客气</span><span class="tag">目标：拿到账本</span><span class="tag">状态：正常</span><span class="tag hide">隐藏 knows：1 条</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel draft-panel">
+          <div class="panel-head"><div class="left"><h2>第一章 · 第一场</h2><span class="hint">开演即可用 · 当前回合 0</span></div><div class="right"><button class="btn sm ghost" type="button" data-action="toast" data-msg="原型：编辑第一场"><svg class="icon"><use href="#i-edit"></use></svg>编辑场次</button></div></div>
+          <div class="grid-3">
+            <div class="field"><span class="flabel">章名</span><div class="input">第一章 · 退潮之后</div></div>
+            <div class="field"><span class="flabel">场名</span><div class="input">潮汐钟楼</div></div>
+            <div class="field"><span class="flabel">地点</span><div class="input" style="display:flex;align-items:center;gap:5px"><svg class="icon sm"><use href="#i-pin"></use></svg>旧钟楼</div></div>
+            <div class="field"><span class="flabel">时间</span><div class="input">傍晚 · 涨潮前一小时</div></div>
+            <div class="field"><span class="flabel">氛围</span><div class="input">安静、潮湿、齿轮余响</div></div>
+            <div class="field"><span class="flabel">在场人物</span><div class="input" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap"><span class="tag gold">沈砚 · 我的角色</span><span class="tag">白禾</span><span class="tag">周伯川</span></div></div>
+            <div class="field col-span"><span class="flabel">本场目的</span><div class="input">让玩家发现钟楼里不该有的账本线索，并决定是否带走它</div></div>
+            <div class="field col-span"><span class="flabel">开场钩子（进入后由主演出模型展开，不是已写好的正文）</span><div class="input">钟停在零点，石阶还是湿的；齿轮箱里传来一声不该有的响动。</div></div>
+            <div class="field col-span"><span class="flabel">退场条件</span><div class="input">玩家决定带走账本线索，或离开钟楼并锁上木门。</div></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="panel draft-panel"><h3><svg class="icon"><use href="#i-pin"></use></svg>地点（2）</h3>
+            <div class="loc-item"><b>旧钟楼</b><span>退潮后的石阶还湿着，钟停在零点。</span></div>
+            <div class="loc-item"><b>老码头</b><span>雾里只剩渔火，退潮时能看见沉船的龙骨。</span></div>
+            <button class="btn sm ghost" type="button" style="margin-top:7px" data-action="toast" data-msg="原型：编辑地点">+ 添加地点</button>
+          </div>
+          <div class="panel draft-panel"><h3><svg class="icon"><use href="#i-book"></use></svg>设定（2）</h3>
+            <div class="loc-item"><b>潮汐与旧案</b><span>二十年前的海难，官方记录只有「失踪」二字。</span></div>
+            <div class="loc-item"><b>账本</b><span>不在码头，也不在任何账册上；每页写着一个名字。</span></div>
+            <button class="btn sm ghost" type="button" style="margin-top:7px" data-action="toast" data-msg="原型：编辑设定">+ 添加设定</button>
+          </div>
+        </div>
+        <div class="panel privacy-panel" id="draftPrivacy">
+          <div class="panel-head"><div class="left"><svg class="icon lg" style="color:var(--accent-2)"><use href="#i-lock"></use></svg><h2>线索与隐藏真相（仅作者可见）</h2><span class="badge private">PRIVATE</span></div><button class="btn sm ghost" type="button" data-action="toast" data-msg="原型：返回第 2 步查看完整隐藏真相">打开完整隐藏真相</button></div>
+          <div class="hidden-mini">
+            <div class="hm-row"><svg class="icon"><use href="#i-layers"></use></svg><span><b>线索「停在零点的钟」</b> · 状态：进行中 · 备注 / 真相 <span class="tag hide">隐藏</span>　我的视角只显示标题与状态「钟楼停在零点，没有人来修」。</span></div>
+            <div class="hm-row"><svg class="icon"><use href="#i-layers"></use></svg><span><b>线索「白禾画的鸟」</b> · 状态：未解决 · 备注 / 真相 <span class="tag hide">隐藏</span>　我的视角只显示「画鸟的女孩，总在退潮时出现」。</span></div>
+            <div class="hm-row"><svg class="icon"><use href="#i-eye"></use></svg><span><b>隐藏事实 3 条</b>（账本所在 / 父亲身份 / 陆晚舟来意）· 玩家初始 knows：2 条公开事实（钟声停了、码头有账本传闻）。</span></div>
+            <div class="hm-row"><svg class="icon"><use href="#i-user"></use></svg><span><b>人物秘密 2 条</b>（白禾知道账本存在 / 周伯川知道齿轮箱）· 不进入公开简介。</span></div>
+          </div>
+          <div class="seal-note"><svg class="icon"><use href="#i-shield"></use></svg><span>以上隐藏内容不会出现在首页、公开介绍或我的视角；创建时与公开区分开写入，线索备注与隐藏事实不会注入公开提示词。</span></div>
+        </div>
+      </div>
+      <aside class="stack">
+        <div class="panel check-panel">
+          <div class="panel-head"><h3>创建前检查</h3><span class="badge ok"><svg class="icon sm"><use href="#i-check"></use></svg>全部通过</span></div>
+          <ul class="check-list">
+            <li><svg class="icon"><use href="#i-check"></use></svg><span>公开引子与隐藏真相已隔离（0 处原文重叠）</span></li>
+            <li><svg class="icon"><use href="#i-check"></use></svg><span>人物、地点、线索引用合法；章 / 场 id 可解析</span></li>
+            <li><svg class="icon"><use href="#i-check"></use></svg><span>第一场存在，我的角色初始在场</span></li>
+            <li><svg class="icon"><use href="#i-check"></use></svg><span>我的角色：<strong id="checkMine">沈砚</strong> · 初始视角：<strong id="checkView">我的视角</strong></span></li>
+            <li><svg class="icon"><use href="#i-check"></use></svg><span>初始提示：未公开事实不主动揭露；其余按各自 knows 注入</span></li>
+          </ul>
+          <div class="check-actions">
+            <button class="btn primary" type="button" id="draftCreate"><svg class="icon"><use href="#i-flag"></use></svg>创建剧本并进入第一场</button>
+            <button class="btn soft" type="button" data-action="toast" data-msg="草稿已保存到本机草稿箱（原型演示）"><svg class="icon"><use href="#i-save"></use></svg>仅保存为本地草稿</button>
+            <button class="btn ghost" type="button" data-action="toast" data-msg="原型：返回第 2 步抽卡结果">返回修改抽卡</button>
+          </div>
+          <div class="source-line"><svg class="icon sm"><use href="#i-spark"></use></svg><span>来源 AI 工坊（workshop）· 种子 wd-7f3a21c · v1</span></div>
+          <p class="hint" style="margin-top:8px">创建后进入新剧本第一场（回合 0），<b>不会自动写回合，也不会自动开始演出</b>。之后可以在编辑器继续改，或整本导出。</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>这次会写入什么</h3><span class="hint">新剧本 · 不影响既有剧本</span></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-check"></use></svg><span>1 本剧本（meta / 来源 workshop / 种子记录 / 标签）</span></li>
+            <li><svg class="icon sm"><use href="#i-check"></use></svg><span>1 章 · 1 场 · 4 位人物 · 2 个地点 · 2 条设定</span></li>
+            <li><svg class="icon sm"><use href="#i-check"></use></svg><span>2 条线索 · 3 条隐藏事实 · 玩家初始 2 条公开已知事实</span></li>
+            <li><svg class="icon sm"><use href="#i-lock"></use></svg><span>不公开：隐藏事实 / 线索真相 / 人物秘密</span></li>
+          </ul>
+          <div class="costline"><svg class="icon sm"><use href="#i-info"></use></svg><span>失败 / 取消 / 超时不产生半个剧本；已编辑的文本保留为本地草稿，可重试或改走「空白新建 / 演示剧本」。</span></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>确认后你会看到</h3></div>
+          <ul class="side-list">
+            <li><svg class="icon sm"><use href="#i-flag"></use></svg><span>「创建成功」页：新剧本已建好，第一场等待开场</span></li>
+            <li><svg class="icon sm"><use href="#i-play"></use></svg><span>「进入第一场」按钮：进入后默认我的视角，回合 0</span></li>
+            <li><svg class="icon sm"><use href="#i-book"></use></svg><span>首页出现这本新剧本；剧本资料可继续编辑</span></li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 5 · 创建完成 ============ -->
+  <section class="screen" data-step="5" hidden>
+    <div class="done-wrap">
+      <div class="success-card">
+        <div class="success-icon"><svg class="icon"><use href="#i-check"></use></svg></div>
+        <span class="eyebrow">Step 05 · 创建完成</span>
+        <h2 id="successTitle">《退潮之后》已经准备好开场</h2>
+        <p class="sub">新剧本已创建，默认进入第一场 · 潮汐钟楼。你可以现在入场，也可以先看看剧本。</p>
+        <div class="success-grid">
+          <div class="success-cell"><span class="k">我的角色</span><span class="v" id="sChar">沈砚 <span class="tag lead">主演</span></span></div>
+          <div class="success-cell"><span class="k">默认视角</span><span class="v" id="sView">我的视角 · 沈砚</span></div>
+          <div class="success-cell"><span class="k">第一场</span><span class="v">第一章 · 潮汐钟楼</span></div>
+          <div class="success-cell"><span class="k">当前回合</span><span class="v">0 · 未写回合</span></div>
+        </div>
+        <div class="scene-mini" style="text-align:left;margin-bottom:12px">
+          <div class="scene-top"><h4>第一场 · 潮汐钟楼 <span class="muted" style="font-family:var(--font-sans);font-size:11.5px;font-weight:400">/ 场景预览</span></h4><span class="tag">回合 0 · 等待开场</span></div>
+          <p class="hint" style="margin:0">傍晚，涨潮前一小时。旧钟楼的钟停在零点，石阶还湿着。沈砚推开半掩的木门，齿轮的余响从楼梯井里落下来——他在门边停了一下。</p>
+        </div>
+        <div class="success-note"><b>尚未发生的事情</b>：没有自动写第一回合，没有自动开始连续演出，也没有替你发任何消息。<br>AI 生成的内容会标记为「来源：AI 工坊 · 可编辑」，之后可在「编辑剧本资料」继续改。公开引子已放进首页；隐藏真相没有放进首页与人物公开简介。<br><span class="muted">当前阶段不防技术型剧透：剧本快照与上下文检查器仍可看到全量数据，这是现阶段预期。</span></div>
+        <div class="success-actions">
+          <button class="btn primary" type="button" id="enterStage"><svg class="icon"><use href="#i-play"></use></svg>进入第一场</button>
+          <button class="btn soft" type="button" data-action="toast" data-msg="原型：打开新剧本的剧本资料">打开剧本资料</button>
+          <button class="btn ghost" type="button" data-action="toast" data-msg="原型：返回剧本库">返回剧本库</button>
+        </div>
+        <div class="source-line" style="justify-content:center"><svg class="icon sm"><use href="#i-spark"></use></svg><span>来源：AI 工坊（workshop）</span><span class="dot"></span><span>种子 wd-7f3a21c</span><span class="dot"></span><span>草案 v1</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ 底部操作条 ============ -->
+<footer class="actionbar">
+  <div class="actionbar-inner">
+    <div class="status"><span class="badge ai"><svg class="icon sm"><use href="#i-spark"></use></svg>AI 生成 · 可编辑</span><span id="stepStatus">第 1 步 / 共 5 步 · 本地草稿 · 自动保存</span></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="btnPrev"><svg class="icon"><use href="#i-arrow-left"></use></svg>上一步</button>
+      <button class="btn ghost" type="button" id="btnSave"><svg class="icon"><use href="#i-save"></use></svg>保存草稿</button>
+      <button class="btn soft" type="button" id="btnRedrawAll" hidden><svg class="icon"><use href="#i-refresh"></use></svg>重抽整张</button>
+      <button class="btn primary" type="button" id="btnNext">抽一张故事卡 <svg class="icon"><use href="#i-arrow-right"></use></svg></button>
+    </div>
+  </div>
+</footer>
+</div><!-- /.app -->
+
+<!-- ============ 抽卡进行中 ============ -->
+<div class="overlay" id="drawOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="drawTitle">
+  <div class="draw-card">
+    <div class="row between" style="margin-bottom:8px"><span class="eyebrow"><span class="spinner"></span>Seed Card · Drafting</span><span class="badge ai">AI 生成 · 不落库</span></div>
+    <h2 id="drawTitle">正在为你抽一张故事种子卡…</h2>
+    <p class="sub">先有公开引子，再有第一场与隐藏真相；完成后你还可以逐项修改。抽卡结果只是草案，不会自动创建剧本。</p>
+    <ul class="draw-steps" id="drawSteps">
+      <li data-i="0"><span class="st">1</span><span>读灵感种子：海港悬疑 · 冷峻克制 · 一章一场</span></li>
+      <li data-i="1"><span class="st">2</span><span>写公开引子与人物公开简介</span></li>
+      <li data-i="2"><span class="st">3</span><span>搭第一场：地点、目的、在场人物</span></li>
+      <li data-i="3"><span class="st">4</span><span>分离隐藏真相：事实、线索与人物秘密</span></li>
+    </ul>
+    <div class="progress"><i id="drawProgress"></i></div>
+    <div class="row between"><span class="hint">一般 10–30 秒，约 1–2 次摘要档位模型调用；本原型会快很多。关掉页面也会保留本地草稿。</span><div class="row"><button class="btn ghost sm" type="button" id="drawCancel">取消</button><button class="btn soft sm" type="button" data-action="toast" data-msg="原型：切到后台继续抽卡（实现时支持继续等待并保留草稿）">后台继续</button></div></div>
+  </div>
+</div>
+
+<!-- ============ 确认弹层 ============ -->
+<div class="overlay" id="confirmOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="dialog-card">
+    <span class="eyebrow">Confirm · 创建前确认</span>
+    <h2 id="confirmTitle">创建剧本《退潮之后》？</h2>
+    <p>这会新建一本剧本，并把它放进你的剧本库。确认前不会影响任何现有剧本。</p>
+    <ul class="confirm-list">
+      <li><span>我的角色</span><strong id="cChar">沈砚</strong></li>
+      <li><span>默认视角</span><strong id="cView">我的视角 · 沈砚</strong></li>
+      <li><span>剧本类型</span><strong id="cMode">沉浸剧本</strong></li>
+      <li><span>第一场</span><strong>潮汐钟楼</strong></li>
+      <li><span>来源</span><strong>AI 工坊（workshop）</strong></li>
+    </ul>
+    <div class="dialog-actions"><button class="btn ghost" type="button" id="confirmCancel">再想想</button><button class="btn primary" type="button" id="confirmOk"><svg class="icon"><use href="#i-flag"></use></svg>创建并进入</button></div>
+    <p class="hint" style="margin-top:8px">原型的确认只演示流程，不会真的写入数据库。实现时的确认弹层还会显示「我的角色未设置」等边界状态。</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  "use strict";
+  var current = 1;
+  var dirty = false;
+  var selectedCast = { id: "shen", name: "沈砚" };
+  var viewMode = "immersive";
+  var drawTimers = [];
+  var lastFocus = null;
+  var toastTimer = null;
+  var castToggled = false;
+  var publicEdits = { title: false, premise: false, intro: false };
+  var editedBios = {};
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); return node; }
+  function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+  function icon(id, cls) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "icon" + (cls ? " " + cls : ""));
+    svg.setAttribute("aria-hidden", "true");
+    var use = document.createElementNS(ns, "use");
+    use.setAttribute("href", "#i-" + id);
+    svg.appendChild(use);
+    return svg;
+  }
+  function toast(msg) {
+    var t = $("#toast"); if (!t) return;
+    t.textContent = msg; t.classList.add("show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 3000);
+  }
+  function getTitle() {
+    var a = $("#draftTitle") ? $("#draftTitle").value.trim() : "";
+    var b = $("#pubTitle") ? $("#pubTitle").value.trim() : "";
+    return a || b || "未命名剧本";
+  }
+
+  /* ---------- 步骤与状态 ---------- */
+  var stepMeta = {
+    1: { text: "抽一张故事卡", icon: "dice", lead: true, prev: false, save: true, redraw: false },
+    2: { text: "下一步：选择我的角色", icon: "arrow-right", lead: false, prev: true, save: true, redraw: true },
+    3: { text: "预览草案", icon: "arrow-right", lead: false, prev: true, save: true, redraw: false },
+    4: { text: "创建剧本并进入第一场", icon: "flag", lead: false, prev: true, save: true, redraw: false },
+    5: { text: "进入第一场", icon: "play", lead: false, prev: false, save: false, redraw: false }
+  };
+  function renderStatus() {
+    var status = $("#stepStatus"), badge = $("#dirtyBadge");
+    if (status) status.textContent = "第 " + current + " 步 / 共 5 步 · " + (current === 5 ? "创建完成 · 尚未写回合" : dirty ? "草稿已修改 · 未保存" : "本地草稿 · 自动保存");
+    if (badge) badge.textContent = current === 5 ? "已创建 · 尚未写回合" : dirty ? "草稿已修改 · 未保存" : "本地草稿 · 自动保存";
+  }
+  function renderStep() {
+    $$(".screen").forEach(function (sec) { sec.hidden = Number(sec.getAttribute("data-step")) !== current; });
+    $$(".step").forEach(function (b) {
+      var n = Number(b.getAttribute("data-step-goto"));
+      b.setAttribute("aria-current", n === current ? "step" : "false");
+      b.classList.toggle("done", n < current);
+      var num = b.querySelector(".n");
+      if (num) { clear(num); if (n < current) num.appendChild(icon("check")); else num.textContent = String(n); }
+    });
+    var meta = stepMeta[current];
+    var btnPrev = $("#btnPrev"), btnSave = $("#btnSave"), btnRedraw = $("#btnRedrawAll"), btnNext = $("#btnNext");
+    if (btnPrev) btnPrev.hidden = !meta.prev;
+    if (btnSave) btnSave.hidden = !meta.save;
+    if (btnRedraw) btnRedraw.hidden = !meta.redraw;
+    if (btnNext) {
+      clear(btnNext);
+      if (meta.lead) btnNext.appendChild(icon(meta.icon));
+      btnNext.appendChild(document.createTextNode(meta.text + (meta.lead ? "" : " ")));
+      if (!meta.lead) btnNext.appendChild(icon(meta.icon));
+    }
+    renderStatus();
+  }
+  function markDirty() { if (dirty) return; dirty = true; renderStatus(); }
+  function setStep(n) {
+    current = Math.max(1, Math.min(5, Number(n) || 1));
+    renderStep();
+    window.scrollTo(0, 0);
+    if (current === 4 || current === 5) refreshCastState();
+  }
+
+  /* ---------- 我的角色 / 视角 ---------- */
+  function syncCastInputs() {
+    $$(".cast-option").forEach(function (b) {
+      var on = !!(selectedCast && b.getAttribute("data-cast") === selectedCast.id);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    var radios = $$("input").filter(function (x) { return x.type === "radio" && x.name === "mode"; });
+    var immersive = radios.filter(function (x) { return x.value === "immersive"; })[0];
+    var director = radios.filter(function (x) { return x.value === "director"; })[0];
+    if (immersive) immersive.disabled = !selectedCast;
+    if (selectedCast && viewMode === "immersive") { if (immersive) immersive.checked = true; }
+    else { if (director) director.checked = true; }
+    var skip = $("#skipCast");
+    if (skip) {
+      clear(skip);
+      skip.appendChild(icon("refresh"));
+      skip.appendChild(document.createTextNode(selectedCast ? "不设置我的角色（切为导演视角）" : "重新选择沈砚为我的角色"));
+    }
+  }
+  function refreshCastState() {
+    var name = selectedCast ? selectedCast.name : "";
+    var myView = viewMode === "immersive" && !!selectedCast;
+    var modeLabel = myView ? "沉浸剧本" : "导演剧本";
+    var vn = $("#viewName");
+    if (vn) vn.textContent = myView ? "我的视角 · " + name : "导演视角（全知）";
+    var vd = $("#viewDesc");
+    if (vd) vd.textContent = myView
+      ? "只看得到" + name + "知道的事：事实按 knows 显示，线索备注与他人档案隐藏。可以切导演视角，但会二次确认。"
+      : (selectedCast ? "全知视角：可以看到所有事实、线索真相与人物秘密。我的角色仍是" + name + "，之后可随时切回我的视角。" : "全知视角：可以看到所有事实、线索真相与人物秘密。没有设置我的角色，因此不会以角色代入。");
+    var dm = $("#draftMine");
+    if (dm) {
+      clear(dm);
+      if (selectedCast) {
+        dm.appendChild(h("span", "", name));
+        dm.appendChild(h("span", "tag gold", "我的角色"));
+        dm.appendChild(h("span", "tag", myView ? "我的视角" : "导演视角"));
+      } else {
+        dm.appendChild(h("span", "muted", "未设置我的角色"));
+        dm.appendChild(h("span", "tag", "导演视角（全知）"));
+      }
+    }
+    var mt = $("#draftModeType"); if (mt) mt.textContent = modeLabel;
+    var vt = $("#draftViewTag");
+    if (vt) { clear(vt); vt.appendChild(h("i", "dot")); vt.appendChild(document.createTextNode(myView ? "默认我的视角" : "导演视角（全知）")); }
+    var cm = $("#checkMine"); if (cm) cm.textContent = selectedCast ? name : "未设置";
+    var cv = $("#checkView"); if (cv) cv.textContent = myView ? "我的视角" : "导演视角";
+    var sc = $("#sChar");
+    if (sc) {
+      clear(sc);
+      if (selectedCast) { sc.appendChild(document.createTextNode(name + " ")); sc.appendChild(h("span", "tag lead", "主演")); }
+      else { sc.appendChild(h("span", "muted", "未设置")); }
+    }
+    var sv = $("#sView"); if (sv) sv.textContent = myView ? "我的视角 · " + name : "导演视角（全知）";
+    var cc = $("#cChar"); if (cc) cc.textContent = selectedCast ? name : "未设置（导演视角）";
+    var cview = $("#cView"); if (cview) cview.textContent = myView ? "我的视角 · " + name : "导演视角（全知）";
+    var cmode = $("#cMode"); if (cmode) cmode.textContent = modeLabel;
+  }
+  function chooseShen() { selectedCast = { id: "shen", name: "沈砚" }; viewMode = "immersive"; syncCastInputs(); refreshCastState(); markDirty(); }
+  function clearCast() { selectedCast = null; viewMode = "director"; syncCastInputs(); refreshCastState(); markDirty(); }
+  $$(".cast-option").forEach(function (b) {
+    if (!b.disabled) b.addEventListener("click", function () {
+      if (selectedCast && selectedCast.id === b.getAttribute("data-cast")) return;
+      chooseShen();
+      toast("已设为我的角色：沈砚 · 默认「我的视角」");
+    });
+  });
+  var skipBtn = $("#skipCast");
+  if (skipBtn) skipBtn.addEventListener("click", function () {
+    if (selectedCast) { clearCast(); toast("未设置我的角色 · 默认「导演视角（全知）」"); }
+    else { chooseShen(); toast("已设为我的角色：沈砚 · 默认「我的视角」"); }
+  });
+  $$("input").filter(function (x) { return x.type === "radio" && x.name === "mode"; }).forEach(function (r) {
+    r.addEventListener("change", function () {
+      if (!r.checked) return;
+      if (r.value === "immersive" && !selectedCast) { toast("需要先选择一位可扮演人物"); syncCastInputs(); return; }
+      viewMode = r.value;
+      syncCastInputs(); refreshCastState(); markDirty();
+      toast(viewMode === "immersive" ? "进入后默认「我的视角」" : "进入后默认「导演视角（全知）」");
+    });
+  });
+
+  /* ---------- 确认弹层与创建 ---------- */
+  function openConfirm() {
+    refreshCastState();
+    var title = getTitle();
+    var ct = $("#confirmTitle"); if (ct) { clear(ct); ct.appendChild(document.createTextNode("创建剧本《" + title + "》？")); }
+    lastFocus = document.activeElement;
+    var ov = $("#confirmOverlay"); if (ov) ov.hidden = false;
+    setTimeout(function () { var ok = $("#confirmOk"); if (ok) ok.focus(); }, 40);
+  }
+  function closeConfirm() {
+    var ov = $("#confirmOverlay"); if (ov) ov.hidden = true;
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  function finishCreate() {
+    var title = getTitle();
+    closeConfirm();
+    refreshCastState();
+    var st = $("#successTitle"); if (st) st.textContent = "《" + title + "》已经准备好开场";
+    dirty = false;
+    setStep(5);
+    var myView = viewMode === "immersive" && !!selectedCast;
+    toast("《" + title + "》已创建 · 默认" + (myView ? "我的视角" : "导演视角") + " · 进入第一场（原型演示）");
+  }
+
+  /* ---------- 抽卡进行中 ---------- */
+  function clearDrawTimers() { drawTimers.forEach(clearTimeout); drawTimers = []; }
+  function applyDrawStage(active) {
+    $$("#drawSteps li").forEach(function (li, j) {
+      var st = li.querySelector(".st");
+      li.classList.toggle("done", j < active);
+      li.classList.toggle("active", j === active);
+      if (st) { clear(st); if (j < active) st.appendChild(icon("check")); else st.textContent = String(j + 1); }
+    });
+  }
+  function startDraw() {
+    clearDrawTimers();
+    var ov = $("#drawOverlay"); if (!ov) return;
+    ov.hidden = false;
+    $$("#drawSteps li").forEach(function (li, j) { li.classList.remove("done", "active"); var st = li.querySelector(".st"); if (st) { clear(st); st.textContent = String(j + 1); } });
+    var prog = $("#drawProgress"); if (prog) prog.style.width = "8%";
+    var cancel = $("#drawCancel"); if (cancel) cancel.disabled = false;
+    lastFocus = document.activeElement;
+    var marks = [
+      { at: 280, active: 0, p: 28 },
+      { at: 680, active: 1, p: 52 },
+      { at: 1080, active: 2, p: 76 },
+      { at: 1460, active: 3, p: 94 }
+    ];
+    marks.forEach(function (m) { drawTimers.push(setTimeout(function () { applyDrawStage(m.active); if (prog) prog.style.width = m.p + "%"; }, m.at)); });
+    drawTimers.push(setTimeout(finishDraw, 1900));
+    setTimeout(function () { if (cancel && !ov.hidden) cancel.focus(); }, 50);
+  }
+  function cancelDraw() {
+    clearDrawTimers();
+    var ov = $("#drawOverlay"); if (ov) ov.hidden = true;
+    toast("已取消抽卡 · 你的灵感种子还保留着");
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  function finishDraw() {
+    clearDrawTimers();
+    var ov = $("#drawOverlay"); if (!ov || ov.hidden) return;
+    ov.hidden = true;
+    setStep(2);
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+    toast("故事种子卡已抽出 · 可编辑、可重抽");
+  }
+
+  /* ---------- 文本编辑与标题同步 ---------- */
+  var pubTitle = $("#pubTitle"), draftTitle = $("#draftTitle");
+  if (pubTitle) pubTitle.addEventListener("input", function () { publicEdits.title = true; if (draftTitle) draftTitle.value = pubTitle.value; markDirty(); });
+  if (draftTitle) draftTitle.addEventListener("input", function () { publicEdits.title = true; if (pubTitle) pubTitle.value = draftTitle.value; markDirty(); });
+  $$("[contenteditable]").forEach(function (el) { el.addEventListener("input", markDirty); });
+  $$(".cast-row .cast-bio").forEach(function (bio) {
+    bio.addEventListener("input", function () {
+      var row = bio.closest(".cast-row");
+      if (row) editedBios[row.getAttribute("data-char")] = true;
+    });
+  });
+  $$("textarea, input").forEach(function (el) {
+    if (el.type === "radio" || el.type === "checkbox") return;
+    if (el === pubTitle || el === draftTitle) return;
+    el.addEventListener("input", function () {
+      if (el.id === "pubPremise") publicEdits.premise = true;
+      if (el.id === "pubIntro") publicEdits.intro = true;
+      markDirty();
+    });
+  });
+
+  /* ---------- 灵感种子 chips ---------- */
+  $$(".chips[data-limit] .chip").forEach(function (chip) {
+    if (chip.id === "randomIdea") return;
+    chip.addEventListener("click", function () {
+      var wrap = chip.parentElement;
+      if (chip.classList.contains("on")) { chip.classList.remove("on"); chip.setAttribute("aria-pressed", "false"); markDirty(); return; }
+      var count = $$(".chip.on", wrap).filter(function (c) { return c.id !== "randomIdea"; }).length;
+      if (count >= Number(wrap.getAttribute("data-limit"))) { toast("题材最多选 2 个"); return; }
+      chip.classList.add("on"); chip.setAttribute("aria-pressed", "true"); markDirty();
+    });
+  });
+  $$(".chips .chip").forEach(function (chip) {
+    if (chip.closest("[data-limit]") || chip.hasAttribute("data-radio") || chip.hasAttribute("data-action") || chip.id === "randomIdea") return;
+    chip.addEventListener("click", function () { var on = chip.classList.toggle("on"); chip.setAttribute("aria-pressed", on ? "true" : "false"); markDirty(); });
+  });
+  $$("[data-radio]").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      var group = chip.getAttribute("data-radio");
+      $$("[data-radio]").forEach(function (c) { if (c.getAttribute("data-radio") === group) { c.classList.remove("on"); c.setAttribute("aria-pressed", "false"); } });
+      chip.classList.add("on"); chip.setAttribute("aria-pressed", "true"); markDirty();
+    });
+  });
+  var ideas = [
+    "退潮后的海港，钟楼下面埋着一本不该存在的账本。一个归乡的验尸人，必须决定要不要把它挖出来。",
+    "一场只在退潮时出现的葬礼：岛上的人都说死者还活着，只有新来的邮差收到了他寄出的信。",
+    "旧钟楼的守夜人每晚敲三下钟，第三下总比前两下晚半拍。新来的测绘员发现，那半拍里藏着另一座城的坐标。",
+    "海雾封港的第七天，码头上多出一家从未登记过的照相馆。每个走进去的人，都会拿到一张自己十年后的照片。"
+  ];
+  var ideaIdx = 0;
+  var randomBtn = $("#randomIdea");
+  if (randomBtn) randomBtn.addEventListener("click", function () {
+    ideaIdx = (ideaIdx + 1) % ideas.length;
+    var input = $("#ideaInput"); if (input) input.value = ideas[ideaIdx];
+    markDirty(); toast("已换一个随机点子 · 你的题材与基调保持不变");
+  });
+
+  /* ---------- 第 2 步重抽 / 隐私区 ---------- */
+  var privacyOpen = true;
+  var pt = $("#privacyToggle");
+  if (pt) pt.addEventListener("click", function () {
+    privacyOpen = !privacyOpen;
+    var body = $("#privacyBody"); if (body) body.hidden = !privacyOpen;
+    pt.setAttribute("aria-expanded", privacyOpen ? "true" : "false");
+    pt.textContent = privacyOpen ? "收起" : "展开";
+  });
+  var pubVariants = [
+    { title: "零点钟楼", premise: "退潮后的海港，旧钟楼停在零点。归乡的验尸人发现，钟声停下的那晚，有人从海雾里带回了一本账。", intro: "雾港市退潮的第四天，旧钟楼的钟依旧停在零点。沈砚在父亲的旧宅里找到一张被海水泡皱的纸条，上面只有一句话：钟声停止的那晚，账本回到了岸上。码头的渔民说，退潮时若听见齿轮响，就不要靠近钟楼。而那个总在码头画鸟的女孩，又在纸上画下了第十一只鸟。" },
+    { title: "潮水带走的账本", premise: "二十年前的海难带走了一整船人。潮水退去后，账本回来了——而唯一能读懂它的人，刚刚回到这座城。", intro: "海雾连日不散，雾港的潮水却退得比往年更远。旧钟楼的守夜人说，退潮时能听见沉船里的钟声。沈砚回到雾港处理父亲的旧宅，却在门缝里发现一张账本封面的残页。有人不想让他看见下一页，也有人等着他把它挖出来。" },
+    { title: "退潮之后", premise: "退潮后的海港，钟楼下面埋着一本不该存在的账本。归乡的验尸人被迫在旧案与活人之间，决定要不要把它挖出来。", intro: "雾港市退潮的第三天，旧钟楼的钟声停了。沈砚回到这座被海雾泡软的小城，只想处理完父亲的旧宅。可码头的渔民开始谈论一本从不在账册上出现的账本——而所有拿到它的人，都在同一场潮水里失踪。你可以独自查下去，也可以先问问守夜人、账房先生和那个总在码头画鸟的女孩。" }
+  ];
+  var pubIdx = 2;
+  var redrawPublic = $("#redrawPublic");
+  if (redrawPublic) redrawPublic.addEventListener("click", function () {
+    pubIdx = (pubIdx + 1) % pubVariants.length;
+    var v = pubVariants[pubIdx];
+    var preserved = 0;
+    if (publicEdits.title) { preserved++; }
+    else { if (pubTitle) pubTitle.value = v.title; if (draftTitle) draftTitle.value = v.title; }
+    var prem = $("#pubPremise");
+    if (prem) { if (publicEdits.premise) { preserved++; } else { prem.value = v.premise; } }
+    var intro = $("#pubIntro");
+    if (intro) { if (publicEdits.intro) { preserved++; } else { intro.value = v.intro; } }
+    markDirty();
+    toast(preserved > 0 ? "公开引子已重抽（原型演示）· 已保留你编辑的 " + preserved + " 处，其余字段更新；隐藏区未动" : "公开引子已重抽（原型演示）· 隐藏区未动；旧稿存入草稿历史，可撤销");
+  });
+  var altBios = {
+    shen: "三十二岁，省城验尸人。父亲去世后回到雾港；他不信海雾，也不信活人嘴里关于沉船的故事。",
+    baihe: "十九岁，账房先生的养女。她画的海鸟从不重叠，仿佛每一只都对应着退潮后才会露出的东西。",
+    zhou: "守着钟楼二十年的老人。每逢大雾，他会在午夜敲三下钟；那是给活人听的，也是给海里的人听的。",
+    lu: "从省城来的清查专员，带着一份没有署名的调查令。他说话客气，却记得每一个失踪者的名字。"
+  };
+  var defaultBios = {};
+  $$(".cast-row").forEach(function (row) { var bio = row.querySelector(".cast-bio"); if (bio) defaultBios[row.getAttribute("data-char")] = bio.textContent; });
+  var redrawCast = $("#redrawCast");
+  if (redrawCast) redrawCast.addEventListener("click", function () {
+    castToggled = !castToggled;
+    var preserved = 0;
+    $$(".cast-row").forEach(function (row) {
+      var key = row.getAttribute("data-char");
+      var bio = row.querySelector(".cast-bio");
+      if (!bio || !altBios[key] || !defaultBios[key]) return;
+      if (editedBios[key]) { preserved++; return; }
+      bio.textContent = castToggled ? altBios[key] : defaultBios[key];
+    });
+    markDirty();
+    if (preserved > 0) { toast("人物候选已重抽（原型演示）· 已保留你编辑的 " + preserved + " 位简介，其余更新；隐藏区未动"); }
+    else { toast(castToggled ? "人物候选已重抽（原型演示）· 旧稿保留，可撤销；公开引子与隐藏真相未动" : "已恢复原人物候选（原型演示）"); }
+  });
+  var btnRedrawAll = $("#btnRedrawAll");
+  if (btnRedrawAll) btnRedrawAll.addEventListener("click", function () {
+    toast("整张重抽会先弹确认，把当前草案另存为旧稿；已编辑区块默认不覆盖（实现：整卡重抽约 2 次摘要档位调用）");
+  });
+
+  /* ---------- 步骤导航 / 底部操作条 ---------- */
+  $$(".step").forEach(function (b) {
+    b.addEventListener("click", function () { setStep(Number(b.getAttribute("data-step-goto"))); });
+  });
+  var btnNext = $("#btnNext");
+  if (btnNext) btnNext.addEventListener("click", function () {
+    if (current === 1) { startDraw(); return; }
+    if (current === 2) { setStep(3); return; }
+    if (current === 3) { setStep(4); return; }
+    if (current === 4) { openConfirm(); return; }
+    toast("原型：进入第一场（实现时跳转到新剧本舞台，默认我的视角，回合 0）");
+  });
+  var btnPrev = $("#btnPrev"); if (btnPrev) btnPrev.addEventListener("click", function () { if (current > 1) setStep(current - 1); });
+  var btnSave = $("#btnSave"); if (btnSave) btnSave.addEventListener("click", function () { dirty = false; renderStatus(); toast("草稿已保存到本机草稿箱（原型演示）"); });
+  var draftCreate = $("#draftCreate"); if (draftCreate) draftCreate.addEventListener("click", openConfirm);
+  var confirmCancel = $("#confirmCancel"); if (confirmCancel) confirmCancel.addEventListener("click", closeConfirm);
+  var confirmOk = $("#confirmOk"); if (confirmOk) confirmOk.addEventListener("click", finishCreate);
+  var enterStage = $("#enterStage"); if (enterStage) enterStage.addEventListener("click", function () { toast("原型：进入第一场（实现时进入新剧本舞台并锁定我的视角；尚未自动写回合）"); });
+  var drawCancel = $("#drawCancel"); if (drawCancel) drawCancel.addEventListener("click", cancelDraw);
+  var drawOverlay = $("#drawOverlay"); if (drawOverlay) drawOverlay.addEventListener("click", function (e) { if (e.target === drawOverlay) cancelDraw(); });
+  var confirmOverlay = $("#confirmOverlay"); if (confirmOverlay) confirmOverlay.addEventListener("click", function (e) { if (e.target === confirmOverlay) closeConfirm(); });
+
+  /* ---------- 通用 data-action / 顶栏 ---------- */
+  document.addEventListener("click", function (e) {
+    var el = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
+    if (!el) return;
+    var msg = el.getAttribute("data-msg"); if (msg) toast(msg);
+  });
+  var brandHome = $("#brandHome"); if (brandHome) brandHome.addEventListener("click", function () { toast("原型：返回剧本库（不离开设计稿）"); });
+  var helpBtn = $("#helpBtn"); if (helpBtn) helpBtn.addEventListener("click", function () { toast("原型帮助：抽卡不落库，确认后才创建；完整设计见 docs/M4-WORKSHOP.md"); });
+  var langBtn = $("#langBtn"); if (langBtn) langBtn.addEventListener("click", function () { toast("设计占位：实现时这里切换中 / English，新文案全部接入现有 i18n 词表"); });
+  var themeBtn = $("#themeBtn");
+  if (themeBtn) themeBtn.addEventListener("click", function () {
+    var isPaper = document.documentElement.getAttribute("data-theme") === "paper";
+    var next = isPaper ? "night" : "paper";
+    document.documentElement.setAttribute("data-theme", next);
+    var use = themeBtn.querySelector("use"); if (use) use.setAttribute("href", next === "paper" ? "#i-sun" : "#i-moon");
+    var label = next === "paper" ? "切换到夜幕主题" : "切换到纸页主题";
+    themeBtn.setAttribute("aria-label", label); themeBtn.title = label;
+    toast(next === "paper" ? "已切换到纸页主题" : "已切换到夜幕主题");
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      var draw = $("#drawOverlay"), confirm = $("#confirmOverlay");
+      if (confirm && !confirm.hidden) { closeConfirm(); return; }
+      if (draw && !draw.hidden) { cancelDraw(); return; }
+    }
+    if ((e.key === "Enter" || e.key === " ") && e.target && e.target.getAttribute && e.target.getAttribute("role") === "button") {
+      e.preventDefault(); e.target.click();
+    }
+  });
+
+  /* ---------- 初始化 ---------- */
+  syncCastInputs();
+  refreshCastState();
+  renderStep();
+})();
+</script>
+</body>
+</html>

@@ -158,6 +158,8 @@
 
 ## M4 后置（视使用反馈再排期）
 
+> 设计稿（2026-12-30，未实现）：[docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md) + [design/prototype/m4-workshop.html](design/prototype/m4-workshop.html)（新文件，不覆盖 `design/prototype/index.html`）；截图 `design/prototype/shots/m4-workshop-*.png`，原型说明 `design/prototype/NOTES.md` §10.21。先轻量版：抽卡（公开引子 / 人物 / 第一场 / 隐藏真相分离）→ 只从 `playable` 候选选我的角色 → 确认创建 → 默认我的视角进入第一场；未确认不落库。待评审设计稿并确认文档 §14 后再进入实现。
+
 - [ ] **剧本工坊（原候选 B；排期 M4，依赖 M3 的动态章节与我的视角体验层）**：先轻量版——LLM 抽卡生成可编辑剧本种子（开幕 / 结局目标 / 公开人物简介 / 第一场 / 隐藏真相）→ 选「我的角色」→ 进入第一场并默认「我的视角」。
 - [ ] **防技术型剧透的后置项（产品稳定后再考虑，不是明确不做）**：后端按视角过滤返回、隐藏上下文检查器全知内容、输出防泄露校验、严格知识模式按角色调用。
 - [ ] Electron/Tauri 桌面壳；多供应商原生适配器；插件 / 模组系统；向量检索；语音 / 图像 / 地图；联机。

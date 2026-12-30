@@ -9,6 +9,7 @@
 - 设计方案：[docs/DESIGN.md](docs/DESIGN.md)
 - 路线图：[ROADMAP.md](ROADMAP.md)
 - M1 UI 原型（已定稿）：[design/prototype/index.html](design/prototype/index.html)（说明见 [design/prototype/NOTES.md](design/prototype/NOTES.md)，设计系统见 `design-system/living-stage/`）
+- M4 剧本工坊设计稿（未实现，新设计图不覆盖 M1 原型）：[docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md)、[design/prototype/m4-workshop.html](design/prototype/m4-workshop.html)
 - 项目规矩（含借鉴边界与版权红线）：[AGENTS.md](AGENTS.md)
 - 来源重合审计记录：[docs/audit/2026-12-29-st-overlap.md](docs/audit/2026-12-29-st-overlap.md)
 
@@ -16,7 +17,7 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；追加：**UI 国际化（中文 / English）已完成**（见下方「UI 语言」）；下一项：M4 剧本工坊 + 防技术型剧透后置项（产品稳定后再评估）+ 原有后置
+## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；追加：**UI 国际化（中文 / English）已完成**（见下方「UI 语言」）；下一项：M4 剧本工坊（设计稿已完成：[docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md) + [design/prototype/m4-workshop.html](design/prototype/m4-workshop.html)，待评审后实现）+ 防技术型剧透后置项（产品稳定后再评估）+ 原有后置
 
 ## UI 语言（中文 / English）
 
@@ -121,3 +122,4 @@ scripts/m0-acceptance.mts
 
 - M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）、建议 7（章末第一人称回顾）、建议 10（场景氛围层）已完成——沉浸感与玩家视角建议 1–10 全部完成；
 - 下一项：M4 剧本工坊（轻量版）与防技术型剧透后置项（产品稳定后再评估，不是明确不做）+ 原有后置；M1–M3 已全部完成（含人工评审 10 轮），剩余项与状态以 [ROADMAP.md](ROADMAP.md) 为准。
+- **M4 剧本工坊设计稿已完成（未实现）**：[设计文档](docs/M4-WORKSHOP.md)（五步流程 / 公开引子与隐藏真相隔离 / `playable` 约束 / schema / 校验 / API 草案 / 验收与待确认项）；[新设计图](design/prototype/m4-workshop.html)（单文件离线，不覆盖 M1 原型）；截图见 `design/prototype/shots/m4-workshop-*.png`、`design/prototype/NOTES.md` §10.21。
