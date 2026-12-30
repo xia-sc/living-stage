@@ -493,3 +493,14 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - **`.lspkg` 完整性与解压限量**：manifest 必须覆盖预期文件集合，未知/未列文件（含未声明的 `persona.json`）一律拒绝；解压前按中央目录 `originalSize` 做单文件与累计上限检查（防压缩炸弹），只解压白名单条目；导入字段与引用走与 PATCH 相同的白名单/枚举/存在性校验。
 - **来源重合审计（2026-12-30 扩展）**：`scripts/audit-source.mts` 扫描本仓库文本文件（排除锁文件与 `docs/audit/`）与 ST 的 `public/scripts`、`public/locales`、`public/css`、`public/lib`、`src`、`default`、`tests`；二进制与 >2MB 文件安全跳过并计数；只读、不写文件。本次基线统计与命中说明由集成收尾写入 `docs/audit/`（命中为通用 CSS 声明、构建配置模板与测试 mock 响应样板，非提示词/界面/示例文案复用）；`docs/audit/2026-12-29-st-overlap.md` 为 M0 基线。
 - **工程与文档**：`npm run typecheck` 覆盖 `packages`、`tests`、`scripts`；`data/` 整目录不入库（仅保留 `.gitkeep`）；`.env.example` 补齐 `LIVING_STAGE_TEMPERATURE` 与 `LIVING_STAGE_LLM=scripted`；新增 `CHANGELOG.md` 记录修复；文档只写量级，不写精确测试计数。
+
+## 22. M4 剧本工坊（Workshop，2026-12-30 MVP）
+
+- 入口：首页「新建剧本」第三入口「AI 剧本工坊」；独立全屏五步流程（灵感种子 / 抽卡结果 / 我的角色 / 草案预览 / 进入第一场），`view: "workshop"`（App 第 4 顶层视图）；确认发布前不写正式库。
+- 抽卡：`POST /api/workshop/draw`（Accept SSE 时 `phase` / `draft` / `error`；否则 JSON）；公开区 + 隐藏区 2 次 `summaryModel` 调用（`performWorkshopPremise?` 公开 → `performWorkshopTruth?` 隐藏），失败只重试失败阶段，隔离 / 校验失败重试隐藏区 1 次；缺适配器方法 501。
+- 信息边界：`public` / `hidden` 物理分离；隔离校验先 mask 人物名 / 地点名 / starterFacts 原文再按 ≥8 字连续重合或 ≥80% 覆盖判泄露；`hidden.facts` 只按 `knownByRefs` 分配；所有 cast 初始 `knows` = 全部公开 `starterFacts` ∪ 自己名下隐藏事实；`hidden.secrets` 用 `subjectRef`（可为 playable）+ `knownByRefs`（不含 playable）；`hidden.facts` 无人知道且未被提及仅 warning；playable 仅给不知情者，确定性兜底（eligible 非空 → 模型标记 ∩ eligible 否则首个 eligible 优先 lead；eligible 空 → 校验失败）；我的角色仅可从 playable 选且需在第一场 onstage；不设我的角色强制导演视角、不设可玩但不选；`mode=immersive` 必须设置我的角色。
+- 重抽：`POST /api/workshop/redraw` 按 `section: public|cast|scene|hidden|all` 与 `locks` 保留已编辑字段（客户端 `generatedBaseline` 判定 edited；`previous` ≤3 上一版恢复）；隐藏区按项整条锁；ref 稳定校验。
+- 发布：`POST /api/workshop/publish` 校验 → 按 `ScriptMeta.workshop.draftId` 幂等查重（命中 200 返回已有）→ 事务 `createScript` 建 1 章 1 场 + 人物（含 `profile.privateNotes` = 秘密、初始 knows / 位置 / 情绪 / 目标 / 携带）+ 地点 + 设定 + 线索 + 事实（公开 + 隐藏），0 回合 0 事件；`ScriptMeta.source="workshop"` / `tags` / `workshop`（schema 仍 v8；`.lspkg` 导出导入保留）；失败不产生半成品。
+- 本地草稿：`localStorage["lsp-workshop-drafts"]`（≤3 份，含 draft / baseline / previous / myCharacterRef / mode / updatedAt，防抖 500ms，离开确认，发布成功或丢弃清除）；仅本机、无服务端会话。
+- 前端：`packages/web/src/workshop.tsx` + `styles.css` `.ws-*`（夜幕 / 纸页，1440 / 1024 / 768 / 390，`prefers-reduced-motion`）；抽卡进度层（4 阶段、取消 / 后台继续）、隐藏真相密封面板、锁定 / 恢复上一版、检查清单、确认弹层、完成页；编辑器「剧本信息」增 `tags`、「人物」Tab 增 `profile.privateNotes`；新文案全量 `__t` + `i18n-en.ts` + `docs/i18n-glossary.md`。
+- 边界：MVP 固定一章一场、0 回合 0 事件、不生成封面；不防技术型读取（快照 / 检查器仍全量）；公开 / 隐藏是产品与数据边界不是安全边界；真实模型冒烟与人工复核另行执行（§11.2）。

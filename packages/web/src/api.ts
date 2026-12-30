@@ -3,7 +3,7 @@
 // 或由 createApiClient(getOptions) 在调用瞬间读取当前舞台上下文并写入 X-Branch-Id 头。
 import { createContext, useContext } from "react";
 import { t as __t } from "./i18n.ts";
-import type { ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UserPersona, WrapHintResult } from "./types.ts";
+import type { ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UserPersona, WrapHintResult, WorkshopDrawResult, WorkshopDraft, WorkshopPublishResult, WorkshopSection, WorkshopSeed, WorkshopValidationResult } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -88,6 +88,47 @@ export async function postAutoRun(id: string, body: { sceneId: string; maxTurns:
   } finally {
     try { reader.releaseLock(); } catch { /* ignore */ }
   }
+}
+
+/** M4 剧本工坊：抽卡（SSE 阶段进度：phase / draft / error）；取消走 AbortSignal。 */
+export async function workshopDrawStream(seed: WorkshopSeed, onPhase: (phase: string) => void, opts?: { signal?: AbortSignal }): Promise<WorkshopDrawResult> {
+  const res = await fetch("/api/workshop/draw", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify({ seed }), signal: opts?.signal });
+  if (!res.ok) { let msg = "HTTP " + res.status; try { const j = await res.json(); msg = j.error || msg; } catch { /* ignore */ } throw new ApiError(msg, res.status); }
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("text/event-stream") || !res.body) return (await res.json()) as WorkshopDrawResult;
+  const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let result: WorkshopDrawResult | null = null; let streamError = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read(); if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf("\n\n")) >= 0) {
+        const frame = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+        let event = "message"; let dataLine = "";
+        for (const line of frame.split("\n")) { if (line.startsWith("event: ")) event = line.slice(7).trim(); else if (line.startsWith("data: ")) dataLine += line.slice(6); }
+        if (!dataLine) continue;
+        let payload: any; try { payload = JSON.parse(dataLine); } catch { continue; }
+        if (event === "phase") onPhase(String(payload.phase || ""));
+        else if (event === "draft") result = payload as WorkshopDrawResult;
+        else if (event === "error") streamError = String(payload.error || __t("生成失败"));
+      }
+    }
+  } finally { try { reader.releaseLock(); } catch { /* ignore */ } }
+  if (streamError) throw new ApiError(streamError, 422);
+  if (!result) throw new ApiError(__t("服务器未返回草案"), 500);
+  return result;
+}
+/** M4 剧本工坊：单区 / 整卡重抽（locks 为已编辑字段路径，服务端保留）。 */
+export async function workshopRedraw(draft: WorkshopDraft, section: WorkshopSection, locks: string[], opts?: { signal?: AbortSignal }): Promise<WorkshopDrawResult> {
+  return request<WorkshopDrawResult>("POST", "/api/workshop/redraw", { draft, section, locks }, opts ? { signal: opts.signal } : undefined);
+}
+/** M4 剧本工坊：校验（发布前检查；不写库）。 */
+export async function workshopValidate(draft: WorkshopDraft, myCharacterRef?: string | null, mode?: "immersive" | "director", opts?: { signal?: AbortSignal }): Promise<WorkshopValidationResult> {
+  return request<WorkshopValidationResult>("POST", "/api/workshop/validate", { draft, myCharacterRef: myCharacterRef ?? null, ...(mode ? { mode } : {}) }, opts ? { signal: opts.signal } : undefined);
+}
+/** M4 剧本工坊：发布草稿为新剧本（同 draftId 幂等返回已有）。 */
+export async function workshopPublish(draft: WorkshopDraft, myCharacterRef: string | null, mode: "immersive" | "director", opts?: { signal?: AbortSignal }): Promise<WorkshopPublishResult> {
+  return request<WorkshopPublishResult>("POST", "/api/workshop/publish", { draft, myCharacterRef, mode }, opts ? { signal: opts.signal } : undefined);
 }
 
 /** 下载私有剧本包 .lspkg（ZIP：多 JSON + assets；整本剧本）。 */

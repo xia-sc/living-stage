@@ -2,6 +2,14 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-30 · M4 剧本工坊（MVP）
+
+- **新增**：独立全屏五步流程 `AI 剧本工坊`（灵感种子 → 抽卡结果 → 我的角色 → 草案预览 → 进入第一场），首页「新建剧本」增第三入口；未确认前不写正式库，抽卡（公开区 + 隐藏区 2 次 `summaryModel` 调用，SSE 阶段进度 / 取消）、单区 / 整卡重抽（`generatedBaseline` 判定已编辑、locks 保留、上一版恢复 ≤3）、本地草稿 `localStorage["lsp-workshop-drafts"]`（≤3 份、离开确认、发布后清除）。
+- **数据与边界**：`packages/engine/src/workshop.ts`（零 IO）：`normalizeWorkshopSeed / normalizePublicDraft / normalizeHiddenDraft / validateWorkshopDraft / detectPublicLeak / enforceWorkshopPlayable / buildWorkshopPublicPreview`；公开 / 隐藏隔离校验先 mask 人物名 / 地点名 / starterFacts 再按 ≥8 字重合或 ≥80% 覆盖判定；`playable` 确定性派生（不知情者优先 lead）；隐藏事实可达性 warning 非阻断；秘密区分 `subjectRef`（可为 playable）与 `knownByRefs`（不含 playable）；所有 cast 初始 knows 含全部公开事实 + 自己名下隐藏事实。
+- **服务**：`packages/server/src/workshop.ts`（`drawWorkshopDraft / redrawWorkshopDraft / publishWorkshopDraft`）、`llm.ts`（`performWorkshopPremise? / performWorkshopTruth?` 提示词与 OpenAI 适配器 90s 超时、脚本化确定性草案）、`server.ts` 新增 `POST /api/workshop/draw`（SSE 或 JSON）、`/redraw`、`/validate`、`/publish`（校验 → `draftId` 幂等返回已有 → 事务 `createScript` 建 1 章 1 场 + 人物 / 地点 / 设定 / 线索 / 事实 / 初始 knows + `profile.privateNotes`，0 回合 0 事件）；`ScriptMeta` 新增 `source: "manual" | "demo" | "workshop"` / `tags` / `workshop`（meta JSON，schema 仍 v8），`PATCH /api/scripts/:id` 支持 `tags`；`package.ts` 白名单 / manifest / 导入往返保留 `source / tags / workshop`。
+- **前端**：`packages/web/src/workshop.tsx` + `styles.css` `.ws-*`（夜幕 / 纸页、1440 / 1024 / 768 / 390 响应式、reduced-motion）；编辑器「剧本信息」增标签、「人物」Tab 增 `privateNotes` 编辑；首页与剧本资料显示 `source / tags`；全部新文案 `__t` + `i18n-en.ts` + glossary。
+- **测试**：新增 `tests/m4-workshop.test.mts`（纯函数 / 隔离 / playable / 提示词 / HTTP JSON+SSE / 重试 / 重抽保留 / 校验 / 发布事务与幂等 / `.lspkg` 往返）；`npm test`、`npm run typecheck`、`npm run build:web` 通过。
+
 ## 2026-12-30 · 状态栏角色卡「已知」改为分条折叠列表
 
 - **现象**：状态栏角色卡把几十条「已知」事实用「；」拼成一整段，阅读累、卡片被撑得很长。

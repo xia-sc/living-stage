@@ -30,7 +30,7 @@ const LIFECYCLES = ["planned", "active", "archived"];
 const ALIVE_STATUSES = ["alive", "injured", "unconscious", "dead", "missing"];
 const STANCES = ["ally", "friendly", "neutral", "wary", "hostile"];
 const THREAD_STATUSES = ["open", "advanced", "resolved", "abandoned"];
-const SCRIPT_FIELDS = ["id", "title", "premise", "intro", "cover", "mode", "playerCharacterId", "style", "narratorTone", "rules"];
+const SCRIPT_FIELDS = ["id", "title", "premise", "intro", "cover", "mode", "playerCharacterId", "style", "narratorTone", "rules", "source", "tags", "workshop"];
 
 function sha256(bytes: Uint8Array): string { return createHash("sha256").update(Buffer.from(bytes)).digest("hex"); }
 function newId(prefix: string): string { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
@@ -215,7 +215,7 @@ export function exportScriptPackage(repo: Repo, scriptId: string, opts?: { inclu
   if (coverPath && coverBytes) { files[coverPath] = coverBytes; hashes[coverPath] = sha256(coverBytes); }
   const manifest = {
     format: PACKAGE_FORMAT, version: PACKAGE_VERSION, title: script.title, scriptId: script.id, mainBranchId: mainBranch.id,
-    mode: script.mode === "immersive" ? "immersive" : "director", exportedAt: new Date().toISOString(), cover: coverPath,
+    mode: script.mode === "immersive" ? "immersive" : "director", ...(script.source ? { source: script.source } : {}), ...(script.tags && script.tags.length ? { tags: script.tags } : {}), exportedAt: new Date().toISOString(), cover: coverPath,
     counts: { branches: branches.length, characters: characters.length, chapters: chapters.length, scenes: scenes.length, turns: turns.length, events: events.length, summaries: summaries.length },
     files: hashes,
   };
@@ -308,6 +308,21 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   const rules = scriptObj.rules === undefined ? [] : asStringArray(scriptObj.rules, "script.json.rules");
   let playerCharacterId = "";
   if (scriptObj.playerCharacterId !== undefined) { playerCharacterId = asString(scriptObj.playerCharacterId, "script.json.playerCharacterId"); if (playerCharacterId && !isSafeId(playerCharacterId)) throw new Error("script.json.playerCharacterId 不合法"); }
+  let source: "manual" | "demo" | "workshop" | undefined;
+  if (scriptObj.source !== undefined) {
+    if (scriptObj.source !== "manual" && scriptObj.source !== "demo" && scriptObj.source !== "workshop") throw new Error("script.json.source 不合法");
+    source = scriptObj.source;
+  }
+  const scriptTags = scriptObj.tags === undefined ? [] : asStringArray(scriptObj.tags, "script.json.tags");
+  if (scriptTags.length > 20) throw new Error("script.json.tags 条目过多");
+  let workshopMeta: Record<string, unknown> | undefined;
+  if (scriptObj.workshop !== undefined) {
+    const w = asObject(scriptObj.workshop, "script.json.workshop");
+    if (typeof w.draftVersion !== "number") throw new Error("script.json.workshop.draftVersion 不合法");
+    if (typeof w.draftId !== "string" || !w.draftId.trim()) throw new Error("script.json.workshop.draftId 不合法");
+    if (typeof w.edited !== "boolean") throw new Error("script.json.workshop.edited 不合法");
+    workshopMeta = w;
+  }
 
   // ---- characters ----
   const charIds = new Set<string>();
@@ -569,6 +584,9 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   const meta: Record<string, unknown> = { id: scriptId, title: scriptTitle, premise, intro, mode, style, narratorTone, rules: [...rules] };
   if (playerCharacterId) meta.playerCharacterId = playerCharacterId;
   if (coverDataUrl) meta.cover = coverDataUrl;
+  if (source) meta.source = source;
+  if (scriptTags.length) meta.tags = scriptTags;
+  if (workshopMeta) meta.workshop = workshopMeta;
   const branchIdMap = new Map<string, string>(); for (const b of branches) branchIdMap.set(b.id, newId("branch"));
   const turnIdMap = new Map<string, string>(); for (const t of turns) turnIdMap.set(t.id, newId("turn"));
   const seqMap = new Map<number, number>();

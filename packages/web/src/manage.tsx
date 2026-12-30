@@ -457,7 +457,8 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   }
   function saveScript(row: HTMLElement | null) {
     const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
-    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), mode: rv(row, "mode"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover, playerCharacterId: rv(row, "playerCharacterId") }), __t("剧本信息已保存"));
+    const tags = rv(row, "tags").split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 20);
+    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), mode: rv(row, "mode"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover, playerCharacterId: rv(row, "playerCharacterId"), tags }), __t("剧本信息已保存"));
   }
   function sceneCastFromRow(row: HTMLElement | null): string[] {
     const out: string[] = []; row?.querySelectorAll("input[data-cast]").forEach(el => { if ((el as HTMLInputElement).checked) out.push((el as HTMLInputElement).getAttribute("data-cast") || ""); });
@@ -493,6 +494,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         <div className="manage-row" data-row role="tabpanel" id={panelId("script")} aria-labelledby={tabId("script")}><div className="manage-fields">
           <label className="mf-full">{__t("标题")}<input name="title" defaultValue={snap.script.title} /></label>
           <label className="mf-full">{__t("简介（卡片预览一句话）")}<input name="premise" defaultValue={snap.script.premise} /></label>
+          <label className="mf-full">{__t("题材 / 基调标签（逗号分隔，显示在首页卡片）")}<input name="tags" defaultValue={(snap.script.tags || []).join("，")} /></label>
           <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "4px" }}><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>{__t("剧本介绍（Markdown）")}</span><textarea name="intro" defaultValue={snap.script.intro || ""} style={{ minHeight: "160px" }}></textarea><div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".md,.markdown,text/markdown,text/plain" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { const text = await f.text(); const row = inputEl.closest(".manage-row") as HTMLElement | null; const ta = row ? row.querySelector("textarea[name=intro]") as HTMLTextAreaElement | null : null; if (ta) ta.value = text; showToast(__t("已载入 ") + f.name + __t("，点「保存剧本信息」生效")); })(); }} />{__t("载入 Markdown 文件…")}</label><span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{__t("载入后显示在剧本首页介绍页；也支持直接粘贴/编辑")}</span></div></div>
           <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             <span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>{__t("首页封面图片（优先用图片，未设置则用渐变色块）")}</span>
@@ -535,6 +537,12 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
               </label>
               {c.avatar ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateCharacter(scriptId, c.id, { avatar: "" }), __t("头像已移除"))}>{__t("移除头像")}</button> : null}
               <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{__t("png/jpeg/webp/gif，本机压缩为 JPEG（≤2MB）；显示在角色卡、对白头像与在场角色处。")}</span>
+              {(() => { const privateNotes = String((c.profile as Record<string, unknown>).privateNotes || ""); return (
+                <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "4px", flexBasis: "100%" }}>
+                  <label className="mf-full">{__t("人物秘密（仅作者 / 导演可见，我的视角不显示）")}<textarea name="privateNotes" defaultValue={privateNotes} aria-label={__t("人物秘密：") + c.name} rows={2}></textarea></label>
+                  <div><button className="btn sm ghost" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-row") as HTMLElement | null; const ta = row ? row.querySelector("textarea[name=privateNotes]") as HTMLTextAreaElement | null : null; const next = ta ? ta.value : ""; void act(() => api.updateCharacter(scriptId, c.id, { profile: { ...(c.profile as Record<string, unknown>), privateNotes: next } }), __t("人物秘密已保存")); }}>{__t("保存人物秘密")}</button></div>
+                </div>
+              ); })()}
               <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                 <select aria-label={__t("角色卡导出格式：") + c.name} value={cardFormats[c.id] || "png"} onChange={(e) => setCardFormats(prev => ({ ...prev, [c.id]: e.target.value }))} style={{ width: "auto", height: "28px" }}>
                   <option value="png">{__t("PNG 角色卡")}</option><option value="charx">{__t("CHARX 角色卡")}</option><option value="json">CCv3 JSON</option>

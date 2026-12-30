@@ -11,7 +11,7 @@ export interface ThreadSnapshot { id: string; scriptId: string; title: string; s
 export interface FactSnapshot { id: string; scriptId: string; content: string; certainty: number; knownBy: string[] }
 export interface LoreSnapshot { id: string; scriptId: string; title: string; content: string; keys: string[]; constant: boolean }
 export interface LocationSnapshot { id: string; scriptId: string; name: string; description: string; exits: string[]; conditions: string[] }
-export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; cover?: string; playerCharacterId?: string; mode?: "director" | "immersive"; style: string; narratorTone: string; rules: string[] }
+export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; cover?: string; playerCharacterId?: string; mode?: "director" | "immersive"; style: string; narratorTone: string; rules: string[]; source?: "manual" | "demo" | "workshop"; tags?: string[]; workshop?: { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean } }
 export interface ScriptListItem extends ScriptMeta { chapterCount: number; sceneCount: number; characterCount?: number }
 export interface SummaryMeta { scope: "scene" | "chapter"; refId: string; kind: string; fromTurnId: string | null; toTurnId: string | null; fromSeq: number | null; toSeq: number | null; model: string; createdAt: string }
 export type StageBlock = { kind: "narration"; text: string } | { kind: "dialogue"; characterId: string; text: string } | { kind: "action"; text: string };
@@ -31,3 +31,23 @@ export interface UserPersona { name?: string; address?: string; pronouns?: strin
 export interface InnerMonologue { id: string; scriptId: string; branchId: string; sceneId: string; characterId: string; text: string; createdAt: string }
 export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
 export interface RunTurnResult { status: string; turn: TurnSnapshot; diff: StateDiff[]; context: any; errors?: { code: string; message: string }[] }
+
+// ---- M4 剧本工坊（草案 JSON 与 server / engine 同构） ----
+export type WorkshopSection = "public" | "cast" | "scene" | "hidden" | "all";
+export interface WorkshopSeed { idea: string; genres: string[]; tones: string[]; length: "one_chapter_one_scene"; rating: "all" | "teen"; language: "zh" | "en" }
+export interface WorkshopLocationDraft { ref: string; name: string; description: string }
+export interface WorkshopCastDraft { ref: string; name: string; role: string; publicBio: string; personality: string; speechStyle: string; tier: "lead" | "recurring" | "arc" | "bit"; playable: boolean; initialLocationRef: string; mood: string; goals: string[]; inventory: string[]; onstage: boolean }
+export interface WorkshopSceneDraft { title: string; locationRef: string; time: string; mood: string; goal: string; entryCondition: string; exitCondition: string; onstageRefs: string[]; ensemble: string[] }
+export interface WorkshopLoreDraft { ref: string; title: string; content: string; keys: string[]; constant: boolean }
+export interface WorkshopPublicFactDraft { ref: string; content: string; certainty: number }
+export interface WorkshopPublicDraft { title: string; premise: string; intro: string; tags: string[]; style: string; narratorTone: string; rules: string[]; locations: WorkshopLocationDraft[]; cast: WorkshopCastDraft[]; openingScene: WorkshopSceneDraft; starterLore: WorkshopLoreDraft[]; starterFacts: WorkshopPublicFactDraft[] }
+export interface WorkshopHiddenFactDraft { ref: string; content: string; certainty: number; knownByRefs: string[] }
+export interface WorkshopThreadDraft { ref: string; title: string; status: "open" | "advanced" | "resolved" | "abandoned"; note: string; relatedRefs: string[] }
+export interface WorkshopSecretDraft { ref: string; subjectRef: string; text: string; knownByRefs: string[] }
+export interface WorkshopRevealDraft { stage: string; text: string }
+export interface WorkshopHiddenDraft { facts: WorkshopHiddenFactDraft[]; threads: WorkshopThreadDraft[]; secrets: WorkshopSecretDraft[]; revealPlan: WorkshopRevealDraft[] }
+export interface WorkshopDraft { version: 1; draftId: string; seed: WorkshopSeed; public: WorkshopPublicDraft; hidden: WorkshopHiddenDraft }
+export interface WorkshopChecks { isolation: boolean; references: boolean; scene: boolean; cast: boolean; knowledge: boolean }
+export interface WorkshopValidationResult { ok: boolean; errors: string[]; warnings: string[]; publicLeak: boolean; checks: WorkshopChecks }
+export interface WorkshopDrawResult { draft: WorkshopDraft; warnings: string[] }
+export interface WorkshopPublishResult { scriptId: string; branchId: string; firstChapterId: string; firstSceneId: string; warnings?: string[] }

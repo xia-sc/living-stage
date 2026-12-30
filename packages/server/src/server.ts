@@ -20,6 +20,8 @@ import { getPersona, savePersona } from "./persona.ts";
 import { getStrictMode, setStrictMode } from "./strict.ts";
 import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDraft, updateDirectorDraft, confirmDirectorDraft, discardDirectorDraft, DirectorError } from "./director.ts";
 import { exportCharacterCard, contentDispositionHeader } from "./cards.ts";
+import { drawWorkshopDraft, redrawWorkshopDraft, publishWorkshopDraft, WorkshopError } from "./workshop.ts";
+import { normalizeWorkshopSeed, validateWorkshopDraft, type WorkshopSection } from "../../engine/src/workshop.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -360,6 +362,56 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (method === "PUT") { const body = await readJson(req); if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled 需为布尔值"); sendJson(res, 200, { enabled: setStrictMode(repo, body.enabled) }); return; }
       throw new HttpError(405, "方法不允许");
     }
+    // ---- M4 剧本工坊：抽卡 / 重抽 / 校验 / 发布（不写库直到 publish；独立于既有剧本） ----
+    if (seg[1] === "workshop") {
+      const mapWsErr = (e: unknown): never => { if (e instanceof WorkshopError) throw new HttpError(e.status, e.message); throw e; };
+      if (seg.length === 3 && seg[2] === "draw" && method === "POST") {
+        const body = await readJson(req);
+        const seed = normalizeWorkshopSeed(body.seed);
+        if (!seed) throw new HttpError(400, "灵感种子不合法");
+        const isSSE = String(req.headers.accept || "").includes("text/event-stream");
+        const llm = llmFor();
+        if (!isSSE) {
+          try { const r = await drawWorkshopDraft(repo, llm, seed); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive", ...BASE_HEADERS });
+        let closed = false; res.on("close", () => { if (!res.writableEnded) closed = true; });
+        const send = (event: string, payload: unknown) => { if (!closed && !res.writableEnded && !res.destroyed) { try { res.write("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n"); } catch { /* ignore */ } } };
+        try {
+          const r = await drawWorkshopDraft(repo, llm, seed, (phase) => send("phase", { phase }));
+          send("draft", r);
+        } catch (e) {
+          const status = e instanceof WorkshopError ? e.status : 500;
+          send("error", { error: String((e as Error)?.message || e), retryable: status === 502 });
+        } finally { if (!res.writableEnded) { try { res.end(); } catch { /* ignore */ } } }
+        return;
+      }
+      if (seg.length === 3 && seg[2] === "redraw" && method === "POST") {
+        const body = await readJson(req);
+        if (typeof body.section !== "string") throw new HttpError(400, "需要 section");
+        try { const r = await redrawWorkshopDraft(repo, llmFor(), { draft: body.draft, section: body.section as WorkshopSection, locks: body.locks }); sendJson(res, 200, r); } catch (e) { mapWsErr(e); }
+        return;
+      }
+      if (seg.length === 3 && seg[2] === "validate" && method === "POST") {
+        const body = await readJson(req);
+        if (body.myCharacterRef !== undefined && body.myCharacterRef !== null && typeof body.myCharacterRef !== "string") throw new HttpError(400, "myCharacterRef 需为字符串或 null");
+        if (body.mode !== undefined && body.mode !== "immersive" && body.mode !== "director") throw new HttpError(400, "mode 只能是 immersive 或 director");
+        const result = validateWorkshopDraft(body.draft, { myCharacterRef: body.myCharacterRef as string | null | undefined, mode: body.mode as "immersive" | "director" | undefined });
+        sendJson(res, 200, result); return;
+      }
+      if (seg.length === 3 && seg[2] === "publish" && method === "POST") {
+        const body = await readJson(req);
+        const s = getModelSettings(repo);
+        const model = s.summaryModel || s.scribeModel || s.stageModel;
+        try {
+          const r = publishWorkshopDraft(repo, { draft: body.draft, myCharacterRef: body.myCharacterRef as string | null | undefined, mode: body.mode as "immersive" | "director" | undefined, model });
+          sendJson(res, r.status, r.result);
+        } catch (e) { mapWsErr(e); }
+        return;
+      }
+      throw new HttpError(404, "未知接口");
+    }
     if (seg[1] === "scripts" && seg.length === 2 && method === "GET") {
       const scripts = repo.listScripts().map(s => {
         const scenes = repo.listScenes(s.id); const chapters = repo.listChapters(s.id); const characters = repo.listCharacters(s.id);
@@ -415,6 +467,10 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (body.rules !== undefined) {
         const rules = optStringArray(body.rules, "rules", 100, 2000);
         patch.rules = rules ?? [];
+      }
+      if (body.tags !== undefined) {
+        const tags = optStringArray(body.tags, "tags", 20, 40);
+        patch.tags = tags ?? [];
       }
       const meta = await withScriptLock(repo, scriptId, () => repo.updateScriptMeta(scriptId, patch));
       sendJson(res, 200, { script: meta }); return;

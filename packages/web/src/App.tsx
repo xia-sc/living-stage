@@ -14,6 +14,7 @@ import { parseCharacterCardFile, cardDataOf } from "./card-files.ts";
 import { QUICK_DIRECTIONS, characterColor, normalizeStageText } from "./polish.ts";
 import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
+import { Workshop } from "./workshop.tsx";
 import { SPRITE } from "./sprite.ts";
 import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, WrapHintResult } from "./types.ts";
 
@@ -451,7 +452,7 @@ export function App() {
   const [compactNav, setCompactNav] = useState(false);
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [undoneOps, setUndoneOps] = useState<Record<string, boolean>>({});
-  const [view, setView] = useState<"home" | "intro" | "stage">("home");
+  const [view, setView] = useState<"home" | "intro" | "stage" | "workshop">("home");
   const [introId, setIntroId] = useState("");
   const [homeCreating, setHomeCreating] = useState(false);
   const [homeTitle, setHomeTitle] = useState("");
@@ -1122,6 +1123,22 @@ export function App() {
   const modeOf = (s: { mode?: "director" | "immersive" }) => s.mode === "immersive" ? "immersive" : "director";
   const homeShownScripts = scripts.filter(s => homeModeFilter === "all" || modeOf(s) === homeModeFilter);
 
+  if (view === "workshop") {
+    return (
+      <ApiReactContext.Provider value={api}>
+        <Workshop
+          onExit={goHome}
+          onEnterScript={(id) => enterStage(id)}
+          onCreateDemo={() => { setHomeTitle(""); void createScriptFromHome("demo"); }}
+          onCreateBlank={() => { setHomeTitle(""); void createScriptFromHome("blank"); }}
+          theme={theme}
+          onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")}
+          lang={lang}
+          onToggleLang={() => changeLang(lang === "zh" ? "en" : "zh")}
+        />
+      </ApiReactContext.Provider>
+    );
+  }
   if (view !== "stage") {
     const showingIntro = view === "intro" && !!introItem;
     const crumb = showingIntro && introItem ? __t("剧本库 / ") + introItem.title : __t("剧本库");
@@ -1137,7 +1154,9 @@ export function App() {
                 <div className="intro-kicker">{__t("剧本介绍 · SCRIPT INTRODUCTION")}</div>
                 <h1 className="intro-title">{introItem.title}</h1>
                 <div className="intro-meta">
-                  <span className={"pill " + (modeOf(introItem) === "immersive" ? "gold" : "plain")}>{modeOf(introItem) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span><span className="pill plain">{__t("{0}章", [introItem.chapterCount])}</span><span className="pill plain">{__t("{0}场", [introItem.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [introItem.characterCount ?? 0])}</span>
+                  <span className={"pill " + (modeOf(introItem) === "immersive" ? "gold" : "plain")}>{modeOf(introItem) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span>
+                  {introItem.source === "workshop" ? <span className="pill gold">{__t("AI 工坊")}</span> : null}
+                  {(introItem.tags || []).map(tag => <span className="pill plain" key={tag}>{tag}</span>)}<span className="pill plain">{__t("{0}章", [introItem.chapterCount])}</span><span className="pill plain">{__t("{0}场", [introItem.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [introItem.characterCount ?? 0])}</span>
                   {introItem.premise ? <span className="pill gold">{introItem.premise}</span> : null}
                 </div>
                 <div className="intro-actions">
@@ -1175,6 +1194,7 @@ export function App() {
                   <input value={homeTitle} onChange={(e) => setHomeTitle(e.target.value)} placeholder={__t("新剧本标题（可留空）")} aria-label={__t("新剧本标题")} onKeyDown={(e) => { if (e.key === "Enter") void createScriptFromHome("blank"); }} />
                   <button className="btn sm primary" type="button" onClick={() => void createScriptFromHome("blank")}>{__t("新建空白剧本")}</button>
                   <button className="btn sm" type="button" onClick={() => void createScriptFromHome("demo")}>{__t("新建演示剧本")}</button>
+                  <button className="btn sm" type="button" onClick={() => { setHomeCreating(false); setHomeTitle(""); setView("workshop"); }}>{__t("AI 剧本工坊")}</button>
                   <button className="btn sm ghost" type="button" onClick={() => { setHomeCreating(false); setHomeTitle(""); }}>{__t("取消")}</button>
                 </div>
               ) : null}
@@ -1192,7 +1212,7 @@ export function App() {
                       <div className={"script-cover" + (safeImageSrc(s.cover) ? " has-image" : "")}>{safeImageSrc(s.cover) ? <img className="cover-bg" src={safeImageSrc(s.cover)} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">{__t("剧本 · SCRIPT")}</span><span className="cover-title">{s.title}</span></div>
                       <div className="script-body">
                         <div className="script-premise">{s.premise || __t("（还没有简介）")}</div>
-                        <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span><span className="pill plain">{__t("{0}章", [s.chapterCount])}</span><span className="pill plain">{__t("{0}场", [s.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [s.characterCount ?? 0])}</span></div>
+                        <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span>{s.source === "workshop" ? <span className="pill gold">{__t("AI 工坊")}</span> : null}{(s.tags || []).slice(0, 3).map(tag => <span className="pill plain" key={tag}>{tag}</span>)}<span className="pill plain">{__t("{0}章", [s.chapterCount])}</span><span className="pill plain">{__t("{0}场", [s.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [s.characterCount ?? 0])}</span></div>
                         <div className="script-enter-hint"><span>{__t("单击查看介绍")}</span><span>{__t("双击直接进入 →")}</span></div>
                       </div>
                     </button>

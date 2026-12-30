@@ -411,6 +411,9 @@ export class Repo {
     if (typeof patch.cover === "string") { if (patch.cover === "") delete next.cover; else next.cover = patch.cover; }
     if (typeof patch.playerCharacterId === "string") { if (patch.playerCharacterId === "") delete next.playerCharacterId; else next.playerCharacterId = patch.playerCharacterId; }
     if (patch.mode === "director" || patch.mode === "immersive") next.mode = patch.mode;
+    if (patch.source === "manual" || patch.source === "demo" || patch.source === "workshop") next.source = patch.source;
+    if (Array.isArray(patch.tags)) next.tags = patch.tags.map(String).map(s => s.trim()).filter(Boolean).slice(0, 20);
+    if (patch.workshop && typeof patch.workshop === "object" && !Array.isArray(patch.workshop)) next.workshop = patch.workshop as ScriptMeta["workshop"];
     if (typeof patch.style === "string") next.style = patch.style;
     if (typeof patch.narratorTone === "string") next.narratorTone = patch.narratorTone;
     if (Array.isArray(patch.rules)) next.rules = patch.rules.map(String).filter(Boolean);

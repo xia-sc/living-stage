@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1023 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1255 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1036,3 +1036,232 @@
 | 1026 | 调整状态栏宽度 | Resize status panel width |
 | 1027 | 拖动调整宽度（双击恢复默认） | Drag to resize (double-click to reset) |
 | 1028 | 展开全部（{0} 条） | Show all ({0}) |
+| 1029 | 生成失败 | Generation failed |
+| 1030 | 服务器未返回草案 | Server did not return a draft |
+| 1031 | AI 工坊 | AI Workshop |
+| 1032 | AI 剧本工坊 | AI Script Workshop |
+| 1033 | 题材 / 基调标签（逗号分隔，显示在首页卡片） | Genre / tone tags (comma-separated, shown on library card) |
+| 1034 | 人物秘密（仅作者 / 导演可见，我的视角不显示） | Character secret (author/director only; hidden in My View) |
+| 1035 | 人物秘密： | Character secret:  |
+| 1036 | 人物秘密已保存 | Character secret saved |
+| 1037 | 保存人物秘密 | Save character secret |
+| 1038 | 公开引子 | Public premise |
+| 1039 | 会出现在首页与剧本介绍 | Shown on library card and script intro |
+| 1040 | 一句话前提 | One-line premise |
+| 1041 | 公开介绍（Markdown） | Public intro (Markdown) |
+| 1042 | 题材 / 基调标签（逗号分隔） | Genre / tone tags (comma-separated) |
+| 1043 | 规则 / 写作边界（每行一条） | Rules / writing boundaries (one per line) |
+| 1044 | 地点（{0}） | Locations ({0}) |
+| 1045 | 地点名称 | Location name |
+| 1046 | 公开描述 | Public description |
+| 1047 | 公开设定（{0}） | Public lore ({0}) |
+| 1048 | 公开事实（{0} · 所有人物初始已知） | Public facts ({0} · known to all characters initially) |
+| 1049 | 公开事实 | Public fact |
+| 1050 | 人物候选 | Character candidates |
+| 1051 | 只有「可扮演」人物能被选为我的角色 | Only playable characters can be chosen as My Character |
+| 1052 | 可扮演 | Playable |
+| 1053 | NPC · 不可扮演 | NPC · Not playable |
+| 1054 | 姓名 | Name |
+| 1055 | 身份 | Role |
+| 1056 | 公开简介 | Public bio |
+| 1057 | 性格 | Personality |
+| 1058 | 说话风格 | Speech style |
+| 1059 | 初始位置 | Initial location |
+| 1060 | 初始情绪 | Initial mood |
+| 1061 | 初始目标（逗号分隔） | Initial goals (comma-separated) |
+| 1062 | 携带物（逗号分隔） | Inventory (comma-separated) |
+| 1063 | 第一场 | Opening scene |
+| 1064 | 第一章 · 第一场 | Chapter 1 · Scene 1 |
+| 1065 | 场名 | Scene title |
+| 1066 | 群像（逗号分隔） | Ensemble (comma-separated) |
+| 1067 | 进入条件 | Entry condition |
+| 1068 | 退出条件 | Exit condition |
+| 1069 | 初始在场人物 | Initially present characters |
+| 1070 | 隐藏真相 | Hidden truth |
+| 1071 | PRIVATE · 仅作者与导演视角可见 | PRIVATE · Author & Director View only |
+| 1072 | 收起隐藏真相 | Collapse hidden truth |
+| 1073 | 展开隐藏真相 | Expand hidden truth |
+| 1074 | 隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏不会进入公开引子与首页；我的视角只显示线索标题与公开钩子。当前阶段不防技术型读取（快照与开发者工具仍全量）。 | Hidden facts / thread notes / character secrets / reveal plan never enter the public premise or library page; My View only shows thread titles and public hooks. This stage does not defend against technical reads (snapshot and devtools remain complete). |
+| 1075 | 隐藏事实（{0}） | Hidden facts ({0}) |
+| 1076 | 隐藏事实内容 | Hidden fact content |
+| 1077 | 谁知道 | Who knows |
+| 1078 | 隐藏事实知情者 | Hidden fact knowers |
+| 1079 | 锁定此项 | Lock this item |
+| 1080 | 线索真相（{0}） | Thread truths ({0}) |
+| 1081 | 真相备注（我的视角隐藏） | Truth note (hidden in My View) |
+| 1082 | 关联人物 | Related characters |
+| 1083 | 人物秘密（{0}） | Character secrets ({0}) |
+| 1084 | 秘密关于谁 | Secret is about |
+| 1085 | 秘密内容 | Secret text |
+| 1086 | 谁知道（不得含可扮演人物） | Who knows (must exclude playable characters) |
+| 1087 | 揭晓节奏（{0}） | Reveal plan ({0}) |
+| 1088 | 阶段 | Stage |
+| 1089 | 节奏内容 | Reveal text |
+| 1090 | 已抽出一张故事种子卡，可编辑或重抽；确认前不会写入剧本库。 | A seed card was drawn; you can edit or redraw it. Nothing is written to the script library before confirmation. |
+| 1091 | 已取消抽卡，输入已保留。 | Drawing cancelled; your input is kept. |
+| 1092 | 抽卡失败： | Draw failed:  |
+| 1093 | 重抽整张故事卡？当前版本会保存为上一版，已编辑的字段会保留。 | Redraw the whole card? The current version will be kept as the previous version, and edited fields will be preserved. |
+| 1094 | 已重抽：{0}（保留已编辑字段 {1} 处） | Redrawn: {0} (kept {1} edited field(s)) |
+| 1095 | 重抽失败： | Redraw failed:  |
+| 1096 | 已恢复上一版。 | Restored the previous version. |
+| 1097 | 已锁定此项（重抽时保留） | Locked this item (kept on redraw) |
+| 1098 | 已丢弃本地草稿。 | Local draft discarded. |
+| 1099 | 公开引子与隐藏真相隔离（0 处重叠） | Public premise and hidden truth are isolated (0 overlaps) |
+| 1100 | 人物 / 地点 / 线索引用合法 | Character / location / thread references are valid |
+| 1101 | 第一场存在且我的角色初始在场 | The opening scene exists and My Character is initially onstage |
+| 1102 | 我的角色与初始视角有效（只有可扮演人物能被选） | My Character and initial view are valid (only playable characters can be chosen) |
+| 1103 | 初始知识边界正确（玩家初始 knows 不含隐藏事实） | Initial knowledge boundary is correct (player's initial knows exclude hidden facts) |
+| 1104 | 读灵感种子 | Read inspiration seed |
+| 1105 | 写公开引子与人物公开简介 | Write public premise and character bios |
+| 1106 | 搭第一场 | Build the opening scene |
+| 1107 | 分离隐藏真相 | Separate hidden truth |
+| 1108 | 灵感种子 | Inspiration seed |
+| 1109 | 抽卡结果 | Draw result |
+| 1110 | 草案预览 | Draft preview |
+| 1111 | 进入第一场 | Enter opening scene |
+| 1112 | 剧本库 / 工坊 / AI 剧本工坊 | Script Library / Workshop / AI Script Workshop |
+| 1113 | AI 生成 · 可编辑 | AI Generated · Editable |
+| 1114 | 纸 | Paper |
+| 1115 | 夜 | Night |
+| 1116 | 工坊步骤 | Workshop steps |
+| 1117 | 提示（不阻断发布） | Notice (does not block publishing) |
+| 1118 | 不用先写完整设定，先告诉我你想看一个怎样的故事。 | You do not need a full setting yet; just tell me what kind of story you want. |
+| 1119 | 从一个念头出发，AI 抽出一张可编辑的故事种子卡；确认之后才创建剧本并进入第一场。 | Start from a thought; AI draws an editable seed card. A script is created and you enter the opening scene only after you confirm. |
+| 1120 | 一个念头（选填） | A thought (optional) |
+| 1121 | 例如：海港悬疑 + 民国奇谭 | e.g. Harbor mystery + Republic-era occult |
+| 1122 | 题材（最多 2 个，可不选） | Genre (up to 2, optional) |
+| 1123 | 基调（最多 1 个） | Tone (up to 1) |
+| 1124 | 篇幅 | Length |
+| 1125 | 一章一场 · 轻量（MVP） | One chapter, one scene · Light (MVP) |
+| 1126 | 两章 · 完整弧光（规划中） | Two chapters · Full arc (planned) |
+| 1127 | 内容分级 | Content rating |
+| 1128 | 全年龄 | All ages |
+| 1129 | 青春向 | Teen |
+| 1130 | AI 输出语言 | AI output language |
+| 1131 | AI 输出语言（独立于界面语言） | AI output language (independent of UI language) |
+| 1132 | 简体中文 | Simplified Chinese |
+| 1133 | English | English |
+| 1134 | 抽一张故事卡 | Draw a story card |
+| 1135 | 换一个随机点子 | Random idea |
+| 1136 | 从演示剧本开始 | Start from demo script |
+| 1137 | 空白新建 | Blank script |
+| 1138 | 一般 10–30 秒，约 1–2 次摘要档位模型调用；取消会保留输入。 | Usually 10–30 seconds, about 1–2 summary-tier model calls; cancelling keeps your input. |
+| 1139 | 抽卡会生成什么 | What the draw generates |
+| 1140 | 公开引子：标题 / 一句话前提 / 公开介绍 / 标签 / 文风 / 规则 | Public premise: title / one-line premise / public intro / tags / style / rules |
+| 1141 | 人物候选 3–5 位（公开简介；仅部分可扮演） | 3–5 character candidates (public bios; only some are playable) |
+| 1142 | 第一场：地点 / 时间 / 氛围 / 目的 / 在场人物 | Opening scene: location / time / mood / goal / present characters |
+| 1143 | 隐藏真相：隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏 | Hidden truth: hidden facts / thread notes / character secrets / reveal plan |
+| 1144 | 隔离校验：隐藏真相不进入公开引子 | Isolation check: hidden truth never enters the public premise |
+| 1145 | AI 只生成可编辑草案，确认前不写入剧本库，也不动现有剧本。 | AI only generates an editable draft; nothing is written to the script library or existing scripts before confirmation. |
+| 1146 | 最近的本地草稿 | Recent local drafts |
+| 1147 | （未命名） | (untitled) |
+| 1148 | 继续上次草稿 | Resume last draft |
+| 1149 | 丢弃 | Discard |
+| 1150 | 草稿只保存在本机浏览器；发布成功后自动清除。 | Drafts stay in this browser only and are cleared after publishing. |
+| 1151 | 不想抽卡？ | Do not want to draw? |
+| 1152 | 也可以从首页新建空白剧本或演示剧本，或在首页「新建剧本」里选择 AI 剧本工坊。 | You can also create a blank or demo script from the library, or choose AI Script Workshop under New Script. |
+| 1153 | 抽卡结果：可编辑的故事种子卡 | Draw result: an editable story seed card |
+| 1154 | 修改只存在本地草稿；已修改的字段在重抽时会被保留（改回原文自动解锁）。发布前不写正式库。 | Edits live only in the local draft; edited fields are preserved on redraw (changing back to the original unlocks them). Nothing is written to the library before publishing. |
+| 1155 | 重抽中… | Redrawing… |
+| 1156 | 重抽公开引子 | Redraw public premise |
+| 1157 | 重抽人物 | Redraw characters |
+| 1158 | 重抽第一场 | Redraw opening scene |
+| 1159 | 重抽隐藏真相 | Redraw hidden truth |
+| 1160 | 重抽整张 | Redraw whole card |
+| 1161 | 已编辑字段 {0} 处（重抽时保留）：{1} | {0} edited field(s) kept on redraw: {1} |
+| 1162 | 恢复上一版 | Restore previous version |
+| 1163 | 可恢复的上一版：{0} 份 | Previous versions available: {0} |
+| 1164 | 这次，你想成为谁？ | Who do you want to be this time? |
+| 1165 | 本剧本有 {0} 位可扮演人物 · 也可以不设。只有带「可扮演」标记的角色可选；知情 NPC 不可扮演（防选完即剧透）。 | This script has {0} playable character(s) · you may also choose none. Only characters marked Playable can be chosen; informed NPCs are not playable (prevents spoilers on selection). |
+| 1166 | 选择为我的角色 | Choose as My Character |
+| 1167 | 初始位置：{0} · 情绪：{1} | Initial location: {0} · Mood: {1} |
+| 1168 | 不设置我的角色（切为导演视角） | Do not set My Character (use Director View) |
+| 1169 | 重新选择 | Re-select |
+| 1170 | 进入后的默认视角 | Default view after entering |
+| 1171 | 我的视角 · {0} | My View · {0} |
+| 1172 | 导演视角（全知） | Director View (omniscient) |
+| 1173 | 沉浸剧本 · 我的视角（推荐） | Immersive script · My View (recommended) |
+| 1174 | 导演剧本 · 导演视角（全知） | Director script · Director View (omniscient) |
+| 1175 | 我的视角会隐藏：他人档案与隐藏事实 / 人物秘密 / 线索备注（只显示标题与状态）；提示词也会约束不主动揭露。切导演视角会看到全部隐藏设定。 | My View hides: other characters' profiles and hidden facts / character secrets / thread notes (only title and status are shown); prompts also instruct not to reveal proactively. Switching to Director View reveals all hidden settings. |
+| 1176 | 当前阶段不防技术型剧透：快照 / 开发者工具 / 上下文检查器仍为全量；我的视角是体验层软锁。 | This stage does not defend against technical spoilers: snapshot / devtools / context inspector remain complete; My View is a soft experience-layer lock. |
+| 1177 | 导演剧本也可以保留我的角色，但默认导演视角。 | A director script may also keep My Character, but defaults to Director View. |
+| 1178 | 为什么只有可扮演人物可选？ | Why can only playable characters be selected? |
+| 1179 | 初始 knows 含隐藏事实的角色如果可选，玩家选完就会立刻接触真相；工坊把这些角色标为 NPC，只允许不知情、适合代入的角色作为我的角色。 | If a character whose initial knows include hidden facts were selectable, choosing them would reveal the truth immediately; the workshop marks them as NPCs and only allows uninformed, immersive characters as My Character. |
+| 1180 | 落库前的最后一次检查 | Final check before saving to the library |
+| 1181 | 全部内容可在这里再次编辑；确认创建前不会写正式库。创建后进入新剧本第一场（0 回合，不自动写回合、不自动开始演出）。 | All content can be edited again here; nothing is written to the library before confirmation. After creation you enter the new script's opening scene (0 turns, no auto turn, no auto play). |
+| 1182 | 创建前检查 | Pre-publish checks |
+| 1183 | 校验中… | Validating… |
+| 1184 | 校验错误（{0}） | Validation errors ({0}) |
+| 1185 | 不设置（导演视角） | Not set (Director View) |
+| 1186 | 默认视角 | Default view |
+| 1187 | 第一章 · {0} | Chapter 1 · {0} |
+| 1188 | 来源 | Source |
+| 1189 | AI 工坊（workshop） | AI Workshop (workshop) |
+| 1190 | 创建剧本并进入第一场 | Create script and enter opening scene |
+| 1191 | 仅保存为本地草稿 | Save as local draft only |
+| 1192 | 返回修改抽卡 | Back to edit draw |
+| 1193 | 创建后进入新剧本第一场（回合 0），不会自动写回合，也不会自动开始演出。 | After creation you enter the new script's opening scene (turn 0); no turn is written and no play starts automatically. |
+| 1194 | 这次会写入什么 | What will be written |
+| 1195 | 1 本剧本 · 1 章 1 场 | 1 script · 1 chapter, 1 scene |
+| 1196 | {0} 位人物 · {1} 个地点 · {2} 条设定 | {0} characters · {1} locations · {2} lore entries |
+| 1197 | {0} 条线索 · {1} 条隐藏事实 · {2} 条公开事实 | {0} threads · {1} hidden facts · {2} public facts |
+| 1198 | 公开引子进首页；隐藏真相不进首页与人物公开简介 | Public premise goes to the library; hidden truth does not enter the library or public bios |
+| 1199 | 创建完成 | Created |
+| 1200 | 《{0}》已经准备好开场 | "{0}" is ready to open |
+| 1201 | 新剧本已创建，默认进入第一场 · {0}。你可以现在入场，也可以先看看剧本。 | The new script was created; you will enter the opening scene · {0} by default. You can enter now or look at the script first. |
+| 1202 | 未设置 | Not set |
+| 1203 | 当前回合 | Current turn |
+| 1204 | 0 · 尚未写回合 | 0 · No turns yet |
+| 1205 | 尚未发生的事情 | What has not happened |
+| 1206 | 没有自动写第一回合，也没有自动开始连续演出 | No first turn was written automatically, and auto-play did not start |
+| 1207 | 没有替你发消息或替任何角色做决定 | Nothing was sent for you and no character made decisions for you |
+| 1208 | 公开引子已放进首页；隐藏真相未进入首页与人物公开简介 | The public premise is in the library; hidden truth did not enter the library or public character bios |
+| 1209 | 当前阶段不防技术型读取：快照与检查器仍为全量 | This stage does not defend against technical reads: snapshot and inspector remain complete |
+| 1210 | 来源：AI 工坊（workshop）· {0} | Source: AI Workshop (workshop) · {0} |
+| 1211 | 第 {0} 步 / 共 5 步 | Step {0} / 5 |
+| 1212 | 本地草稿 · 自动保存 | Local draft · autosaved |
+| 1213 | 尚未抽卡 | No card drawn yet |
+| 1214 | 已创建 · 尚未写回合 | Created · No turns yet |
+| 1215 | 上一步 | Previous step |
+| 1216 | 保存草稿 | Save draft |
+| 1217 | 正在抽卡… | Drawing… |
+| 1218 | 下一步：选择我的角色 | Next: choose My Character |
+| 1219 | 预览草案 | Preview draft |
+| 1220 | 正在抽卡 | Drawing |
+| 1221 | SEED CARD · DRAFTING | SEED CARD · DRAFTING |
+| 1222 | 正在为你抽一张故事种子卡… | Drawing a story seed card for you… |
+| 1223 | 一般 10–30 秒，约 1–2 次摘要档位模型调用。可以取消并保留输入。 | Usually 10–30 seconds, about 1–2 summary-tier model calls. You can cancel and keep your input. |
+| 1224 | 后台继续 | Continue in background |
+| 1225 | 正在后台抽卡… | Drawing in background… |
+| 1226 | 查看进度 | View progress |
+| 1227 | 确认创建剧本 | Confirm script creation |
+| 1228 | 创建剧本《{0}》？ | Create script "{0}"? |
+| 1229 | 再想想 | Think again |
+| 1230 | 创建并进入 | Create and enter |
+| 1231 | 确认后事务创建 1 章 1 场与初始状态（0 回合 / 0 事件）；失败不会产生半个剧本。 | After confirmation, 1 chapter, 1 scene and initial state are created in a transaction (0 turns / 0 events); failure never leaves half a script. |
+| 1232 | 离开确认 | Leave confirmation |
+| 1233 | 要离开剧本工坊吗？ | Leave the Script Workshop? |
+| 1234 | 当前草案有未发布的内容。可以保存到本机草稿后离开，或直接离开；草稿只保存在本机浏览器。 | The current draft has unpublished content. You can save it as a local draft and leave, or leave directly; drafts stay in this browser only. |
+| 1235 | 保存到本机草稿并离开 | Save local draft and leave |
+| 1236 | 直接离开 | Leave directly |
+| 1237 | 继续编辑 | Keep editing |
+| 1238 | 海港悬疑 | Harbor Mystery |
+| 1239 | 民国奇谭 | Republic-era Occult |
+| 1240 | 山野志怪 | Mountain Folklore |
+| 1241 | 都市怪谈 | Urban Legend |
+| 1242 | 学院推理 | Academy Mystery |
+| 1243 | 旅途群像 | Road Ensemble |
+| 1244 | 冷峻克制 | Stark & Restrained |
+| 1245 | 潮湿宿命 | Damp & Fatalistic |
+| 1246 | 荒诞幽默 | Absurd Humor |
+| 1247 | 温柔奇想 | Gentle Wonder |
+| 1248 | 浓烈戏剧 | Intense Drama |
+| 1249 | 场次人物 | Bit Character |
+| 1250 | 未结 | Open |
+| 1251 | 推进 | Advanced |
+| 1252 | 已解决 | Resolved |
+| 1253 | 搁置 | Abandoned |
+| 1254 | 钩子 | Hook |
+| 1255 | 中段 | Midpoint |
+| 1256 | 反转 | Twist |
+| 1257 | 整张故事卡 | Whole card |

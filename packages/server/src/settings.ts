@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { LLMAdapter } from "./llm.ts";
-import { openAIAdapter } from "./llm.ts";
+import { openAIAdapter, scriptedWorkshopPremiseData, scriptedWorkshopHiddenData } from "./llm.ts";
 import type { Repo } from "./repo.ts";
 
 export interface ModelSettings { baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens: number; reasoning: string }
@@ -129,6 +129,8 @@ export function runtimeScriptedAdapter(): LLMAdapter {
     },
     async performWrapHint() { return { ready: false, reason: "（脚本化演示）本场仍可继续探索，暂不建议收尾", evidence: "" }; },
     async performReview() { return { consistency: { score: 90, issues: [] }, knowledge: { score: 90, issues: [] }, style: { score: 85, issues: [] }, verdict: "pass", summary: "（脚本化评审）10 轮正文未发现确定性异常；人工复核仍建议抽样阅读。" }; },
+    async performWorkshopPremise() { return { data: scriptedWorkshopPremiseData() }; },
+    async performWorkshopTruth() { return { data: scriptedWorkshopHiddenData() }; },
     async performDraft(req) {
       if (req.kind === "chapter") return { draft: { title: "（脚本化）下一章", goal: "继续追查", synopsis: "脚本化适配器生成的章草案，可编辑后确认。" } };
       const chapterId = req.baseChapterId && req.chapters.some(c => c.id === req.baseChapterId) ? req.baseChapterId : (req.chapters[req.chapters.length - 1]?.id || "");

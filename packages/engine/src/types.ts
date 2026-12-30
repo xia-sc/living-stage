@@ -40,7 +40,17 @@ export interface SummaryMeta {
 
 /** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
 export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
-export interface ScriptMeta { id: string; title: string; premise: string; intro?: string; /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string; /** 我的角色：只有用户本人能在「本轮说者」中扮演它，主演出与场记不得替 ta 发言或做决定；未设置则不启用 */ playerCharacterId?: string; /** M2-4 剧本类型：director = 导演剧本（现玩法，缺省）、immersive = 沉浸剧本（以「我的角色」为中心，默认我的视角）；仅类型元数据，不影响既有数据与事件 */ mode?: "director" | "immersive"; style: string; narratorTone: string; rules: string[] }
+export interface WorkshopMeta { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean }
+export interface ScriptMeta {
+  id: string; title: string; premise: string; intro?: string;
+  /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string;
+  /** 我的角色：只有用户本人能在「本轮说者」中扮演它，主演出与场记不得替 ta 发言或做决定；未设置则不启用 */ playerCharacterId?: string;
+  /** M2-4 剧本类型：director = 导演剧本（现玩法，缺省）、immersive = 沉浸剧本（以「我的角色」为中心，默认我的视角）；仅类型元数据，不影响既有数据与事件 */ mode?: "director" | "immersive";
+  style: string; narratorTone: string; rules: string[];
+  /** M4 来源：manual 缺省 / demo 演示 / workshop 剧本工坊（不用 origin，避免与章 / 场 origin 混淆） */ source?: "manual" | "demo" | "workshop";
+  /** M4 题材 / 基调标签 */ tags?: string[];
+  /** M4 剧本工坊来源记录（不参与游玩；随 .lspkg 导出；draftId 用于发布幂等查重） */ workshop?: WorkshopMeta;
+}
 export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null; /** M3-10 章幕背景（preset:… 或图片 data URL）；空 = 无 */ background?: string; /** M3-A 动态章节导演：来源 manual = 手动创建，generated = 草案确认生成 */ origin?: "manual" | "generated" }
 export interface SceneMeta {
   id: string; scriptId: string; chapterId: string; title: string; locationId: string;

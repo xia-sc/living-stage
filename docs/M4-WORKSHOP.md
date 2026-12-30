@@ -1,6 +1,6 @@
 # M4 剧本工坊（Workshop）设计文档
 
-> 状态：**设计已评审定稿（2026-12-30），待实现**。五步流程与原型截图不变；评审修正（starterFacts 归属、secrets 语义、隐藏事实可达、隔离校验口径、发布幂等、重抽基线、第 4 顶层视图、`ScriptMeta.source` 命名）已合入本文。
+> 状态：**设计已评审定稿（2026-12-30），M4 MVP 已实现**（`packages/engine/src/workshop.ts`、`packages/server/src/workshop.ts`、`packages/web/src/workshop.tsx`、`tests/m4-workshop.test.mts`；验收记录见 §16）。五步流程与原型截图不变；评审修正（starterFacts 归属、secrets 语义、隐藏事实可达、隔离校验口径、发布幂等、重抽基线、第 4 顶层视图、`ScriptMeta.source` 命名）已合入本文。
 > 设计图：[design/prototype/m4-workshop.html](../design/prototype/m4-workshop.html)（新文件，**不覆盖**既有 M1 原型 [design/prototype/index.html](../design/prototype/index.html)）；截图见 `design/prototype/shots/m4-workshop-*.png`。
 > 依据：ROADMAP M4「剧本工坊（原候选 B）」轻量版；依赖 M3 已完成的动态章节导演、我的视角、严格知识模式、i18n 等。
 > 评审：2026-12-30 设计评审见 [docs/audit/m4-workshop-design-review-20261230.md](audit/m4-workshop-design-review-20261230.md)（设计通过；8 点修正与 §14 11 项评审意见待产品 owner 定稿后实现）。
@@ -126,7 +126,7 @@
 ### 5.4 ③ 我的角色（设计图 screen-3）
 
 - 标题「这次，你想成为谁？」；说明「本剧本有 1 位可扮演人物 · 也可以不设」；顶部说明选我的角色后的默认视角与体验层软锁。
-- 人物候选（4 位，2×2）：**只有带 `playable` 标记的角色可选**。示例中沈砚金色选中态 +「我的角色」徽章 + 初始位置 / 目标 / 情绪；白禾、周伯川、陆晚舟为 NPC（灰置禁用，标「NPC · 不可扮演」）。防剧透约束：`playable` 只标给初始 knows 不含隐藏事实、适合玩家代入的角色；白禾 / 周伯川知道隐藏事实、陆晚舟知道账本真相，若可选会「选完即剧透」，故示例禁用（理由见说明卡）。是否放宽为「可扮演但需剧透确认」列入 §14 待确认。
+- 人物候选（4 位，2×2）：**只有带 `playable` 标记的角色可选**。示例中沈砚金色选中态 +「我的角色」徽章 + 初始位置 / 目标 / 情绪；白禾、周伯川、陆晚舟为 NPC（灰置禁用，标「NPC · 不可扮演」）。防剧透约束：`playable` 只标给初始 knows 不含任何隐藏事实、适合玩家代入的角色；白禾 / 周伯川知道隐藏事实、陆晚舟知道账本真相，若可选会「选完即剧透」，故示例禁用（理由见说明卡）；MVP 不放开知情角色（§14 #9）。
 - 可扮演候选与 NPC 区别、`playable` 校验见 §7.2 / §8.3；导演剧本可与我的角色组合（保留角色但默认导演视角）。
 - 右侧「进入后的默认视角」卡：`DEFAULT VIEW` + `我的视角 · 沈砚`；说明我的视角隐藏内容：他人隐藏事实与秘密 / 线索备注（只显示标题与状态）/ 提示词不主动揭露；剧本类型单选：「沉浸剧本 · 我的视角（推荐）」/「导演剧本 · 导演视角（全知）」；切换导演视角确认说明卡；软锁提示「当前阶段不防技术型剧透（快照 / 开发者工具 / 检查器仍全量）」。按钮「不设置我的角色（切为导演视角）」/「重新选择沈砚为我的角色」。
 - 选择影响（原型已联动）：选沈砚 → 默认 `mode=immersive`、`playerCharacterId=shen`、`我的视角 · 沈砚`；手动改「导演剧本」→ 保留我的角色但默认「导演视角（全知）」；不设我的角色 → 沉浸单选禁用、强制导演视角；第 4 步草案 / 确认弹层 / 成功页同步显示。进入第一场沿用现有顶栏「我的视角 / 导演视角」切换与确认。
@@ -152,7 +152,7 @@
 - 成功页：eyebrow `STEP 05 · 创建完成` + 成功图标；标题「《退潮之后》已经准备好开场」；副标题「新剧本已创建，默认进入第一场 · 潮汐钟楼。你可以现在入场，也可以先看看剧本。」；四格摘要（我的角色 沈砚 · 主演 / 默认视角 我的视角 · 沈砚 / 第一场 第一章 · 潮汐钟楼 / 当前回合 0 · 未写回合）；第一场场景预览（回合 0 · 等待开场；开场钩子文本）；「尚未发生的事情」说明（没有自动写第一回合 / 自动开始连续演出 / 替你发消息；AI 生成内容标注来源：AI 工坊 · 可编辑；公开引子已放进首页、隐藏真相未进首页与人物公开简介；当前阶段不防技术型读取的说明）；来源行「AI 工坊（workshop）· 种子 wd-7f3a21c · 草案 v1」。
 - 按钮：「进入第一场」主按钮（进入现有舞台；第一场 0 回合，等待用户第一句，或由现有舞台提供「让 AI 演开场」）；「打开剧本资料」「返回剧本库」次按钮。
 - 不自动生成开场回合（设计决定）：种子是静态结构 + 初始状态，零回合起步；若以后在发布检查里显式勾选「由开场白生成初始回合」才写入第 1 回合——MVP 不做，避免伪造历史 / 破坏只追加语义。
-- 来源可在首页卡片 / 编辑器标注（建议 `origin: workshop`）；原型不真实创建数据，「进入第一场」等按钮以 toast 示意。
+- 来源可在首页卡片 / 编辑器标注（`ScriptMeta.source = "workshop"`）；原型不真实创建数据，「进入第一场」等按钮以 toast 示意。
 
 ## 6. 设计图与视觉规范
 
@@ -369,4 +369,10 @@
 
 - 评审记录：[docs/audit/m4-workshop-design-review-20261230.md](audit/m4-workshop-design-review-20261230.md)（2026-12-30 通过，§14 已定稿）。
 
-> 注：§14 已确认，开始按本稿实现 M4 剧本工坊 MVP；实现细节可再按代码现状微调，但不再改变信息边界与已确认决策。
+> 注：§14 已确认，按本稿实现 M4 剧本工坊 MVP；实现细节可再按代码现状微调，但不再改变信息边界与已确认决策。
+
+## 16. 实现与验收记录（2026-12-30）
+
+- **实现**：`packages/engine/src/workshop.ts`（归一化 / 校验 / 隔离 / playable 兜底 / 公开预览）、`packages/server/src/workshop.ts`（抽卡 / 重抽合并 / 发布事务与幂等）、`packages/server/src/llm.ts`（`performWorkshopPremise? / performWorkshopTruth?` + 提示词 + 脚本化草案）、`packages/server/src/server.ts`（`/api/workshop/draw|redraw|validate|publish`）、`packages/web/src/workshop.tsx` + `styles.css`（五步流程、本地草稿、离开确认、四语言文案 `__t` / `i18n-en.ts` / glossary）、`manage.tsx`（剧本 `tags`、人物 `privateNotes`）、`App.tsx`（第 4 视图 `workshop` 与首页入口）、`types.ts`（`ScriptMeta.source / tags / workshop`）、`repo.ts`（`updateScriptMeta` 合并新字段）、`package.ts`（`SCRIPT_FIELDS` / manifest / 往返保留）。
+- **自动化**：`tests/m4-workshop.test.mts`（7 组：纯函数归一化；校验 / 隔离 / 引用 / playable / 可达性 warning；playable 兜底与预览、提示词；HTTP 抽卡 JSON + SSE + 重试 + 失败不落库 + 适配器缺失 501；重抽单区 + locks 保留 + 隐藏项锁 + 非法草案 400；校验端点 + 发布事务 / 幂等 / 方向校验 / 标签 PATCH；`.lspkg` 往返保留 source / tags / workshop）。`npm test`、`npm run typecheck`、`npm run build:web` 通过。
+- **边界**：MVP 只做一章一场 + 0 回合 0 事件；不生成封面 / 开场回合；不防技术型读取（体验层软锁）；草稿只在本机 localStorage；真实模型冒烟（固定 3 个 seed + 人工复核）按 §11.2 另开任务执行。
