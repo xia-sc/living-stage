@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postTurnStream, setActiveBranch } from "./api.ts";
+import { api, downloadAdventure, downloadScriptPackage, importScriptPackage, postAutoRun, postTurnStream, setActiveBranch } from "./api.ts";
 import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshipsForView, resolvePlayerView, visibleDiffRows, visibleFactsForView, visibleOthersForView, visibleThreadsForView } from "./view.ts";
 import type { ViewMode } from "./view.ts";
 import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.ts";
@@ -242,6 +242,77 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
     </Modal>
   );
 }
+function AutoRunModal({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, onChanged }: { scriptId: string; sceneId: string; sceneTitle: string; isPlayerView: boolean; onClose: () => void; onChanged: () => Promise<void> | void }) {
+  const [maxTurns, setMaxTurns] = useState(3);
+  const [stopOnGoal, setStopOnGoal] = useState(true);
+  const [phase, setPhase] = useState<"setup" | "running" | "done">("setup");
+  const [runId, setRunId] = useState("");
+  const [current, setCurrent] = useState(0);
+  const [turnsRun, setTurnsRun] = useState(0);
+  const [stopReason, setStopReason] = useState("");
+  const [goalHint, setGoalHint] = useState<WrapHintResult | null>(null);
+  const [error, setError] = useState("");
+  const [stopping, setStopping] = useState(false);
+  const runningRef = useRef(false);
+  const runIdRef = useRef("");
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+  async function stopRun() {
+    if (!runningRef.current || !runIdRef.current || stopping) return;
+    setStopping(true);
+    try { await api.stopAutoRun(scriptId, runIdRef.current); } catch { /* 可能已经自然结束 */ }
+    finally { if (mountedRef.current) setStopping(false); }
+  }
+  function requestClose() {
+    if (runningRef.current) { void stopRun(); return; }
+    onClose();
+  }
+  async function startRun() {
+    if (runningRef.current) return;
+    setPhase("running"); setError(""); setStopReason(""); setGoalHint(null); setCurrent(0); setTurnsRun(0); setRunId(""); runIdRef.current = ""; runningRef.current = true;
+    let stopped = false;
+    try {
+      await postAutoRun(scriptId, { sceneId, maxTurns, stopOnGoal, view: isPlayerView ? "player" : "director" }, (ev, data) => {
+        if (!mountedRef.current) return;
+        if (ev === "start") { runIdRef.current = String(data.runId || ""); setRunId(runIdRef.current); }
+        else if (ev === "turn") { setCurrent(Number(data.index || 0)); setTurnsRun(Number(data.index || 0)); void onChanged(); }
+        else if (ev === "stop") { stopped = true; runningRef.current = false; setPhase("done"); setTurnsRun(Number(data.turnsRun || 0)); setStopReason(String(data.reason || "")); if (data.goalHint) setGoalHint(data.goalHint as WrapHintResult); if (data.error) setError(String(data.error)); void onChanged(); }
+      });
+      if (!stopped && runningRef.current) { runningRef.current = false; if (mountedRef.current) setPhase("done"); }
+    } catch (e) { runningRef.current = false; if (mountedRef.current) { setError("自动演出失败：" + (e as Error).message); setPhase("done"); } }
+  }
+  const reasonText = stopReason === "goal" ? "场景目标达成（可收尾建议返回可收尾）" : stopReason === "max" ? "达到最大回合数" : stopReason === "aborted" ? "用户已停止" : stopReason === "scene-done" ? "本场已结束或不可用" : stopReason === "error" ? "回合失败" : stopReason;
+  const footer = phase === "setup"
+    ? <><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" onClick={() => void startRun()}>开始自动演出</button></>
+    : phase === "running"
+      ? <button className="btn primary" type="button" disabled={stopping} onClick={() => void stopRun()}>{stopping ? "正在停止…" : "停止自动演出"}</button>
+      : <button className="btn primary" type="button" onClick={onClose}>关闭</button>;
+  return (
+    <Modal wide title="连续自动演出" sub={sceneTitle + " · AI 连演数回合；硬停止：最大回合 / 场景目标达成 / 用户打断"} onClose={requestClose} footer={footer}>
+      {phase === "setup" ? (<div>
+        <div className="field"><label htmlFor="autoMaxTurns">最大回合数（硬停止）</label>
+          <select id="autoMaxTurns" className="input" aria-label="自动演出最大回合数" value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} 回合</option>)}</select>
+          <div className="help">达到上限立即停止，不会再发起下一回合（可选 1–5）。</div></div>
+        <div className="field"><span className="flabel">停止条件</span>
+          <label className="check-row"><input type="checkbox" checked={stopOnGoal} onChange={(e) => setStopOnGoal(e.target.checked)} aria-label="可收尾建议返回可收尾时停止" /><span>场景目标达成：每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响）</span></label>
+          <div className="help">其他硬停止：用户点击「停止自动演出」、回合失败 / 未通过校验、本场已结束或不可用。自动回合的说者固定为导演指令，不会替你的角色发言；每回合正常写入历史与事件，可用回退 / 分支 / 回合编辑处理。开启严格知识模式时会自动按角色分别调用。</div></div>
+      </div>) : phase === "running" ? (<div>
+        <div className="boot" role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span>正在自动演出：第 {current || 1}/{maxTurns} 回合…（已完成 {turnsRun} 回合）</div>
+        <div className="insp-note">点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭弹层（Esc / 点击遮罩）在运行中等同于停止，不会直接关闭。</div>
+        <div className="help" style={{ marginTop: "8px" }}>运行 ID：{runId || "等待开始…"} · 每个回合完成后舞台会刷新。</div>
+      </div>) : (<div>
+        <div className="auto-run-result">
+          <strong>已完成 {turnsRun} 回合</strong>
+          <span>停止原因：{reasonText}</span>
+        </div>
+        {goalHint ? <div className="wrap-hint ready" style={{ marginTop: "10px" }}><div className="wrap-hint-head"><strong>可考虑收尾</strong><span className="pill plain">{goalHint.cached ? "缓存 · 未再次评估" : "第 " + goalHint.count + "/" + goalHint.maxHints + " 次评估"}</span></div><p className="wrap-hint-reason">{goalHint.hint.reason}</p>{goalHint.hint.evidence ? <p className="wrap-hint-evidence">依据：{goalHint.hint.evidence}</p> : null}<p className="wrap-hint-note">本场未自动结束；如需收尾，请关闭本弹层后在舞台点击「结束本场」并确认。</p></div> : null}
+        {error ? <div className="error-banner" role="alert" style={{ marginTop: "10px" }}>{error}</div> : null}
+        <div className="insp-note" style={{ marginTop: "10px" }}>自动演出已停止。每回合已写入历史与事件，可用回退 / 分支 / 回合编辑调整。</div>
+      </div>)}
+    </Modal>
+  );
+}
+
 export function App() {
   const [scripts, setScripts] = useState<ScriptListItem[]>([]);
   const [scriptId, setScriptId] = useState<string>("");
@@ -286,6 +357,7 @@ export function App() {
   const [showEditor, setShowEditor] = useState(false);
   const [showAddChar, setShowAddChar] = useState(false);
   const [endSceneOpen, setEndSceneOpen] = useState(false);
+  const [autoRunOpen, setAutoRunOpen] = useState(false);
   const [regenTurnId, setRegenTurnId] = useState<string | null>(null);
   const [branchId, setBranchId] = useState("");
   const [editTurnId, setEditTurnId] = useState<string | null>(null);
@@ -305,14 +377,14 @@ export function App() {
     setComposerMode("act"); setMonologues([]);
     if (!same) { setSnap(null); setSceneId(""); }
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
-    setScriptId(id); setDrawer(null); setDialog(null); setRailOpen(false); setMobileNav(false); setView("stage");
+    setScriptId(id); setDrawer(null); setDialog(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setView("stage");
     if (same) void loadSnapshot(id, "").catch(e => setError("加载剧本失败：" + (e as Error).message));
   }
   function goHome() {
     resetSuggestions(); resetWrapHint();
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
-    setView("home"); setIntroId(""); setDrawer(null); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
+    setView("home"); setIntroId(""); setDrawer(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
     if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
     void reloadScripts();
   }
@@ -352,7 +424,7 @@ export function App() {
   async function selectBranch(nextBranchId: string) {
     const prev = branchId;
     resetSuggestions(); resetWrapHint();
-    setDialog(null); setDrawer(null); setEditTurnId(null);
+    setDialog(null); setDrawer(null); setEditTurnId(null); setAutoRunOpen(false);
     try { await loadSnapshot(scriptId, nextBranchId); showToast("已切换分支"); }
     catch (e) {
       setActiveBranch(prev);
@@ -1041,7 +1113,7 @@ export function App() {
                   <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label={composerIsMonologue ? "保存心声（仅你可见）" : "发送本轮输入"}><Icon name="arrow-up" /></button>
                 </div>
               </form>
-              <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · {sceneDone ? "本场已结束" : "本场进行中"}</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={"行动建议" + (suggestionsOn ? "已开启，点击关闭" : "已关闭，点击开启")}>行动建议：{suggestionsOn ? "开" : "关"}</button></> : null}</span></div>
+              <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · {sceneDone ? "本场已结束" : "本场进行中"}</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={"行动建议" + (suggestionsOn ? "已开启，点击关闭" : "已关闭，点击开启")}>行动建议：{suggestionsOn ? "开" : "关"}</button></> : null} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label="连续自动演出">自动演出</button></span></div>
             </div>
           </section>
 
@@ -1240,6 +1312,7 @@ export function App() {
       {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); resetWrapHint(); }} showToast={showToast} /> : null}
+      {autoRunOpen && scene ? <AutoRunModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} isPlayerView={isPlayerView} onClose={() => setAutoRunOpen(false)} onChanged={async () => { await loadSnapshot(scriptId); }} /> : null}
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}

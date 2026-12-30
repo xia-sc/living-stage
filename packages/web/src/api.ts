@@ -78,6 +78,7 @@ export const api = {
   updateFact: (id: string, factId: string, payload: Record<string, unknown>) => request<any>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/facts/" + encodeURIComponent(factId), payload),
   createBranch: (id: string, payload: { name?: string; fromSeq?: number }) => request<{ branch: any; branches: any[]; mainBranchId: string }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/branches", payload),
   rollbackTo: (id: string, seq: number) => request<{ ok: boolean; seq: number; event: any; diff: StateDiff[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/rollback", { seq }),
+  stopAutoRun: (id: string, runId: string) => request<{ ok: boolean; cancelled: boolean }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/auto-run/stop", { runId }),
   replay: (id: string, seq: number) => request<{ seq: number; state: any; eventCount: number; branchId: string }>("GET", "/api/scripts/" + encodeURIComponent(id) + "/replay?seq=" + encodeURIComponent(String(seq))),
   updateTurn: (id: string, turnId: string, patch: { blocks?: unknown[] }) => request<{ turn: any }>("PATCH", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId), patch),
   recomputeTurn: (id: string, turnId: string) => request<{ ok: boolean; turn: any; event: any; diff: StateDiff[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turnId) + "/recompute", {}),
@@ -112,6 +113,29 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
   }
   if (!result) throw new ApiError("服务器未返回结果", 500);
   return result;
+}
+
+/** M3 生态：连续自动演出（SSE：start / turn / stop）。每收到一个事件调用 onEvent；流结束 resolve。失败抛 ApiError。 */
+export async function postAutoRun(id: string, body: { sceneId: string; maxTurns: number; stopOnGoal: boolean; view?: "player" | "director" }, onEvent: (event: string, data: any) => void): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
+  if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
+  const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/auto-run", { method: "POST", headers, body: JSON.stringify(body) });
+  if (!res.ok) { let msg = "HTTP " + res.status; try { const j = await res.json(); msg = j.error || msg; } catch { /* ignore */ } throw new ApiError(msg, res.status); }
+  if (!res.body) throw new ApiError("自动演出没有返回事件流", 500);
+  const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
+  for (;;) {
+    const chunk = await reader.read(); if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf("\n\n")) >= 0) {
+      const frame = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+      let event = "message"; let dataLine = "";
+      for (const line of frame.split("\n")) { if (line.startsWith("event: ")) event = line.slice(7).trim(); else if (line.startsWith("data: ")) dataLine += line.slice(6); }
+      if (!dataLine) continue;
+      let payload: any; try { payload = JSON.parse(dataLine); } catch { continue; }
+      onEvent(event, payload);
+    }
+  }
 }
 
 /** 下载私有剧本包 .lspkg（ZIP：多 JSON + assets；整本剧本）。 */

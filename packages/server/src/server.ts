@@ -26,6 +26,8 @@ function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof 
 const TIERS: CharacterTier[] = ["lead", "recurring", "arc", "bit"];
 function validTier(v: unknown): CharacterTier | null { return TIERS.includes(v as CharacterTier) ? (v as CharacterTier) : null; }
 function nextTier(t: CharacterTier): CharacterTier | null { const order: CharacterTier[] = ["bit", "arc", "recurring", "lead"]; const i = order.indexOf(t); return i >= 0 && i < order.length - 1 ? order[i + 1]! : null; }
+const AUTO_RUN_MAX_TURNS = 5;
+const autoRuns = new Map<string, { scriptId: string; cancelled: boolean }>();
 
 
 function worldbookEntries(raw: unknown): { title: string; content: string; keys: string[]; constant: boolean }[] {
@@ -294,6 +296,60 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       sendJson(res, 201, { branch: { id: created.id, scriptId, name: created.name, fromSeq: created.fromSeq, parentBranchId: created.parentBranchId, createdAt: created.createdAt }, branches: repo.listBranches(scriptId), mainBranchId: repo.getMainBranch(scriptId).id }); return;
     }
 
+    // ---- M3 生态：连续自动演出（SSE：start / turn / stop；硬停止：最大回合 / 可收尾建议 ready / 用户停止 / 回合失败 / 本场结束）----
+    if (seg[3] === "auto-run" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req);
+      const sceneId = String(body.sceneId || "");
+      const liveScene = sceneId ? repo.getScene(scriptId, sceneId) : null;
+      if (!liveScene) throw new HttpError(404, "场次不存在：" + sceneId);
+      if (liveScene.state === "done") throw new HttpError(400, "本场已结束，不能自动演出");
+      const maxRaw = body.maxTurns === undefined ? 3 : Number(body.maxTurns);
+      if (!Number.isInteger(maxRaw) || maxRaw < 1 || maxRaw > AUTO_RUN_MAX_TURNS) throw new HttpError(400, "maxTurns 需为 1–" + AUTO_RUN_MAX_TURNS + " 的整数");
+      const maxTurns = maxRaw;
+      const stopOnGoal = body.stopOnGoal !== false;
+      const viewPlayer = body.view === "player";
+      const runId = "auto-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+      const state = { scriptId, cancelled: false }; autoRuns.set(runId, state);
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive" });
+      let clientClosed = false;
+      res.on("close", () => { if (!res.writableEnded) clientClosed = true; });
+      const send = (event: string, payload: unknown) => { if (!res.writableEnded && !res.destroyed) res.write("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n"); };
+      let turnsRun = 0; let reason = "max"; let errorMsg = ""; let goalHint: Awaited<ReturnType<typeof askWrapHint>> | null = null;
+      send("start", { runId, maxTurns, stopOnGoal, sceneId: liveScene.id, sceneTitle: liveScene.title });
+      try {
+        for (let i = 0; i < maxTurns; i++) {
+          if (state.cancelled || clientClosed) { reason = "aborted"; break; }
+          const nowScene = repo.getScene(scriptId, liveScene.id);
+          if (!nowScene || nowScene.state === "done") { reason = nowScene ? "scene-done" : "error"; if (!nowScene) errorMsg = "场次已被删除"; break; }
+          const autoInput = "自动演出（第 " + (i + 1) + "/" + maxTurns + " 回合）：延续当前情境，让在场角色自然行动或回应，推动本场目的" + (nowScene.goal ? "（" + nowScene.goal + "）" : "") + "；不要替玩家角色做决定或发言。";
+          let result: Awaited<ReturnType<TurnRunner["runTurn"]>> | null = null;
+          try { result = await new TurnRunner(repo, llmFor()).runTurn({ scriptId, branchId: branch.id, sceneId: liveScene.id, speaker: "director", input: autoInput, playerView: viewPlayer }); }
+          catch (e) { errorMsg = String((e as Error).message || e); reason = "error"; break; }
+          if (!result) { reason = "error"; errorMsg = "没有返回回合结果"; break; }
+          turnsRun = i + 1;
+          send("turn", { index: turnsRun, maxTurns, status: result.status, turn: result.turn, diff: result.diff, errors: result.errors || [] });
+          if (state.cancelled || clientClosed) { reason = "aborted"; break; }
+          if (result.status !== "ok") { reason = "error"; errorMsg = (result.errors || []).map(e => e.message).join("；") || result.status; break; }
+          if (stopOnGoal && llmFor().performWrapHint) {
+            try { const wh = await askWrapHint(repo, llmFor(), scriptId, branch.id, liveScene.id); if (wh.hint.ready) { goalHint = wh; reason = "goal"; break; } } catch { /* 评估失败不阻断自动演出 */ }
+            if (state.cancelled || clientClosed) { reason = "aborted"; break; }
+          }
+          if (turnsRun >= maxTurns) { reason = "max"; break; }
+          await new Promise<void>(r => setTimeout(r, 30));
+        }
+      } finally { autoRuns.delete(runId); }
+      send("stop", { reason, turnsRun, maxTurns, ...(goalHint ? { goalHint } : {}), ...(errorMsg ? { error: errorMsg } : {}) });
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    if (seg[3] === "auto-run" && seg.length === 5 && seg[4] === "stop" && method === "POST") {
+      const body = await readJson(req);
+      const runId = String(body.runId || "");
+      const run = autoRuns.get(runId);
+      if (!run || run.scriptId !== scriptId) throw new HttpError(404, "自动演出已结束或不存在");
+      run.cancelled = true;
+      sendJson(res, 200, { ok: true, cancelled: true }); return;
+    }
     // ---- 回合 ----
     if (seg[3] === "turns" && (seg.length === 4 || (seg.length === 5 && seg[4] === "stream")) && method === "POST") {
       const body = await readJson(req);
