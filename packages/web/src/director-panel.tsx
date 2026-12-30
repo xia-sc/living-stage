@@ -1,7 +1,7 @@
 // M3-A 动态章节导演：草案（未确认不入章场 / 回合 / 事件）——生成、重抽、编辑、确认落库、废弃。
 import { t as __t } from "./i18n.ts";
 import { useEffect, useState } from "react";
-import { api } from "./api.ts";
+import { useApi } from "./api.ts";
 import type { ChapterDraftPayload, ChapterSnapshot, DirectorDraft, SceneDraftPayload, ScriptSnapshot } from "./types.ts";
 
 function draftTitle(d: DirectorDraft): string {
@@ -10,6 +10,7 @@ function draftTitle(d: DirectorDraft): string {
 }
 
 export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const api = useApi();
   const [drafts, setDrafts] = useState<DirectorDraft[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [busy, setBusy] = useState("");

@@ -54,7 +54,7 @@ test("M3 评审 ① 固定 10 轮输入 + 确定性检查：替玩家发言、�
 });
 
 const reviewReq: ReviewRequest = {
-  script: demoInput().meta as any, scene: { ...demoInput().scenes[0]!, scriptId: "demo-wuhang", order: 0, state: "open", summary: "" } as any,
+  script: demoInput().meta as any, scene: { ...demoInput().scenes![0]!, scriptId: "demo-wuhang", order: 0, state: "open", summary: "" } as any,
   playerName: "雷伊", playerKnownFacts: ["账本藏在灯塔地窖"], playerHiddenFacts: ["钥匙是钟楼的", "门锁被换过"],
   knownByCharacter: [{ id: "mira", name: "米拉", knownFacts: ["钥匙是钟楼的"] }, { id: "sela", name: "塞拉斯", knownFacts: ["门锁被换过"] }],
   hiddenThreadNotes: ["账本藏在灯塔地窖；钥匙却在钟楼。"],

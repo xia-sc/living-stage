@@ -54,6 +54,7 @@ export async function generateSceneSummary(repo: Repo, llm: LLMAdapter, scriptId
   const scene = repo.getScene(scriptId, sceneId); if (!scene) throw new Error("场次不存在：" + sceneId);
   if (!llm.performSummary) throw new Error("当前模型适配器不支持摘要生成");
   const branch = branchId ? repo.getBranch(branchId) : repo.getMainBranch(scriptId); if (!branch) throw new Error("分支不存在");
+  if (branch.scriptId !== scriptId) throw new Error("分支不属于该剧本");
   const turns = usableTurns(repo, branch.id, sceneId);
   if (!turns.length) throw new Error("本场还没有可用回合，无法生成摘要");
   const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
@@ -63,20 +64,20 @@ export async function generateSceneSummary(repo: Repo, llm: LLMAdapter, scriptId
   return { text, meta };
 }
 
-/** 生成并保存一章的最终摘要：优先用各场已生成的摘要，缺失则用该场可用回合正文；来源区间覆盖本章全部可用回合。 */
+/** 生成并保存一章的最终摘要：只用当前分支各场可用回合正文（不混用剧本级场摘要），来源区间覆盖本章当前分支全部可用回合。 */
 export async function generateChapterSummary(repo: Repo, llm: LLMAdapter, scriptId: string, chapterId: string, branchId?: string): Promise<SummaryResult> {
   const script = repo.getScript(scriptId); if (!script) throw new Error("剧本不存在：" + scriptId);
   const chapter = repo.listChapters(scriptId).find(c => c.id === chapterId); if (!chapter) throw new Error("章不存在：" + chapterId);
   if (!llm.performSummary) throw new Error("当前模型适配器不支持摘要生成");
   const branch = branchId ? repo.getBranch(branchId) : repo.getMainBranch(scriptId); if (!branch) throw new Error("分支不存在");
+  if (branch.scriptId !== scriptId) throw new Error("分支不属于该剧本");
   const scenes = repo.listScenes(scriptId).filter(s => s.chapterId === chapterId);
   const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
   const parts: string[] = []; const allTurns: TurnRecord[] = [];
   for (const sc of scenes) {
     const turns = usableTurns(repo, branch.id, sc.id); allTurns.push(...turns);
-    const finalMeta = repo.getSummaryMeta(scriptId, "scene", sc.id, "final");
-    const body = sc.summary && sc.summary.trim() && finalMeta ? sc.summary.trim() : (turns.length ? renderTurnText(turns, names) : (sc.summary || "").trim());
-    if (body) parts.push("【场次：" + sc.title + "】\n" + body);
+    // P2-12：章摘要只用当前分支的可用回合正文；scenes.summary 是剧本级（可能来自其它分支），不得与当前分支区间混用。
+    if (turns.length) parts.push("【场次：" + sc.title + "】\n" + renderTurnText(turns, names));
   }
   if (!parts.length) throw new Error("本章还没有可总结的场次内容");
   const res = await llm.performSummary({ script, kind: "chapter", title: chapter.title, goal: [chapter.goal, chapter.synopsis].filter(Boolean).join("｜"), inputText: clipForSummary(parts.join("\n\n")) });
@@ -141,6 +142,7 @@ export async function generateSceneRecap(repo: Repo, llm: LLMAdapter, scriptId: 
   if (scene.state !== "done") throw new Error("本场尚未结束，不能生成场末回顾");
   if (!llm.performSummary) throw new Error("当前模型适配器不支持摘要生成");
   const branch = branchId ? repo.getBranch(branchId) : repo.getMainBranch(scriptId); if (!branch) throw new Error("分支不存在");
+  if (branch.scriptId !== scriptId) throw new Error("分支不属于该剧本");
   const turns = usableTurns(repo, branch.id, sceneId);
   if (!turns.length) throw new Error("本场还没有可用回合，无法生成第一人称回顾");
   const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
@@ -160,6 +162,7 @@ export async function generateChapterRecap(repo: Repo, llm: LLMAdapter, scriptId
   if (!ended) throw new Error("本章尚未结束，不能生成章末回顾");
   if (!llm.performSummary) throw new Error("当前模型适配器不支持摘要生成");
   const branch = branchId ? repo.getBranch(branchId) : repo.getMainBranch(scriptId); if (!branch) throw new Error("分支不存在");
+  if (branch.scriptId !== scriptId) throw new Error("分支不属于该剧本");
   const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
   const parts: string[] = []; const allTurns: TurnRecord[] = [];
   for (const sc of chapterScenes) {

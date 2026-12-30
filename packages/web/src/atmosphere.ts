@@ -1,4 +1,5 @@
 // M3-10 场景氛围层：内置背景素材（本地 SVG data URL，无外链）与环境音预设。
+import { safeImageSrc } from "./safe.ts";
 export interface BackgroundPreset { id: string; label: string; value: string; image: string }
 export interface AmbientPreset { id: "fog" | "rain" | "drone"; label: string }
 export type AmbientPresetId = AmbientPreset["id"];
@@ -18,8 +19,9 @@ export function backgroundImageFor(value?: string | null): string {
   const v = String(value || "").trim();
   if (!v) return "";
   if (v.startsWith("preset:")) { const p = BACKGROUND_PRESETS.find(x => x.value === v); return p ? "url(\"" + p.image + "\")" : ""; }
-  if (/^data:image\/(png|jpeg|webp|gif);base64,/.test(v)) return "url(\"" + v + "\")";
-  return "";
+  // 严格白名单：完整 base64 字符集 + ≤2MB；非法 / 外链 / 拼接内容一律不进入 CSS。
+  const safe = safeImageSrc(v);
+  return safe ? "url(\"" + safe + "\")" : "";
 }
 export const AMBIENT_PRESETS: AmbientPreset[] = [
   { id: "fog", label: "海雾风" }, { id: "rain", label: "夜雨" }, { id: "drone", label: "钟楼低鸣" },

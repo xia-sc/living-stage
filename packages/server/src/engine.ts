@@ -1,11 +1,12 @@
 // 单轮演出引擎：编译上下文 → 主调用演出 → 场记提取 → 确定性校验 → 落库事件 + diff。
-import { applyOperations, diffOperations, type StateDiff, type WorldState } from "../../engine/src/state.ts";
+import { diffOperations, hydrateState, type StateDiff, type WorldState } from "../../engine/src/state.ts";
 import { buildContext, retrieveLore, type Budget } from "../../engine/src/context.ts";
 import { validateOperations, validateStageBlocks, normalizeOperations, type ValidationError } from "../../engine/src/validate.ts";
-import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
+import type { CharacterMeta, DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
+import { inTransaction } from "./db.ts";
 import { ALLOWED_OPS, extractStagePreview, renderBlocks, type LLMAdapter, type ScribeRequest, type TokenUsage } from "./llm.ts";
 import { generateSceneMemory } from "./summaries.ts";
-import type { Repo } from "./repo.ts";
+import { RepoNotFoundError, RepoConflictError, type Repo } from "./repo.ts";
 import { getPersona } from "./persona.ts";
 import { buildStrictCharacterSystem, getStrictMode } from "./strict.ts";
 
@@ -18,21 +19,68 @@ export interface RunTurnInput {
   onPhase?: (phase: "stage" | "strict" | "scribe") => void;
   /** M3 建议 1：我的视角（主演出不主动剧透未公开事实 / 线索 / 他人秘密；不影响事件与事实真源） */
   playerView?: boolean;
-  /** 用户/测试可显式给出操作，跳过场记调用（例如用户手改状态走 applyUserOps） */
+  /** 连接断开时的取消信号：中止在途 LLM，且不写入本回合 */
+  signal?: AbortSignal;
+  /** 原子重试：候选以该状态为基线（旧回合事件前状态）生成；失败不写库，成功后同一事务回滚旧事件并替换旧回合 */
+  baseState?: WorldState;
+  /** 生成上下文 / 可用回合历史时排除的回合 id（原子重试时排除被替换的旧回合） */
+  excludeTurnId?: string;
+  /** 原子重试标记：仅在成功时同一事务内回滚旧事件、标记旧回合 replaced、写入新回合；失败时不改动旧回合与旧状态、不写新回合 */
+  retryOf?: { turnId: string; eventSeq: number | null };
 }
 
 export interface RunTurnResult {
   turn: TurnRecord;
   event: EventRecord | null;
   diff: StateDiff[];
-  context: { totalTokens: number; sections: { key: string; tokens: number }[]; dropped: unknown[] };
+  context: { budget: { total: number }; totalTokens: number; sections: { key: string; tokens: number }[]; dropped: unknown[] };
   status: "ok" | "stage-failed" | "scribe-failed" | "state-rejected";
   errors?: ValidationError[];
   raw?: { blocks?: string; scribe?: string };
+  aborted?: boolean;
 }
 
 const MAX_NEW_BIT_PER_SCENE = 3;
 function sumUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined { if (!b) return a; if (!a) return b; return { promptTokens: a.promptTokens + b.promptTokens, completionTokens: a.completionTokens + b.completionTokens, totalTokens: a.totalTokens + b.totalTokens }; }
+
+/** 用户操作校验失败（HTTP 400；不改变状态）。 */
+export class OperationValidationError extends Error {
+  errors: ValidationError[];
+  constructor(errors: ValidationError[]) { super("用户操作非法"); this.name = "OperationValidationError"; this.errors = errors; }
+}
+
+/** 进程内 per-Repo 的异步互斥锁：同一剧本的回合/重试/重算/结束本场/回滚/ops 写路径串行化。 */
+const scriptLocks = new WeakMap<object, Map<string, Promise<void>>>();
+export async function withScriptLock<T>(repo: Repo, key: string, fn: () => Promise<T> | T): Promise<T> {
+  let map = scriptLocks.get(repo);
+  if (!map) { map = new Map(); scriptLocks.set(repo, map); }
+  const prev = map.get(key) || Promise.resolve();
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const tail = prev.then(() => gate);
+  map.set(key, tail);
+  await prev.catch(() => { /* ignore */ });
+  try { return await fn(); }
+  finally {
+    release();
+    if (map.get(key) === tail) map.delete(key);
+  }
+}
+
+/** 严格知识模式下可单独调用主出演出的角色：在场、非玩家、未归档、状态非 dead/missing/unconscious。 */
+export function strictCharacterCandidates(chars: CharacterMeta[], scene: SceneMeta, state: WorldState, playerId?: string): string[] {
+  const out: string[] = []; const seen = new Set<string>();
+  for (const cid of Array.isArray(scene.cast) ? scene.cast : []) {
+    if (cid === playerId || seen.has(cid)) continue;
+    const c = chars.find(x => x.id === cid);
+    if (!c || c.lifecycle === "archived") continue;
+    const cs = state.characters[cid];
+    if (!cs) continue;
+    if (cs.aliveStatus === "dead" || cs.aliveStatus === "missing" || cs.aliveStatus === "unconscious") continue;
+    seen.add(cid); out.push(cid);
+  }
+  return out;
+}
 
 export class TurnRunner {
   private repo: Repo;
@@ -41,21 +89,23 @@ export class TurnRunner {
 
   async runTurn(input: RunTurnInput): Promise<RunTurnResult> {
     const script = this.repo.getScript(input.scriptId);
-    if (!script) throw new Error("剧本不存在：" + input.scriptId);
+    if (!script) throw new RepoNotFoundError("剧本不存在：" + input.scriptId);
     const scriptId = script.id;
     const branch = input.branchId ? this.repo.getBranch(input.branchId) : this.repo.getMainBranch(scriptId);
-    if (!branch) throw new Error("分支不存在：" + (input.branchId || ""));
+    if (!branch) throw new RepoNotFoundError("分支不存在：" + (input.branchId || ""));
+    if (branch.scriptId !== scriptId) throw new Error("分支不属于该剧本");
     const branchId = branch.id;
     const scene = this.repo.getScene(scriptId, input.sceneId);
-    if (!scene) throw new Error("场次不存在：" + input.sceneId);
-    const state = this.repo.stateAt(branchId, Infinity);
+    if (!scene) throw new RepoNotFoundError("场次不存在：" + input.sceneId);
+    const state = input.baseState ? hydrateState(input.baseState) : this.repo.stateAt(branchId, Infinity);
     const chars = this.repo.listCharacters(scriptId);
     const characterNames: Record<string, string> = {};
     const characterProfiles: Record<string, unknown> = {};
     for (const c of chars) { characterNames[c.id] = c.name; characterProfiles[c.id] = c.profile; }
     const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : undefined;
     const chapter = this.repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
-    const turns = this.repo.listTurns(branchId);
+    const turnsAll = this.repo.listTurns(branchId);
+    const turns = input.excludeTurnId ? turnsAll.filter(t => t.id !== input.excludeTurnId) : turnsAll;
     const lore = this.repo.listLore(scriptId);
     const threads = this.repo.listThreads(scriptId);
     const strictMode = getStrictMode(this.repo);
@@ -82,7 +132,7 @@ export class TurnRunner {
     if (memory && memTo0 && !usableSceneTurns.some(t => t.id === memTo0)) memory = null;
     const memTo = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
     let uncovered = memTo ? usableSceneTurns.slice(usableSceneTurns.findIndex(t => t.id === memTo) + 1) : usableSceneTurns;
-    if (uncovered.length > UNCOVERED_LIMIT && this.llm.performSummary) {
+    if (uncovered.length > UNCOVERED_LIMIT && this.llm.performSummary && !input.signal?.aborted) {
       const oldUncovered = uncovered.slice(0, uncovered.length - RECENT_KEEP);
       const keep = uncovered.slice(uncovered.length - RECENT_KEEP);
       const prefixCount = usableSceneTurns.length - keep.length;
@@ -112,56 +162,79 @@ export class TurnRunner {
     }
 
     if (strictMode) systemText += "\n\n【严格知识模式】本轮主演出只写旁白（narration）与舞台说明（action），不要输出任何 dialogue 块；各角色台词将由系统按角色各自独立的可知范围分别生成。";
-    const turnIndex = turns.length;
+    const turnIndex = turnsAll.length;
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
       id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
       blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode }, createdAt: new Date().toISOString(),
     };
+    const usage: { stage?: TokenUsage; scribe?: TokenUsage; strict?: TokenUsage } = {};
+    const setUsage = () => { (made.manifest as Record<string, unknown>).usage = usage; };
+    const aborted = () => !!input.signal?.aborted;
+    const abortedResult = (): RunTurnResult => ({ turn: made, event: null, diff: [], context: built.manifest as RunTurnResult["context"], status: "stage-failed", errors: [{ code: "aborted", message: "连接已断开，已中止本轮" }], aborted: true });
+    const persistFailure = !input.retryOf;
 
     let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;
     let stageErr = "";
-    const usage: { stage?: TokenUsage; scribe?: TokenUsage; strict?: TokenUsage } = {};
+    let stageRaw = "";
+    let lastPreviewAt = 0; let lastPreviewText = "";
     for (let attempt = 0; attempt < 2 && !stageRes; attempt++) {
+      if (aborted()) break;
       let raw = "";
       try {
         stageRes = await this.llm.performStage({
           script, scene, systemText, userInput: input.input, speaker: input.speaker,
-          cast: scene.cast, characterNames, playerId, playerView: input.playerView === true,
+          cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, signal: input.signal,
         }, (chunk) => {
           raw += chunk;
-          if (input.onStagePreview) input.onStagePreview(extractStagePreview(raw, characterNames));
+          // 预览提取节流（≥40ms 一次）：每个分片对完整 raw 重跑正则的 O(n²) 成本过高；最终完成后补发一次完整预览。
+          const now = Date.now();
+          if (input.onStagePreview && now - lastPreviewAt >= 40) {
+            lastPreviewAt = now;
+            const preview = extractStagePreview(raw, characterNames);
+            if (preview !== lastPreviewText) { lastPreviewText = preview; input.onStagePreview(preview); }
+          }
         });
         if (stageRes.usage) usage.stage = stageRes.usage;
-      } catch (e) { stageErr = String((e as Error).message || e); }
+        stageRaw = raw || stageRes.raw || "";
+      } catch (e) { if (aborted()) break; stageErr = String((e as Error)?.message || e); }
     }
+    if (aborted()) { setUsage(); return abortedResult(); }
     if (!stageRes) {
       made.blocks = [];
-      (made.manifest as Record<string, unknown>).usage = usage;
-      this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
+      setUsage();
+      if (persistFailure) this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "stage-failed", errors: [{ code: "stage-failed", message: stageErr }] };
+    }
+    if (input.onStagePreview && stageRaw) {
+      const preview = extractStagePreview(stageRaw, characterNames);
+      if (preview && preview !== lastPreviewText) { lastPreviewText = preview; input.onStagePreview(preview); }
     }
     let mergedBlocks: StageBlock[] = stageRes.blocks;
     if (strictMode) {
       const merged: StageBlock[] = stageRes.blocks.filter(b => b.kind !== "dialogue");
       const results: { id: string; name: string; status: string; usage?: TokenUsage }[] = [];
-      const eligibleIds = Array.from(new Set(scene.cast.filter(cid => cid !== playerId && (() => { const c = chars.find(x => x.id === cid); if (!c || c.lifecycle === "archived") return false; const cs = state.characters[cid]; return !!cs && cs.aliveStatus !== "dead" && cs.aliveStatus !== "missing" && cs.aliveStatus !== "unconscious"; })())));
+      const eligibleIds = strictCharacterCandidates(chars, scene, state, playerId);
       const recentText = recent.slice(-6).map(t => "#" + t.index + " " + t.text).join("\n").slice(0, 3000);
       input.onPhase?.("strict");
       for (const cid of eligibleIds) {
+        if (aborted()) break;
         const c = chars.find(x => x.id === cid)!; const cs = state.characters[cid];
         const knownFacts = (cs?.knows || []).map(fid => state.facts[fid]?.content || "").filter(Boolean).slice(0, 30);
         const strictSystem = buildStrictCharacterSystem({ script, scene, character: c, state: cs, knownFacts, recentText, castNames: scene.cast.map(id => characterNames[id] || id), locationName: locName });
         let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
         for (let attempt = 0; attempt < 2 && !got; attempt++) {
-          try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid }); } catch { /* retry once */ }
+          if (aborted()) break;
+          try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); } catch { if (aborted()) break; /* retry once */ }
         }
+        if (aborted()) break;
         if (!got) { results.push({ id: cid, name: c.name, status: "failed" }); continue; }
         if (got.usage) usage.strict = sumUsage(usage.strict, got.usage);
         const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2);
         for (const l of lines) merged.push({ kind: "dialogue", characterId: cid, text: l.text.trim() });
         results.push({ id: cid, name: c.name, status: lines.length ? "spoke" : "silent", ...(got.usage ? { usage: got.usage } : {}) });
       }
+      if (aborted()) { setUsage(); return abortedResult(); }
       mergedBlocks = merged;
       (made.manifest as Record<string, unknown>).strictCharacters = results;
       (made.manifest as Record<string, unknown>).strictCalls = eligibleIds.length;
@@ -169,6 +242,7 @@ export class TurnRunner {
     const blockErrors = validateStageBlocks(state, scene.cast, mergedBlocks, playerId ? [playerId] : []);
     made.blocks = mergedBlocks;
     input.onPhase?.("scribe");
+    if (aborted()) { setUsage(); return abortedResult(); }
     const turnText = renderBlocks(mergedBlocks, characterNames).slice(0, 3000);
 
     let scribeRaw: string | undefined = undefined;
@@ -177,8 +251,9 @@ export class TurnRunner {
     let scribeValErrors: ValidationError[] = [];
     let scribeOk = false;
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (aborted()) break;
       try {
-        const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS, playerId };
+        const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS, playerId, signal: input.signal };
         const scribe = await this.llm.performScribe(req);
         scribeRaw = scribe.raw;
         if (scribe.usage) usage.scribe = scribe.usage;
@@ -186,27 +261,28 @@ export class TurnRunner {
         const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
         if (val.ok) { scribeOk = true; scribeValErrors = []; break; }
         scribeValErrors = val.errors;
-      } catch (e) { scribeError = String((e as Error).message || e); }
+      } catch (e) { if (aborted()) break; scribeError = String((e as Error)?.message || e); }
     }
+    if (aborted()) { setUsage(); return abortedResult(); }
     if (!scribeOk && scribeValErrors.length === 0) {
-      (made.manifest as Record<string, unknown>).usage = usage;
-      this.repo.insertTurn(made, { status: "scribe-failed", error: scribeError });
+      setUsage();
+      if (persistFailure) this.repo.insertTurn(made, { status: "scribe-failed", error: scribeError });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "scribe-failed", errors: [{ code: "scribe-failed", message: scribeError }], raw: { blocks: stageRes.raw, scribe: scribeError } };
     }
     const allErrors = [...blockErrors, ...scribeValErrors];
     if (allErrors.length > 0) {
-      (made.manifest as Record<string, unknown>).usage = usage;
-      this.repo.insertTurn(made, { status: "state-rejected", errors: allErrors });
+      setUsage();
+      if (persistFailure) this.repo.insertTurn(made, { status: "state-rejected", errors: allErrors });
       return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: allErrors, raw: { blocks: stageRes.raw, scribe: scribeRaw } };
     }
 
     const validOps = opsRaw as DeltaOperation[];
-    // 模型引入场次人物：仅场次级、唯一名/别名、每场最多 MAX_NEW_BIT_PER_SCENE；先建人物行（状态由事件引入）。
+    // 模型引入场次人物：仅场次级、唯一名/别名、每场最多 MAX_NEW_BIT_PER_SCENE；先校验，提交事务内再建人物行（状态由事件引入）。
     type IntroOp = { characterId: string; name?: string; role?: string; purpose?: string; locationId: string };
     const modelIntros = validOps.filter(o => o.op.op === "introduceCharacter").map(o => o.op as IntroOp);
     if (modelIntros.length > 0) {
       const existing = this.repo.listCharacters(scriptId);
-      const names = new Set<string>(existing.flatMap(c => [c.name, ...(c.aliases || [])].map(s => s.trim().toLowerCase())));
+      const names = new Set<string>(existing.flatMap(c => [c.name, ...(c.aliases || [])].map(s => String(s).trim().toLowerCase())));
       const ids = new Set<string>(existing.map(c => c.id));
       let sceneBits = existing.filter(c => c.tier === "bit" && c.scopeRef === scene.id).length;
       const introErrors: ValidationError[] = [];
@@ -220,39 +296,57 @@ export class TurnRunner {
         names.add(key); ids.add(intro.characterId); sceneBits++;
       }
       if (introErrors.length > 0) {
-        this.repo.insertTurn(made, { status: "state-rejected", errors: introErrors });
+        setUsage();
+        if (persistFailure) this.repo.insertTurn(made, { status: "state-rejected", errors: introErrors });
         return { turn: made, event: null, diff: [], context: built.manifest, status: "state-rejected", errors: introErrors, raw: { blocks: stageRes.raw, scribe: scribeRaw } };
+      }
+    }
+    if (aborted()) { setUsage(); return abortedResult(); }
+    const beforeForDiff = input.retryOf && input.baseState ? hydrateState(input.baseState) : state;
+    let event: EventRecord | null = null;
+    let diff: StateDiff[] = [];
+    inTransaction(this.repo.db, () => {
+      if (input.retryOf) {
+        const maxSeq = this.repo.maxEventSeq(branchId);
+        if (input.retryOf.eventSeq !== null && maxSeq > input.retryOf.eventSeq) throw new RepoConflictError("回合之后已有新事件，无法重试");
+        const oldTurn = this.repo.listTurns(branchId).find(t => t.id === input.retryOf!.turnId);
+        if (!oldTurn) throw new RepoNotFoundError("旧回合不存在：" + input.retryOf.turnId);
+        if (input.retryOf.eventSeq !== null) this.repo.rollback(branchId, input.retryOf.eventSeq - 1);
+        const prevSr = oldTurn.stateResult && typeof oldTurn.stateResult === "object" ? oldTurn.stateResult as Record<string, unknown> : {};
+        this.repo.updateTurnStateResult(oldTurn.id, { ...prevSr, status: "replaced" });
       }
       for (const intro of modelIntros) {
         this.repo.addCharacter(scriptId, { id: intro.characterId, name: String(intro.name).trim(), profile: { role: intro.role || "临时人物" }, tier: "bit", scope: "scene", scopeRef: scene.id, lifecycle: "active", purpose: intro.purpose || "" });
       }
-    }
-    const event = this.repo.appendEvent(branchId, turnId, "model", validOps.map((o, i) => ({ id: o.id || ("op-" + i), op: o.op, evidence: o.evidence })), undefined);
-    if (modelIntros.length > 0) {
-      const curScene = this.repo.getScene(scriptId, scene.id);
-      if (curScene) {
-        const cast = [...curScene.cast];
-        for (const intro of modelIntros) if (!cast.includes(intro.characterId)) cast.push(intro.characterId);
-        this.repo.updateSceneCast(scriptId, scene.id, cast);
+      event = this.repo.appendEvent(branchId, turnId, "model", validOps.map((o, i) => ({ id: o.id || ("op-" + i), op: o.op, evidence: o.evidence })), undefined);
+      if (modelIntros.length > 0) {
+        const curScene = this.repo.getScene(scriptId, scene.id);
+        if (curScene) {
+          const cast = [...curScene.cast];
+          for (const intro of modelIntros) if (!cast.includes(intro.characterId)) cast.push(intro.characterId);
+          this.repo.updateSceneCast(scriptId, scene.id, cast);
+        }
       }
-    }
-    const before = state;
-    const after = this.repo.stateAt(branchId, Infinity);
-    const diff = diffOperations(before, after, event.operations, event.seq);
-    (made.manifest as Record<string, unknown>).usage = usage;
-    this.repo.insertTurn(made, { status: "ok", eventSeq: event.seq, diff });
+      setUsage();
+      const after = this.repo.stateAt(branchId, Infinity);
+      diff = diffOperations(beforeForDiff, after, (event as EventRecord).operations, (event as EventRecord).seq);
+      this.repo.insertTurn(made, { status: "ok", eventSeq: (event as EventRecord).seq, diff });
+    });
     return { turn: made, event, diff, context: built.manifest, status: "ok" };
   }
 
   /** 用户手改状态：不调模型，直接按 user 来源校验并落库，可撤销。 */
   applyUserOps(scriptId: string, sceneId: string, ops: DeltaOperation[], branchId?: string): { event: EventRecord; diff: StateDiff[] } {
+    const script = this.repo.getScript(scriptId);
+    if (!script) throw new RepoNotFoundError("剧本不存在：" + scriptId);
     const branch = branchId ? this.repo.getBranch(branchId) : this.repo.getMainBranch(scriptId);
-    if (!branch) throw new Error("分支不存在");
+    if (!branch) throw new RepoNotFoundError("分支不存在");
+    if (branch.scriptId !== scriptId) throw new Error("分支不属于该剧本");
     const scene = this.repo.getScene(scriptId, sceneId);
-    if (!scene) throw new Error("场次不存在：" + sceneId);
+    if (!scene) throw new RepoNotFoundError("场次不存在：" + sceneId);
     const state = this.repo.stateAt(branch.id, Infinity);
     const val = validateOperations(state, ops, { cast: scene.cast, turnText: "", source: "user" });
-    if (!val.ok) throw Object.assign(new Error("用户操作非法"), { errors: val.errors });
+    if (!val.ok) throw new OperationValidationError(val.errors);
     const event = this.repo.appendEvent(branch.id, null, "user", ops, "user edit");
     const after = this.repo.stateAt(branch.id, Infinity);
     return { event, diff: diffOperations(state, after, event.operations, event.seq) };

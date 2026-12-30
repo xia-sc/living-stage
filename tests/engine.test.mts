@@ -33,7 +33,7 @@ test("① 证据缺失/未命中被拒", () => {
 
 test("② 死人、不在场、未知 id、非法枚举整批拒绝", () => {
   const s = baseState();
-  s.characters.mira.aliveStatus = "dead";
+  s.characters.mira!.aliveStatus = "dead";
   const text = "米拉倒下，雷伊冲向塔楼";
   const dead = validateOperations(s, [{ id: "a", op: { op: "setMood", characterId: "mira", mood: "安详" }, evidence: "米拉倒下" }], { cast: ["rai", "mira"], turnText: text, source: "model" });
   assert.ok(dead.errors.some(e => e.code === "dead-character"));
@@ -78,12 +78,12 @@ test("④ 事件重放等于投影；撤销/回退写成新事件；分支隔离
   assert.deepEqual(rp1, after1);
   const d = diffOperations(after1, after2, ops2, 2);
   assert.equal(d.length, 2);
-  assert.equal(d[0].kind, "setMood");
+  assert.equal(d[0]!.kind, "setMood");
 });
 
 test("⑤ 对白校验：死者与不在场者不能说话", () => {
   const s = baseState();
-  s.characters.mira.aliveStatus = "dead";
+  s.characters.mira!.aliveStatus = "dead";
   s.characters.ghost2 = initCharacter("ghost2", { locationId: "tower" });
   const blocks: StageBlock[] = [
     { kind: "narration", text: "夜深了" },

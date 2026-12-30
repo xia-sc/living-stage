@@ -1,6 +1,6 @@
 // M3 生态：角色卡文件（CCv3 JSON / PNG tEXt ccv3 / CHARX zip）解析——按公开规范独立实现；导入预览与测试共用。
 import { t as __t } from "./i18n.ts";
-import { unzipSync } from "fflate";
+import { MAX_ZIP_ENTRIES, assertZipEntriesSafe, scanZipEntries, unzipSingleEntry, type ZipEntryInfo } from "./archive.ts";
 
 export interface ParsedCharacterCard { format: "json" | "png" | "charx"; card: unknown; icon?: string; warnings?: string[] }
 const MAX_CARD_FILE_BYTES = 32 * 1024 * 1024;
@@ -69,11 +69,17 @@ export function parsePngCard(bytes: Uint8Array): { card: unknown; format: "png";
 export function parseCharxCard(bytes: Uint8Array): { card: unknown; format: "charx"; icon?: string; warnings?: string[] } {
   if (bytes.length > MAX_CARD_FILE_BYTES) throw new Error(__t("角色卡文件过大（上限 32MB）"));
   if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4B) throw new Error(__t("不是合法的 CHARX（ZIP）文件"));
-  let cardTooBig = false; let files: Record<string, Uint8Array> = {};
-  try { files = unzipSync(bytes, { filter: (f) => { if (f.name !== "card.json") return false; if (f.originalSize > MAX_CARD_JSON_BYTES) { cardTooBig = true; return false; } return true; } }); }
+  // 先只扫描中央目录（不解压）：拒绝重复条目（防同名 card.json / icon 重复放大）、限制条目数与累计原始大小。
+  let entries: ZipEntryInfo[];
+  try { entries = scanZipEntries(bytes); }
   catch (e) { throw new Error(__t("CHARX ZIP 读取失败：") + String((e as Error).message || e)); }
-  if (cardTooBig) throw new Error(__t("CHARX 的 card.json 过大（上限 4MB）"));
-  const cardBytes = files["card.json"]; if (!cardBytes) throw new Error(__t("CHARX 缺少根目录 card.json"));
+  try { assertZipEntriesSafe(entries, { maxEntries: MAX_ZIP_ENTRIES }); }
+  catch (e) { throw new Error(__t("CHARX ZIP 不合法：") + (e as Error).message); }
+  const cardEntry = entries.find(e => e.name === "card.json");
+  if (!cardEntry) throw new Error(__t("CHARX 缺少根目录 card.json"));
+  if (cardEntry.originalSize > MAX_CARD_JSON_BYTES) throw new Error(__t("CHARX 的 card.json 过大（上限 4MB）"));
+  const cardBytes = unzipSingleEntry(bytes, "card.json", MAX_CARD_JSON_BYTES);
+  if (!cardBytes) throw new Error(__t("CHARX 缺少根目录 card.json"));
   let card: unknown; try { card = JSON.parse(bytesToText(cardBytes)); } catch { throw new Error(__t("CHARX 的 card.json 不是合法 JSON")); }
   const data = cardDataOf(card); const warnings: string[] = [];
   let icon: string | undefined;
@@ -82,13 +88,15 @@ export function parseCharxCard(bytes: Uint8Array): { card: unknown; format: "cha
   if (iconAsset) {
     const path = String(iconAsset.uri).slice("embeded://".length);
     if (path && !path.includes("..") && !path.startsWith("/") && !path.includes("\\") && /^[A-Za-z0-9_./-]+$/.test(path)) {
-      let iconTooBig = false;
-      try {
-        const iconFiles = unzipSync(bytes, { filter: f => { if (f.name !== path) return false; if (f.originalSize > MAX_ICON_BYTES) { iconTooBig = true; return false; } return true; } });
-        const ib = iconFiles[path];
-        if (ib && ib.length && !iconTooBig) { const ext = (String(iconAsset.ext || path.split(".").pop() || "")).toLowerCase(); const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/png"; icon = "data:" + mime + ";base64," + bytesToBase64(ib); }
-        else if (iconTooBig) warnings.push(__t("CHARX 图标超过 2MB，已忽略头像"));
-      } catch { warnings.push(__t("CHARX 图标资产读取失败，已忽略")); }
+      const iconEntry = entries.find(e => e.name === path);
+      if (iconEntry) {
+        if (iconEntry.originalSize > MAX_ICON_BYTES) warnings.push(__t("CHARX 图标超过 2MB，已忽略头像"));
+        else {
+          const ib = unzipSingleEntry(bytes, path, MAX_ICON_BYTES);
+          if (ib && ib.length) { const ext = (String(iconAsset.ext || path.split(".").pop() || "")).toLowerCase(); const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/png"; icon = "data:" + mime + ";base64," + bytesToBase64(ib); }
+          else warnings.push(__t("CHARX 图标资产读取失败，已忽略"));
+        }
+      }
     } else warnings.push(__t("CHARX 图标路径不安全或无效，已忽略"));
   }
   return { card, format: "charx", ...(icon ? { icon } : {}), ...(warnings.length ? { warnings } : {}) };

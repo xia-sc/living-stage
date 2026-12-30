@@ -41,8 +41,22 @@ async function main() {
     const threadNotes = (seed.threads || []).map(t => t.note).filter(Boolean);
     const finalState = repo.stateAt(mainBranchId, Infinity);
     const deadIds = Object.keys(finalState.characters).filter(id => { const s = finalState.characters[id]; return !!s && (s.aliveStatus === "dead" || s.aliveStatus === "missing"); });
+    // 按回合当时状态计算死亡 / 失踪角色，避免用最终状态回看历史回合造成误报。
+    const deadIdsByTurn: Record<number, string[]> = {};
+    {
+      const turnsByIndex = new Map(repo.listTurns(mainBranchId).map(t => [t.index, t]));
+      const deadIn = (st: ReturnType<Repo["stateAt"]>) => Object.keys(st.characters).filter(id => { const s = st.characters[id]; return !!s && (s.aliveStatus === "dead" || s.aliveStatus === "missing"); });
+      let prevSeq = 0;
+      for (const r of records) {
+        const turn = turnsByIndex.get(r.index);
+        const sr = turn && turn.stateResult && typeof turn.stateResult === "object" ? turn.stateResult as { eventSeq?: unknown } : null;
+        const eventSeq = sr && typeof sr.eventSeq === "number" && Number.isFinite(sr.eventSeq) ? sr.eventSeq : null;
+        deadIdsByTurn[r.index] = deadIn(repo.stateAt(mainBranchId, eventSeq === null ? prevSeq : eventSeq - 1));
+        if (eventSeq !== null) prevSeq = eventSeq;
+      }
+    }
     const scene = repo.getScene(scriptId, "s1")!;
-    const checks = reviewChecks(records, { playerId: "rai", playerName: "雷伊", cast: scene.cast, deadIds, knownFactIdsByChar, factContents, threadNotes, playerKnownFactIds: knownFactIdsByChar.rai || [], replayOk, names });
+    const checks = reviewChecks(records, { playerId: "rai", playerName: "雷伊", cast: scene.cast, deadIds, deadIdsByTurn, knownFactIdsByChar, factContents, threadNotes, playerKnownFactIds: knownFactIdsByChar.rai || [], replayOk, names });
     let llmReview = null; let llmError = "";
     try {
       const llm = makeLlm(repo); if (!llm.performReview) throw new Error("当前模型适配器不支持 performReview");

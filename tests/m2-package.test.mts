@@ -90,7 +90,7 @@ test("M2-4 ② 私有剧本包导出 / 导入往返：多 JSON + assets + 校验
   // 主线状态 / 事实 / 线索 / 回合（含 diff 与 eventSeq 重映射）
   const oldEventsAsc = (JSON.parse(strFromU8(files["events.json"]!)) as any[]).slice().sort((a, b) => a.seq - b.seq);
   const newEventsAsc = (repo.db.prepare("SELECT seq FROM events WHERE script_id = ? ORDER BY seq").all(newId) as { seq: number }[]);
-  const seqRemap = new Map<number, number>(); oldEventsAsc.forEach((e, i) => seqRemap.set(e.seq, newEventsAsc[i].seq));
+  const seqRemap = new Map<number, number>(); oldEventsAsc.forEach((e, i) => seqRemap.set(e.seq, newEventsAsc[i]!.seq));
   const mapState = (state: any) => state ? { ...state, lastChangedSeq: seqRemap.get(state.lastChangedSeq) ?? state.lastChangedSeq } : state;
   assert.deepEqual(newMain.characters.map((c: any) => ({ id: c.id, name: c.name, tier: c.tier, state: mapState(c.state) })).sort((a: any, b: any) => a.id.localeCompare(b.id)), origMain.characters.map((c: any) => ({ id: c.id, name: c.name, tier: c.tier, state: mapState(c.state) })).sort((a: any, b: any) => a.id.localeCompare(b.id)), "人物状态应完全一致");
   assert.deepEqual(newMain.facts.map((f: any) => ({ id: f.id, content: f.content, certainty: f.certainty, knownBy: f.knownBy })).sort((a: any, b: any) => a.id.localeCompare(b.id)), origMain.facts.map((f: any) => ({ id: f.id, content: f.content, certainty: f.certainty, knownBy: f.knownBy })).sort((a: any, b: any) => a.id.localeCompare(b.id)));

@@ -13,13 +13,21 @@ function u32(n: number): Uint8Array { const b = new Uint8Array(4); b[0] = (n >>>
 function concatBytes(...parts: Uint8Array[]): Uint8Array { let total = 0; for (const p of parts) total += p.length; const out = new Uint8Array(total); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; }
 function makeChunk(type: string, data: Uint8Array): Uint8Array { const t = strToU8(type); return concatBytes(u32(data.length), t, data, u32(crc32(concatBytes(t, data)))); }
 function isPng(bytes: Uint8Array): boolean { if (bytes.length < 8) return false; for (let i = 0; i < 8; i++) if (bytes[i] !== PNG_SIG[i]) return false; return true; }
+/** 图片魔数校验（避免把任意 bytes 以 image/* 名义写进 PNG / CHARX 导出）。 */
+function imageMagicMatches(mime: string, b: Uint8Array): boolean {
+  if (mime === "png") return isPng(b);
+  if (mime === "jpeg") return b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (mime === "gif") return b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61;
+  if (mime === "webp") return b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
+  return false;
+}
 
-/** 把图片 data URL 解码为字节（仅 png/jpeg/webp/gif，≤2MB）；非法返回 null。 */
+/** 把图片 data URL 解码为字节（仅 png/jpeg/webp/gif，≤2MB，且魔数须与声明的 MIME 一致）；非法返回 null。 */
 export function decodeImageDataUrl(dataUrl?: string): { bytes: Uint8Array; ext: string; mime: string } | null {
   if (!dataUrl || typeof dataUrl !== "string") return null;
   const m = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl.trim());
   if (!m) return null;
-  try { const bytes = new Uint8Array(Buffer.from(m[2]!, "base64")); if (!bytes.length || bytes.length > 2 * 1024 * 1024) return null; const mime = m[1]!; const ext = mime === "jpeg" ? "jpg" : mime; return { bytes, ext, mime }; } catch { return null; }
+  try { const mime = m[1]!; const bytes = new Uint8Array(Buffer.from(m[2]!, "base64")); if (!bytes.length || bytes.length > 2 * 1024 * 1024) return null; if (!imageMagicMatches(mime, bytes)) return null; const ext = mime === "jpeg" ? "jpg" : mime; return { bytes, ext, mime }; } catch { return null; }
 }
 
 let defaultPng: Uint8Array | null = null;
@@ -107,6 +115,22 @@ export function buildCharacterCard(repo: Repo, scriptId: string, characterId: st
     ...(lore.length ? { character_book: { name: script.title + " · 设定库", description: "", scan_depth: 2, token_budget: 512, recursive_scanning: false, extensions: {}, entries } } : {}),
   };
   return { spec: "chara_card_v3", spec_version: "3.0", data };
+}
+
+/** RFC 5987 属性值编码：在 encodeURIComponent 基础上再转义 ! \' ( ) * ~，用于 filename*。 */
+export function encodeRFC5987Value(value: string): string {
+  return encodeURIComponent(String(value)).replace(/[!\'()*~]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/** 生成 Content-Disposition 附件头：ASCII 安全回退 filename + UTF-8 filename*（P3 RFC5987）。 */
+export function contentDispositionHeader(filename: string): string {
+  const raw = String(filename ?? "").replace(/[\r\n\u0000]/g, "").trim() || "download";
+  const extMatch = /\.[A-Za-z0-9]{1,10}$/.exec(raw);
+  const ext = extMatch ? extMatch[0] : "";
+  let base = raw.slice(0, raw.length - ext.length).replace(/[^\x20-\x7E]/g, "_").replace(/["\\;]/g, "_").replace(/\s+/g, " ").trim();
+  base = base.replace(/[^A-Za-z0-9._()\- ]/g, "_").slice(0, 80).trim() || "download";
+  const fallback = base + ext.replace(/[^A-Za-z0-9.]/g, "");
+  return "attachment; filename=\"" + fallback + "\"; filename*=UTF-8\'\'" + encodeRFC5987Value(raw);
 }
 
 /** 导出角色卡（json / png / charx）。文件名由人物名清洗后生成；PNG/CHARX 用角色头像（若有）作为卡片图像 / 图标。 */

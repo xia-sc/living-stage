@@ -64,6 +64,7 @@ export type Delta =
   | { op: "addItem"; characterId: string; item: string }
   | { op: "removeItem"; characterId: string; item: string }
   | { op: "setRelationship"; characterId: string; targetId: string; stance: Stance; trust: number }
+  | { op: "removeRelationship"; characterId: string; targetId: string }
   | { op: "learnFact"; characterId: string; factId: string }
   | { op: "forgetFact"; characterId: string; factId: string }
   | { op: "introduceCharacter"; characterId: string; locationId: string; purpose?: string; name?: string; role?: string }

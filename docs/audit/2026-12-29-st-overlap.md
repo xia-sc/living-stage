@@ -1,13 +1,15 @@
 # ST 来源重合审计记录（2026-12-29）
 
+> 更新说明：本记录是 M0（2026-12-29）阶段的历史快照，其中文件数、行号、计数与 README 描述已过时；最新来源审计见 `docs/audit/2026-12-30-st-overlap.md`。以下原文保留作历史对照（绝对路径已替换为占位符）。
+
 ## 结论
 
-**未发现任何直接复用 SillyTavern（AGPL-3.0）代码、图片或文案的内容。** 当前 `living-stage` 全部源码、测试、脚本、文档均为本项目原创。README 的对外描述已改为中性措辞（「本地运行、数据自持，可导入通用 CCv3 角色卡」），不再以 SillyTavern 作类比；README 中剩余的 SillyTavern 字样只出现在版权红线说明与审计命令占位符里，属于事实性引用。
+**未发现任何直接复用 SillyTavern（AGPL-3.0）代码、图片或文案的内容。** 当前 `living-stage` 全部源码、测试、脚本、文档均为本项目原创。M0 当时的 README 对外描述已改为中性措辞（「本地运行、数据自持，可导入通用 CCv3 角色卡」）；后续 README 再次以 SillyTavern / ST 作功能类比（属事实性提及，不构成复用其表达），当前状态以最新审计记录为准。
 
 ## 被审计对象
 
-- 本仓库：`E:\git\living-stage`，提交 `d35e8b8`（M0 骨架）及之后的文档改动；共 22 个文本文件（ts/mts/json/md，含设计文档与规矩文件）。无任何图片、字体、zip 等二进制素材入库。
-- 对照仓库：`E:\git\SillyTavern`（版本 1.20.2，`LICENSE` 为 AGPLv3，`package.json` 的 `license` 字段为 `AGPL-3.0`）。
+- 本仓库：`<living-stage 仓库>`，提交 `d35e8b8`（M0 骨架）及之后的文档改动；共 22 个文本文件（ts/mts/json/md，含设计文档与规矩文件）。无任何图片、字体、zip 等二进制素材入库。
+- 对照仓库：`<SillyTavern 仓库路径>`（版本 1.20.2，`LICENSE` 为 AGPLv3，`package.json` 的 `license` 字段为 `AGPL-3.0`）。
 - 审计范围：`SillyTavern/public/scripts` 与 `SillyTavern/src` 下 529 个 js/ts/json/md 文件；忽略 `.git`、`node_modules` 等。
 
 ## 方法
@@ -22,10 +24,10 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 逐行长行命中 | **0 / 1310**（`npm run audit:source` 实测） |
-| token 12-gram 命中 | **0 / 11978**（`npm run audit:source` 实测） |
-| `SillyTavern` 在 README 出现 | 2 处：`README.md:11`（版权红线说明）、`README.md:31`（审计命令路径占位符）；对外描述与路线图不再点名（原「与 SillyTavern 一样」「导入 ST CCv3」已改为中性措辞） |
-| `CCv3` 出现 | `README.md:3` 与 `README.md:71`，公开规范名；`V3` 单独出现 0 处 |
+| 逐行长行命中 | **0 / 1310**（M0 当时实测；最新见 2026-12-30 记录） |
+| token 12-gram 命中 | **0 / 11978**（M0 当时实测；最新见 2026-12-30 记录） |
+| `SillyTavern` 在 README 出现 | M0 当时 2 处：`README.md:11`、`README.md:31`（现以最新审计记录为准） |
+| `CCv3` 出现 | M0 当时 `README.md:3` 与 `README.md:71`，公开规范名；`V3` 单独出现 0 处（行号已过期） |
 | `SillyTavern` 在 AGENTS.md / docs 出现 | 用于界定版权红线与审计对象，属必要的规则/事实引用，不算复用其表达性内容 |
 | `lorebook` / `character_book` / `first_mes` / `mes_example` / `world_info` / `chara` | 0 处 |
 | `AGPL` / `酒馆` | 0 处（本审计报告写入前） |

@@ -1,6 +1,6 @@
 // 仓储：读写 SQLite；所有状态变更走同一事务入口。动态状态 = 事件流投影。
 import { inTransaction, type Db } from "./db.ts";
-import { emptyState, applyOperations, replay, initCharacter, cloneState, invertOperations, type WorldState } from "../../engine/src/state.ts";
+import { emptyState, applyOperations, replay, initCharacter, cloneState, invertOperations, hydrateState, stateBeforeOperation, invertOperationAt, getOwn, type WorldState } from "../../engine/src/state.ts";
 import { buildFtsQuery, buildSearchGrams } from "../../engine/src/context.ts";
 import type {
   BranchMeta, ChapterMeta, CharacterLifecycle, CharacterMeta, CharacterScope, CharacterState, CharacterTier, DeltaOperation, EventRecord, FactMeta, LocationMeta, LoreEntry,
@@ -9,6 +9,37 @@ import type {
 
 const nowIso = () => new Date().toISOString();
 const newId = (p: string) => p + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+
+/** 业务错误：资源不存在（HTTP 404）。 */
+export class RepoNotFoundError extends Error { constructor(message: string) { super(message); this.name = "RepoNotFoundError"; } }
+/** 业务错误：状态冲突（HTTP 409；部分删除类业务冲突由路由映射为 400）。 */
+export class RepoConflictError extends Error { constructor(message: string) { super(message); this.name = "RepoConflictError"; } }
+
+function relValue(c: { relationships?: { target: string; stance: string; trust: number }[] } | undefined, targetId: string): unknown {
+  if (!c || !Array.isArray(c.relationships)) return null;
+  const r = c.relationships.find(x => x.target === targetId);
+  return r ? { stance: r.stance, trust: r.trust } : null;
+}
+/** 取某条 op 在其来源状态上的“相关效果值”，用于判断操作是否仍生效 / 是否被后续事件覆盖。 */
+function opEffectSnapshot(state: WorldState, opObj: Record<string, unknown>): string {
+  const opName = typeof opObj.op === "string" ? opObj.op : "";
+  const cid = typeof opObj.characterId === "string" ? opObj.characterId : "";
+  const c = cid ? getOwn(state.characters, cid) : undefined;
+  const boolList = (arr: string[] | undefined, v: unknown): string => JSON.stringify(!!Array.isArray(arr) && typeof v === "string" && arr.includes(v));
+  switch (opName) {
+    case "move": return JSON.stringify(c ? c.locationId : null);
+    case "setMood": return JSON.stringify(c ? c.mood : null);
+    case "setAliveStatus": return JSON.stringify(c ? c.aliveStatus : null);
+    case "addCondition": case "removeCondition": return boolList(c?.conditions, opObj.condition);
+    case "addGoal": case "removeGoal": return boolList(c?.goals, opObj.goal);
+    case "addItem": case "removeItem": return boolList(c?.inventory, opObj.item);
+    case "learnFact": case "forgetFact": return boolList(c?.knows, opObj.factId);
+    case "setRelationship": case "removeRelationship": return JSON.stringify(relValue(c, typeof opObj.targetId === "string" ? opObj.targetId : ""));
+    case "addFact": case "removeFact": { const f = getOwn(state.facts, typeof opObj.factId === "string" ? opObj.factId : ""); return JSON.stringify(f ? { content: f.content, certainty: f.certainty } : null); }
+    case "addThread": case "removeThread": case "advanceThread": { const t = getOwn(state.threads, typeof opObj.threadId === "string" ? opObj.threadId : ""); return JSON.stringify(t ? { status: t.status, note: t.note } : null); }
+    default: return "null";
+  }
+}
 
 export interface InnerMonologueRecord { id: string; scriptId: string; branchId: string; sceneId: string; characterId: string; text: string; createdAt: string }
 export interface CharacterSeed {
@@ -93,7 +124,7 @@ export class Repo {
   }
   getInitialState(scriptId: string): WorldState {
     const r = this.db.prepare("SELECT initial_state_json FROM scripts WHERE id = ?").get(scriptId) as { initial_state_json?: string } | undefined;
-    return r && r.initial_state_json ? JSON.parse(r.initial_state_json) as WorldState : emptyState();
+    return r && r.initial_state_json ? hydrateState(JSON.parse(r.initial_state_json)) : emptyState();
   }
   getMainBranch(scriptId: string): BranchMeta {
     const r = this.db.prepare("SELECT * FROM branches WHERE script_id = ? ORDER BY created_at, rowid LIMIT 1").get(scriptId) as Record<string, string> | undefined;
@@ -103,7 +134,7 @@ export class Repo {
   getBranch(branchId: string): (BranchMeta & { baseState: WorldState }) | null {
     const r = this.db.prepare("SELECT * FROM branches WHERE id = ?").get(branchId) as Record<string, string> | undefined;
     if (!r) return null;
-    return { id: r.id!, scriptId: r.script_id!, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!, baseState: JSON.parse(r.base_state_json!) as WorldState };
+    return { id: r.id!, scriptId: r.script_id!, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!, baseState: hydrateState(JSON.parse(r.base_state_json!)) };
   }
   listCharacters(scriptId: string): CharacterMeta[] {
     return (this.db.prepare("SELECT * FROM characters WHERE script_id = ?").all(scriptId) as Record<string, string | number | null>[]).map(r => ({
@@ -176,8 +207,14 @@ export class Repo {
     const events = this.listEvents(branchId).filter(e => e.seq <= seq);
     const maxSeq = events.length ? events[events.length - 1]!.seq : 0;
     const snap = this.db.prepare("SELECT state_json FROM state_snapshots WHERE branch_id = ? AND seq = ?").get(branchId, maxSeq) as { state_json?: string } | undefined;
-    if (snap && snap.state_json) return JSON.parse(snap.state_json) as WorldState;
+    if (snap && snap.state_json) return hydrateState(JSON.parse(snap.state_json));
     return replay(events, branch.baseState, seq);
+  }
+
+  /** 该分支当前最大事件序号（无事件为 0）。 */
+  maxEventSeq(branchId: string): number {
+    const r = this.db.prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE branch_id = ?").get(branchId) as { m?: number } | undefined;
+    return Number(r && r.m) || 0;
   }
 
   /** 校验：重放结果与投影快照一致。 */
@@ -230,6 +267,7 @@ export class Repo {
         const a = cur.relationships.find(r => r.target === tid);
         const b = t.relationships.find(r => r.target === tid);
         if (!b && !a) continue;
+        if (!b && a) { add({ op: "removeRelationship", characterId: cid, targetId: tid }); continue; }
         const aV = a ? { stance: a.stance, trust: a.trust } : { stance: "neutral" as const, trust: 0 };
         const bV = b ? { stance: b.stance, trust: b.trust } : { stance: "neutral" as const, trust: 0 };
         if (aV.stance !== bV.stance || aV.trust !== bV.trust) add({ op: "setRelationship", characterId: cid, targetId: tid, stance: bV.stance, trust: bV.trust });
@@ -285,7 +323,7 @@ export class Repo {
   /** 更新人物表元数据 / 档案（静态）；返回更新后的人物。 */
   updateCharacterMeta(scriptId: string, characterId: string, patch: Record<string, unknown>): CharacterMeta {
     const cur = this.getCharacter(scriptId, characterId);
-    if (!cur) throw new Error("角色不存在：" + characterId);
+    if (!cur) throw new RepoNotFoundError("角色不存在：" + characterId);
     const sets: string[] = []; const vals: unknown[] = [];
     const put = (col: string, v: unknown) => { sets.push(col + " = ?"); vals.push(v); };
     if (typeof patch.name === "string" && patch.name.trim()) put("name", patch.name.trim());
@@ -339,22 +377,33 @@ export class Repo {
     const info = this.db.prepare("DELETE FROM inner_monologues WHERE id = ? AND script_id = ? AND branch_id = ? AND character_id = ?").run(id, scriptId, branchId, characterId);
     return Number((info as { changes?: number | bigint }).changes || 0) > 0;
   }
-  /** 撤销某事件的单条操作：按该事件之前的状态生成逆向操作，追加 system 事件。 */
-  revertOp(branchId: string, seq: number, opIndex: number): { ok: boolean; event?: EventRecord; error?: string } {
+  /** 撤销某事件的单条操作：按事件内该 op 执行前的中间状态生成逆向操作；若操作已失效或被后续事件覆盖则拒绝（不覆盖新值、禁止重复撤销）。 */
+  revertOp(branchId: string, seq: number, opIndex: number): { ok: boolean; event?: EventRecord; error?: string; conflict?: boolean } {
     const events = this.listEvents(branchId);
     const ev = events.find(e => e.seq === seq);
     if (!ev) return { ok: false, error: "事件不存在" };
+    if (!Number.isInteger(opIndex) || opIndex < 0 || opIndex >= ev.operations.length) return { ok: false, error: "操作不存在" };
     const op = ev.operations[opIndex];
-    if (!op) return { ok: false, error: "操作不存在" };
+    if (!op || !op.op || typeof op.op !== "object") return { ok: false, error: "操作不存在" };
+    const opObj = op.op as unknown as Record<string, unknown>;
+    const opName = typeof opObj.op === "string" ? opObj.op : "";
+    if (opName === "introduceCharacter" || opName === "addLocation") return { ok: false, error: "该操作不可撤销" };
     const before = this.stateAt(branchId, seq - 1);
-    const inv = invertOperations(before, [op]);
+    const mid = stateBeforeOperation(before, ev.operations, opIndex);
+    const afterOp = applyOperations(mid, [op], ev.seq);
+    const current = this.stateAt(branchId, Infinity);
+    const midVal = opEffectSnapshot(mid, opObj);
+    const afterVal = opEffectSnapshot(afterOp, opObj);
+    if (midVal === afterVal) return { ok: false, error: "该操作未产生实际变化，无需撤销" };
+    if (opEffectSnapshot(current, opObj) !== afterVal) return { ok: false, error: "该操作已被后续变更覆盖，无法撤销", conflict: true };
+    const inv = invertOperationAt(before, ev.operations, opIndex);
     if (!inv.length) return { ok: false, error: "该操作不可撤销" };
     const event = this.appendEvent(branchId, null, "system", inv, "revert " + seq + ":" + opIndex);
     return { ok: true, event };
   }
 
   updateScriptMeta(scriptId: string, patch: Record<string, unknown>): ScriptMeta {
-    const cur = this.getScript(scriptId); if (!cur) throw new Error("剧本不存在：" + scriptId);
+    const cur = this.getScript(scriptId); if (!cur) throw new RepoNotFoundError("剧本不存在：" + scriptId);
     const next: ScriptMeta = { ...cur };
     if (typeof patch.title === "string" && patch.title.trim()) next.title = patch.title.trim();
     if (typeof patch.premise === "string") next.premise = patch.premise;
@@ -386,14 +435,16 @@ export class Repo {
     if (typeof patch.background === "string") put("background", patch.background);
     if (patch.origin === "manual" || patch.origin === "generated") put("origin", patch.origin);
     if (sets.length) { vals.push(scriptId, chapterId); this.db.prepare("UPDATE chapters SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
-    const ch = this.listChapters(scriptId).find(c => c.id === chapterId); if (!ch) throw new Error("章不存在：" + chapterId); return ch;
+    const ch = this.listChapters(scriptId).find(c => c.id === chapterId); if (!ch) throw new RepoNotFoundError("章不存在：" + chapterId); return ch;
   }
   deleteChapter(scriptId: string, chapterId: string): void {
-    const n = (this.db.prepare("SELECT COUNT(*) AS n FROM scenes WHERE script_id = ? AND chapter_id = ?").get(scriptId, chapterId) as { n: number }).n;
-    if (n > 0) throw new Error("该章下还有场次，请先删除或移动场次");
-    this.db.prepare("DELETE FROM chapters WHERE script_id = ? AND id = ?").run(scriptId, chapterId);
-    this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'chapter' AND ref_id = ?").run(scriptId, chapterId);
-    this.deleteSearchDoc(scriptId, "summary", "chapter:" + chapterId);
+    inTransaction(this.db, () => {
+      const n = (this.db.prepare("SELECT COUNT(*) AS n FROM scenes WHERE script_id = ? AND chapter_id = ?").get(scriptId, chapterId) as { n: number }).n;
+      if (n > 0) throw new RepoConflictError("该章下还有场次，请先删除或移动场次");
+      this.db.prepare("DELETE FROM chapters WHERE script_id = ? AND id = ?").run(scriptId, chapterId);
+      this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'chapter' AND ref_id = ?").run(scriptId, chapterId);
+      this.deleteSearchDoc(scriptId, "summary", "chapter:" + chapterId);
+    });
   }
   addScene(scriptId: string, input: { chapterId: string; title: string; locationId?: string; time?: string; mood?: string; goal?: string; entryCondition?: string; exitCondition?: string; cast?: string[]; ensemble?: string[]; origin?: "manual" | "generated" }): SceneMeta {
     const id = newId("scene");
@@ -411,14 +462,17 @@ export class Repo {
     if (Array.isArray(patch.cast)) put("cast_json", JSON.stringify(patch.cast.map(String)));
     if (Array.isArray(patch.ensemble)) put("ensemble_json", JSON.stringify(patch.ensemble.map(String)));
     if (sets.length) { vals.push(scriptId, sceneId); this.db.prepare("UPDATE scenes SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
-    const sc = this.getScene(scriptId, sceneId); if (!sc) throw new Error("场次不存在：" + sceneId); return sc;
+    const sc = this.getScene(scriptId, sceneId); if (!sc) throw new RepoNotFoundError("场次不存在：" + sceneId); return sc;
   }
   deleteScene(scriptId: string, sceneId: string): void {
-    const n = (this.db.prepare("SELECT COUNT(*) AS n FROM turns WHERE script_id = ? AND scene_id = ?").get(scriptId, sceneId) as { n: number }).n;
-    if (n > 0) throw new Error("该场次已有回合记录，无法删除");
-    this.db.prepare("DELETE FROM scenes WHERE script_id = ? AND id = ?").run(scriptId, sceneId);
-    this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'scene' AND ref_id = ?").run(scriptId, sceneId);
-    this.deleteSearchDoc(scriptId, "summary", "scene:" + sceneId);
+    inTransaction(this.db, () => {
+      const n = (this.db.prepare("SELECT COUNT(*) AS n FROM turns WHERE script_id = ? AND scene_id = ?").get(scriptId, sceneId) as { n: number }).n;
+      if (n > 0) throw new RepoConflictError("该场次已有回合记录，无法删除");
+      this.db.prepare("DELETE FROM scenes WHERE script_id = ? AND id = ?").run(scriptId, sceneId);
+      this.db.prepare("DELETE FROM summaries WHERE script_id = ? AND scope = 'scene' AND ref_id = ?").run(scriptId, sceneId);
+      this.db.prepare("DELETE FROM inner_monologues WHERE script_id = ? AND scene_id = ?").run(scriptId, sceneId);
+      this.deleteSearchDoc(scriptId, "summary", "scene:" + sceneId);
+    });
   }
   addLocation(scriptId: string, input: { name: string; description?: string; exits?: string[]; conditions?: string[] }): LocationMeta {
     const id = newId("loc");
@@ -432,7 +486,7 @@ export class Repo {
     if (Array.isArray(patch.exits)) put("exits_json", JSON.stringify(patch.exits.map(String)));
     if (Array.isArray(patch.conditions)) put("conditions_json", JSON.stringify(patch.conditions.map(String)));
     if (sets.length) { vals.push(scriptId, locationId); this.db.prepare("UPDATE locations SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
-    const loc = this.listLocations(scriptId).find(l => l.id === locationId); if (!loc) throw new Error("地点不存在：" + locationId); return loc;
+    const loc = this.listLocations(scriptId).find(l => l.id === locationId); if (!loc) throw new RepoNotFoundError("地点不存在：" + locationId); return loc;
   }
   updateLoreEntry(scriptId: string, loreId: string, patch: Record<string, unknown>): LoreEntry {
     const sets: string[] = []; const vals: unknown[] = []; const put = (col: string, v: unknown) => { sets.push(col + " = ?"); vals.push(v); };
@@ -441,11 +495,11 @@ export class Repo {
     if (Array.isArray(patch.keys)) put("keys_json", JSON.stringify(patch.keys.map(String)));
     if (patch.constant !== undefined) put("constant", patch.constant ? 1 : 0);
     if (sets.length) { vals.push(scriptId, loreId); this.db.prepare("UPDATE lore_entries SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
-    const e = this.listLore(scriptId).find(l => l.id === loreId); if (!e) throw new Error("设定不存在：" + loreId);
+    const e = this.listLore(scriptId).find(l => l.id === loreId); if (!e) throw new RepoNotFoundError("设定不存在：" + loreId);
     this.upsertSearchDoc(scriptId, "lore", loreId, e.title + " " + e.keys.join(" ") + " " + e.content);
     return e;
   }
-  deleteLoreEntry(scriptId: string, loreId: string): void { this.db.prepare("DELETE FROM lore_entries WHERE script_id = ? AND id = ?").run(scriptId, loreId); this.deleteSearchDoc(scriptId, "lore", loreId); }
+  deleteLoreEntry(scriptId: string, loreId: string): void { inTransaction(this.db, () => { this.db.prepare("DELETE FROM lore_entries WHERE script_id = ? AND id = ?").run(scriptId, loreId); this.deleteSearchDoc(scriptId, "lore", loreId); }); }
   addThreadRow(scriptId: string, input: { id?: string; title: string; status?: string; note?: string; relatedCharacters?: string[] }): ThreadMeta {
     const id = input.id || newId("thread");
     this.db.prepare("INSERT INTO threads(id, script_id, title, status, note, related_json) VALUES(?,?,?,?,?,?)").run(id, scriptId, input.title, input.status || "open", input.note || "", JSON.stringify(input.relatedCharacters || []));
@@ -456,7 +510,7 @@ export class Repo {
     if (typeof patch.title === "string") put("title", patch.title);
     if (Array.isArray(patch.relatedCharacters)) put("related_json", JSON.stringify(patch.relatedCharacters.map(String)));
     if (sets.length) { vals.push(scriptId, threadId); this.db.prepare("UPDATE threads SET " + sets.join(", ") + " WHERE script_id = ? AND id = ?").run(...(vals as never[])); }
-    const th = this.listThreads(scriptId).find(x => x.id === threadId); if (!th) throw new Error("线索不存在：" + threadId); return th;
+    const th = this.listThreads(scriptId).find(x => x.id === threadId); if (!th) throw new RepoNotFoundError("线索不存在：" + threadId); return th;
   }
   updateTurnStateResult(turnId: string, stateResult: unknown): void {
     this.db.prepare("UPDATE turns SET state_result_json = ? WHERE id = ?").run(JSON.stringify(stateResult ?? null), turnId);

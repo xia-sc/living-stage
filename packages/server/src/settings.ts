@@ -14,6 +14,9 @@ const DEFAULTS: ModelSettings = {
   maxTokens: 0, reasoning: "",
 };
 
+/** API key 仅保存在进程内（per-Repo 内存覆盖），绝不写入 SQLite；持久请用 .env.local / 环境变量。 */
+const memoryApiKeys = new WeakMap<object, string>();
+
 function parseEnv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
@@ -41,6 +44,9 @@ function envValue(env: Record<string, string>, key: string): string | undefined 
 export function getModelSettings(repo: Repo): ModelSettings {
   const env = readDotEnvLocal();
   const stored = (repo.getSetting("model") || {}) as Partial<ModelSettings>;
+  const memKey = memoryApiKeys.get(repo);
+  const envKey = envValue(env, "MAGPIE_API_KEY");
+  const apiKey = typeof memKey === "string" && memKey.trim() ? memKey : (typeof envKey === "string" && envKey.trim() ? envKey : DEFAULTS.apiKey);
   const pick = (field: keyof ModelSettings, envKey: string, fallback: string): string => {
     const s = stored[field]; if (typeof s === "string" && s.trim()) return s;
     const e = envValue(env, envKey); if (typeof e === "string" && e.trim()) return e;
@@ -56,7 +62,7 @@ export function getModelSettings(repo: Repo): ModelSettings {
   const reasoning = rStored ? rStored : rEnv;
   return {
     baseUrl: pick("baseUrl", "MAGPIE_BASE_URL", DEFAULTS.baseUrl).replace(/\/$/, ""),
-    apiKey: pick("apiKey", "MAGPIE_API_KEY", DEFAULTS.apiKey),
+    apiKey,
     stageModel: pick("stageModel", "LIVING_STAGE_STAGE_MODEL", DEFAULTS.stageModel),
     scribeModel: pick("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", DEFAULTS.scribeModel),
     summaryModel: pick("summaryModel", "LIVING_STAGE_SUMMARY_MODEL", DEFAULTS.summaryModel),
@@ -87,10 +93,10 @@ export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): M
     const r = patch.reasoning.trim().toLowerCase();
     next.reasoning = ["low", "medium", "high"].includes(r) ? r : "";
   }
-  // 只持久化显式存进来的值与当前解析值；apiKey 仅在用户输入时更新，空 = 保留环境 / 旧值。
+  // API key 仅更新当前进程内 per-Repo 覆盖（空 = 保留已有内存覆盖 / 环境变量）；SQLite 只存非密钥字段。
+  const newKey = typeof patch.apiKey === "string" ? patch.apiKey.trim() : "";
+  if (newKey) { memoryApiKeys.set(repo, newKey); next.apiKey = newKey; }
   const toStore: Partial<ModelSettings> = { baseUrl: next.baseUrl, stageModel: next.stageModel, scribeModel: next.scribeModel, summaryModel: next.summaryModel, temperature: next.temperature, maxTokens: next.maxTokens, reasoning: next.reasoning };
-  if (typeof patch.apiKey === "string" && patch.apiKey.trim()) toStore.apiKey = patch.apiKey.trim();
-  else { const old = repo.getSetting("model") as Partial<ModelSettings> | null; if (old && old.apiKey) toStore.apiKey = old.apiKey; }
   repo.setSetting("model", toStore);
   return next;
 }

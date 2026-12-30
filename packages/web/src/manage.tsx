@@ -1,10 +1,11 @@
 // M1 收尾的管理类弹层：新增人物、结束本场人物确认、重生成上回合、事件日志、剧本库。
 import { t as __t } from "./i18n.ts";
-import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, ReactNode } from "react";
-import { unzipSync, strFromU8 } from "fflate";
-import { api } from "./api.ts";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { isAbortError, useApi } from "./api.ts";
 import { AMBIENT_PRESETS, BACKGROUND_PRESETS, backgroundImageFor } from "./atmosphere.ts";
+import { readCoverFromPackageBytes } from "./archive.ts";
+import { safeImageSrc } from "./safe.ts";
 import { DirectorPanel } from "./director-panel.tsx";
 import { PERFORMANCE_TEMPLATES } from "./polish.ts";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot, UserPersona } from "./types.ts";
@@ -15,11 +16,12 @@ function Ico({ name, sm }: { name: string; sm?: boolean }) {
 
 function Dlg({ title, sub, wide, onClose, footer, children }: { title: string; sub?: string; wide?: boolean; onClose: () => void; footer?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => { const d = ref.current; if (!d) return; if (typeof d.showModal === "function" && !d.open) d.showModal(); return () => { if (d.open) d.close(); }; }, []);
   return (
-    <dialog ref={ref} className={"modal" + (wide ? " wide" : "")} aria-labelledby="mng-title"
+    <dialog ref={ref} className={"modal" + (wide ? " wide" : "")} aria-labelledby={titleId}
       onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
-      <div className="modal-head"><div><h2 className="modal-title" id="mng-title">{title}</h2>{sub ? <p className="modal-sub">{sub}</p> : null}</div>
+      <div className="modal-head"><div><h2 className="modal-title" id={titleId}>{title}</h2>{sub ? <p className="modal-sub">{sub}</p> : null}</div>
         <button className="iconbtn" type="button" aria-label={__t("关闭")} onClick={onClose}><Ico name="x" /></button></div>
       <div className="modal-body">{children}</div>
       {footer ? <div className="modal-foot">{footer}</div> : null}
@@ -28,6 +30,7 @@ function Dlg({ title, sub, wide, onClose, footer, children }: { title: string; s
 }
 
 export function AddCharacterModal({ scriptId, scene, onClose, onSaved, showToast }: { scriptId: string; scene: SceneSnapshot | null; onClose: () => void; onSaved: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const api = useApi();
   const [name, setName] = useState(""); const [role, setRole] = useState(""); const [tier, setTier] = useState("bit"); const [purpose, setPurpose] = useState("");
   const [addToScene, setAddToScene] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   async function submit() {
@@ -51,11 +54,14 @@ export function AddCharacterModal({ scriptId, scene, onClose, onSaved, showToast
 }
 
 export function EndSceneModal({ scriptId, sceneId, sceneTitle, onClose, onDone, showToast }: { scriptId: string; sceneId: string; sceneTitle: string; onClose: () => void; onDone: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const api = useApi();
   const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [candidates, setCandidates] = useState<any[]>([]);
   const [choices, setChoices] = useState<Record<string, "promote" | "archive">>({}); const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api.endPreview(scriptId, sceneId).then((r) => { setCandidates(r.candidates || []); const next: Record<string, "promote" | "archive"> = {}; for (const c of r.candidates || []) next[c.id] = c.suggestion === "promote" ? "promote" : "archive"; setChoices(next); setLoading(false); })
-      .catch((e: Error) => { setError(__t("读取场末人物失败：") + e.message); setLoading(false); });
+    let alive = true;
+    api.endPreview(scriptId, sceneId).then((r) => { if (!alive) return; setCandidates(r.candidates || []); const next: Record<string, "promote" | "archive"> = {}; for (const c of r.candidates || []) next[c.id] = c.suggestion === "promote" ? "promote" : "archive"; setChoices(next); setLoading(false); })
+      .catch((e: Error) => { if (!alive || isAbortError(e)) return; setError(__t("读取场末人物失败：") + e.message); setLoading(false); });
+    return () => { alive = false; };
   }, [scriptId, sceneId]);
   async function confirm() {
     setBusy(true); setError("");
@@ -65,7 +71,10 @@ export function EndSceneModal({ scriptId, sceneId, sceneTitle, onClose, onDone, 
       await onDone();
       const promoted = r.resolved.filter((x: any) => x.action === "promote").map((x: any) => x.name);
       const archived = r.resolved.filter((x: any) => x.action === "archive").map((x: any) => x.name);
-      showToast(__t("本场已结束") + (promoted.length ? __t(" · 提升：") + promoted.join("、") : "") + (archived.length ? __t(" · 归档：") + archived.join("、") : ""));
+      const summaryErr = r.summaryErrors && r.summaryErrors.length
+        ? r.summaryErrors.map((x: unknown) => (x && typeof x === "object" && "message" in (x as Record<string, unknown>)) ? String((x as Record<string, unknown>).message) : String(x)).join("；")
+        : "";
+      showToast(__t("本场已结束") + (promoted.length ? __t(" · 提升：") + promoted.join("、") : "") + (archived.length ? __t(" · 归档：") + archived.join("、") : "") + (summaryErr ? __t(" · 摘要生成失败：") + summaryErr : ""));
       onClose();
     } catch (e) { setError(__t("结束本场失败：") + (e as Error).message); } finally { setBusy(false); }
   }
@@ -89,13 +98,28 @@ export function EndSceneModal({ scriptId, sceneId, sceneTitle, onClose, onDone, 
   );
 }
 
-export function RegenerateModal({ scriptId, turn, scene, onClose, onDone, showToast }: { scriptId: string; turn: TurnSnapshot; scene: SceneSnapshot | null; onClose: () => void; onDone: (result: RunTurnResult) => Promise<void> | void; showToast: (m: string) => void }) {
+export function RegenerateModal({ scriptId, turn, scene, characters, playerId, isPlayerView, onClose, onDone, showToast }: { scriptId: string; turn: TurnSnapshot; scene: SceneSnapshot | null; characters: { id: string; name: string }[]; playerId: string; isPlayerView: boolean; onClose: () => void; onDone: (result: RunTurnResult) => Promise<void> | void; showToast: (m: string) => void }) {
+  const api = useApi();
   const [input, setInput] = useState(turn.input); const [speaker, setSpeaker] = useState(turn.speaker); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const opts = [{ id: "director", label: __t("导演指令") }, { id: "narrator", label: __t("旁白") }, ...(scene?.cast || []).map(id => ({ id, label: __t("角色 ") + id }))];
+  const nameOf = new Map(characters.map(c => [c.id, c.name]));
+  const speakerLabel = (id: string) => id === "director" ? __t("导演指令") : id === "narrator" ? __t("旁白") : id === playerId ? __t("我 · ") + (nameOf.get(id) || id) : __t("扮演 ") + (nameOf.get(id) || id);
+  const opts: { id: string; label: string }[] = [{ id: "director", label: __t("导演指令") }, { id: "narrator", label: __t("旁白") }, ...(scene?.cast || []).map(id => ({ id, label: speakerLabel(id) }))];
+  // 当前回合说者若已不在本场 cast（已归档/召回/旧回合），补齐 option，避免下拉显示首项而 state 仍为旧说者。
+  if (!opts.some(o => o.id === speaker)) opts.push({ id: speaker, label: speakerLabel(speaker) });
   async function confirm() {
     if (!input.trim()) { setError(__t("输入不能为空")); return; } setBusy(true); setError("");
-    try { const res = await api.retryTurn(scriptId, turn.id, { input: input.trim(), speaker }); await onDone(res); showToast(res.status === "ok" ? __t("已重生成上回合并重算状态") : __t("重生成完成，但本轮未通过校验")); onClose(); }
-    catch (e) { setError(__t("重生成失败：") + (e as Error).message); } finally { setBusy(false); }
+    try {
+      const res = await api.retryTurn(scriptId, turn.id, { input: input.trim(), speaker, view: isPlayerView ? "player" : "director" });
+      if (res.status !== "ok") {
+        // 重生成失败：保留弹窗、展示服务端校验/错误文案，不调用 onDone、不关闭（旧回合与状态由服务端保持）。
+        const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
+        setError(__t("本轮未通过校验：") + msg);
+        showToast(__t("重生成完成，但本轮未通过校验"));
+        return;
+      }
+      await onDone(res); showToast(__t("已重生成上回合并重算状态")); onClose();
+    }
+    catch (e) { if (isAbortError(e)) return; setError(__t("重生成失败：") + (e as Error).message); } finally { setBusy(false); }
   }
   return (
     <Dlg title={__t("重生成上回合")} sub={__t("先撤销该回合写入的状态事件，再用相同或修改后的输入重跑主演出与场记；旧回合标记为已替换，历史只追加。")} onClose={onClose}
@@ -107,9 +131,18 @@ export function RegenerateModal({ scriptId, turn, scene, onClose, onDone, showTo
   );
 }
 
-export function EventsPanel({ scriptId }: { scriptId: string }) {
+export function EventsPanel({ scriptId, branchId, open, refreshKey }: { scriptId: string; branchId: string; open: boolean; refreshKey: string }) {
+  const api = useApi();
   const [events, setEvents] = useState<any[] | null>(null); const [error, setError] = useState("");
-  useEffect(() => { api.events(scriptId).then(r => setEvents(r.events)).catch((e: Error) => setError(e.message)); }, [scriptId]);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true; const ctrl = new AbortController();
+    setEvents(null); setError("");
+    api.events(scriptId, { branchId: branchId || undefined, signal: ctrl.signal })
+      .then(r => { if (alive) setEvents(r.events || []); })
+      .catch((e: Error) => { if (alive && !isAbortError(e)) setError(e.message); });
+    return () => { alive = false; ctrl.abort(); };
+  }, [scriptId, branchId, open, refreshKey]);
   if (error) return <div className="error-banner" role="alert">{__t("读取事件失败：{0}", [error])}</div>;
   if (!events) return <div className="rail-empty">{__t("读取事件日志…")}</div>;
   const list = [...events].sort((a, b) => b.seq - a.seq);
@@ -138,27 +171,40 @@ export function BranchReplayModal({ scriptId, currentBranchId, branches, mainBra
   characters: { id: string; name: string }[]; locations: { id: string; name: string }[];
   onClose: () => void; onSelectBranch: (branchId: string) => Promise<void> | void; onChanged: () => Promise<void> | void; showToast: (m: string) => void;
 }) {
+  const api = useApi();
   const [events, setEvents] = useState<any[] | null>(null);
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
   const [preview, setPreview] = useState<any | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const loadEvents = async () => { setEvents(null); setError(""); try { const r = await api.events(scriptId); setEvents(r.events || []); setPreview(null); setSelectedSeq(null); } catch (e) { setError(__t("读取事件失败：") + (e as Error).message); } };
+  const pickSeqRef = useRef(0);
+  const loadEvents = async () => {
+    pickSeqRef.current += 1; setEvents(null); setError(""); setPreview(null); setSelectedSeq(null);
+    try { const r = await api.events(scriptId, { branchId: currentBranchId || undefined }); setEvents(r.events || []); }
+    catch (e) { if (!isAbortError(e)) setError(__t("读取事件失败：") + (e as Error).message); }
+  };
   useEffect(() => { void loadEvents(); }, [scriptId, currentBranchId]);
   const list = [...(events || [])].sort((a, b) => Number(b.seq) - Number(a.seq));
   const latestSeq = events && events.length ? Math.max(...events.map((e: any) => Number(e.seq) || 0)) : 0;
   const currentBranch = branches.find(b => b.id === currentBranchId);
-  async function pick(seq: number) { setSelectedSeq(seq); setError(""); try { const r = await api.replay(scriptId, seq); setPreview(r); } catch (e) { setError(__t("回放预览失败：") + (e as Error).message); } }
+  const canCreate = events !== null && busy === "";
+  async function pick(seq: number) {
+    const mySeq = ++pickSeqRef.current;
+    setSelectedSeq(seq); setPreview(null); setError("");
+    try { const r = await api.replay(scriptId, seq, { branchId: currentBranchId || undefined }); if (pickSeqRef.current !== mySeq) return; setPreview(r); }
+    catch (e) { if (pickSeqRef.current !== mySeq || isAbortError(e)) return; setError(__t("回放预览失败：") + (e as Error).message); }
+  }
   async function createBranch(fromSeq: number) {
+    if (events === null) return;
     setBusy("create"); setError("");
-    try { const r = await api.createBranch(scriptId, { name: name.trim() || undefined, fromSeq }); showToast(__t("已创建分支「") + r.branch.name + __t("」，准备切换")); await onSelectBranch(r.branch.id); }
+    try { const r = await api.createBranch(scriptId, { name: name.trim() || undefined, fromSeq }, { branchId: currentBranchId || undefined }); showToast(__t("已创建分支「") + r.branch.name + __t("」，准备切换")); await onSelectBranch(r.branch.id); }
     catch (e) { setError(__t("创建分支失败：") + (e as Error).message); } finally { setBusy(""); }
   }
   async function doRollback(seq: number) {
     if (!window.confirm(__t("回退到事件序号 #") + seq + __t("？将以逆操作追加一条 system 事件（历史保留），当前状态回到该序号投影。"))) return;
     setBusy("rollback"); setError("");
-    try { await api.rollbackTo(scriptId, seq); await onChanged(); await loadEvents(); showToast(__t("已回退到 #") + seq + __t("（历史保留）")); }
+    try { await api.rollbackTo(scriptId, seq, { branchId: currentBranchId || undefined }); await onChanged(); await loadEvents(); showToast(__t("已回退到 #") + seq + __t("（历史保留）")); }
     catch (e) { setError(__t("回退失败：") + (e as Error).message); } finally { setBusy(""); }
   }
   const locName = (id: string) => locations.find(l => l.id === id)?.name || id || __t("未知");
@@ -174,7 +220,7 @@ export function BranchReplayModal({ scriptId, currentBranchId, branches, mainBra
       </div>
       <div className="br-create">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={__t("新分支名（可选）")} aria-label={__t("新分支名")} />
-        <button className="btn sm" type="button" disabled={busy !== ""} onClick={() => void createBranch(latestSeq)} title={latestSeq ? __t("从当前分支最新事件序号 #") + latestSeq + __t(" 分叉") : __t("当前分支还没有事件，从初始状态基线分叉")}>{busy === "create" ? __t("创建中…") : __t("从当前尾部建分支")}</button>
+        <button className="btn sm" type="button" disabled={!canCreate} onClick={() => void createBranch(latestSeq)} title={latestSeq ? __t("从当前分支最新事件序号 #") + latestSeq + __t(" 分叉") : __t("当前分支还没有事件，从初始状态基线分叉")}>{busy === "create" ? __t("创建中…") : __t("从当前尾部建分支")}</button>
         <span className="te-hint">{__t("当前：{0}{1}", [currentBranchId === mainBranchId ? __t("主线") : (currentBranch?.name || __t("分支")), currentBranch ? __t("（起点 #") + currentBranch.fromSeq + "）" : ""])}</span>
       </div>
       <div className="br-events">
@@ -193,7 +239,7 @@ export function BranchReplayModal({ scriptId, currentBranchId, branches, mainBra
             <div className="br-chars">{characters.map(c => { const st = preview.state?.characters?.[c.id]; if (!st) return null; return <div className="br-char" key={c.id}><strong>{c.name}</strong><span>{st.aliveStatus} · {st.mood || "—"} · @{locName(st.locationId)}</span></div>; })}</div>
             <div className="br-facts">{__t("事实 {0}条 · 线索 {1}条", [Object.keys(preview.state?.facts || {}).length, Object.keys(preview.state?.threads || {}).length])}</div>
             <div className="br-actions">
-              <button className="btn sm" type="button" disabled={busy !== ""} onClick={() => void createBranch(selectedSeq)}>{__t("从此序号建分支")}</button>
+              <button className="btn sm" type="button" disabled={!canCreate} onClick={() => void createBranch(selectedSeq)}>{__t("从此序号建分支")}</button>
               <button className="btn sm ghost" type="button" disabled={busy !== ""} onClick={() => void doRollback(selectedSeq)}>{busy === "rollback" ? __t("回退中…") : __t("回退到此序号")}</button>
               <span className="te-hint">{__t("回退 = 追加 system 逆操作；不删除历史事件与回合。")}</span>
             </div>
@@ -217,6 +263,7 @@ export function TurnEditModal({ scriptId, turn, isLatest, sceneDone, characters,
   characters: { id: string; name: string }[];
   onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void;
 }) {
+  const api = useApi();
   const [draft, setDraft] = useState<DraftBlock[]>(() => turnDraft(turn.blocks || []));
   const [swipes, setSwipes] = useState<StageBlock[][]>(() => (turn.swipes || []).map(s => s.map(b => ({ ...b }))));
   const [busy, setBusy] = useState("");
@@ -287,6 +334,7 @@ export function TurnEditModal({ scriptId, turn, isLatest, sceneDone, characters,
   );
 }
 export function ScriptsModal({ scripts, currentId, onSelect, onCreated, onClose, showToast }: { scripts: ScriptListItem[]; currentId: string; onSelect: (id: string) => void; onCreated: (id: string) => Promise<void> | void; onClose: () => void; showToast: (m: string) => void }) {
+  const api = useApi();
   const [title, setTitle] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   async function create(template: "blank" | "demo") {
     setBusy(true); setError("");
@@ -332,26 +380,12 @@ async function fileToCover(file: File): Promise<string> {
   return out;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = ""; const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...Array.from(bytes.subarray(i, i + chunk)));
-  return btoa(bin);
-}
-/** 从私有剧本包（.lspkg = ZIP）里读取封面 assets/cover.* 并转成 data URL。 */
+/** 从私有剧本包（.lspkg = ZIP）里读取封面 assets/cover.* 并转成 data URL；只扫描中央目录并只解压 manifest.json / 封面条目。 */
 async function coverFromPackageFile(file: File): Promise<string> {
   if (file.size > 32 * 1024 * 1024) throw new Error(__t("文件过大（超过 32MB）"));
-  let files: Record<string, Uint8Array>;
-  try { files = unzipSync(new Uint8Array(await file.arrayBuffer())); } catch { throw new Error(__t("不是合法的 .lspkg 剧本包（ZIP 读取失败）")); }
-  let rel = "";
-  const mf = files["manifest.json"];
-  if (mf) { try { const man = JSON.parse(strFromU8(mf)) as { cover?: string }; if (typeof man.cover === "string") rel = man.cover; } catch { /* 损坏的 manifest 回退查找 assets/cover */ } }
-  if (!/^assets\/cover\.(png|jpg|jpeg|webp|gif)$/i.test(rel)) rel = Object.keys(files).find(n => /^assets\/cover\.(png|jpg|jpeg|webp|gif)$/i.test(n)) || "";
-  if (!rel) throw new Error(__t("剧本包里没有封面图片（assets/cover）"));
-  const bytes = files[rel]; if (!bytes) throw new Error(__t("剧本包里缺少封面资产：") + rel);
-  const ext = rel.split(".").pop()!.toLowerCase(); const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/" + ext;
-  const raw = "data:" + mime + ";base64," + bytesToBase64(bytes);
-  if (coverBytes(raw) > 2 * 1024 * 1024) throw new Error(__t("剧本包里的封面超过 2MB 上限"));
-  return raw;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length > 32 * 1024 * 1024) throw new Error(__t("文件过大（超过 32MB）"));
+  return readCoverFromPackageBytes(bytes);
 }
 function rv(row: HTMLElement | null, name: string): string {
   if (!row) return ""; const el = row.querySelector("[name=" + name + "]") as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
@@ -363,6 +397,7 @@ function rc(row: HTMLElement | null, name: string): boolean {
 function clearRow(row: HTMLElement | null) { row?.querySelectorAll("input, textarea").forEach(el => { (el as HTMLInputElement | HTMLTextAreaElement).value = ""; }); }
 
 export function PersonaModal({ onClose, showToast }: { onClose: () => void; showToast: (m: string) => void }) {
+  const api = useApi();
   const [loaded, setLoaded] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState("");
   const [p, setP] = useState<UserPersona>({}); const [carry, setCarry] = useState(false);
   useEffect(() => {
@@ -400,6 +435,8 @@ export function PersonaModal({ onClose, showToast }: { onClose: () => void; show
   );
 }
 export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onClose: () => void; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
+  const api = useApi();
+  const tabBase = useId();
   const [tab, setTab] = useState<"script" | "chapters" | "scenes" | "director" | "characters" | "locations" | "lore" | "threads" | "facts">("script");
   const [cover, setCover] = useState(snap.script.cover || "");
   const [cardFormats, setCardFormats] = useState<Record<string, string>>({});
@@ -436,19 +473,30 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
     if (!chapterId) { showToast(__t("请先创建一个章")); return; }
     void (async () => { try { await api.addScene(scriptId, { chapterId, title, locationId: locations[0]?.id || "" }); await onReload(); showToast(__t("已新增场次")); clearRow(row); } catch (e) { showToast(__t("新增失败：") + (e as Error).message); } })();
   }
-  const tabBtn = (id: typeof tab, label: string) => <button key={id} className="rail-tab" type="button" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>;
+  const ALL_TABS: (typeof tab)[] = ["script", "chapters", "scenes", "director", "characters", "locations", "lore", "threads", "facts"];
+  const tabId = (id: typeof tab) => tabBase + "-tab-" + id;
+  const panelId = (id: typeof tab) => tabBase + "-panel-" + id;
+  function onTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, id: typeof tab) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const idx = ALL_TABS.indexOf(id);
+    const next = e.key === "ArrowRight" ? ALL_TABS[(idx + 1) % ALL_TABS.length]! : e.key === "ArrowLeft" ? ALL_TABS[(idx - 1 + ALL_TABS.length) % ALL_TABS.length]! : e.key === "Home" ? ALL_TABS[0]! : ALL_TABS[ALL_TABS.length - 1]!;
+    setTab(next);
+    const el = document.getElementById(tabId(next)); if (el) el.focus();
+  }
+  const tabBtn = (id: typeof tab, label: string) => <button key={id} id={tabId(id)} className="rail-tab" type="button" role="tab" aria-selected={tab === id} aria-controls={panelId(id)} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={(e) => onTabKeyDown(e, id)}>{label}</button>;
   return (
     <Dlg wide title={__t("剧本资料")} sub={__t("增删改章、场、地点、设定、线索、事实与剧本信息；所有修改即时落本机 SQLite。")} onClose={onClose} footer={<button className="btn ghost" type="button" onClick={onClose}>{__t("关闭")}</button>}>
       <div className="manage-tabs" role="tablist" aria-label={__t("剧本资料分区")}>{tabBtn("script", __t("剧本信息"))}{tabBtn("chapters", __t("章"))}{tabBtn("scenes", __t("场"))}{tabBtn("director", __t("动态导演"))}{tabBtn("characters", __t("人物"))}{tabBtn("locations", __t("地点"))}{tabBtn("lore", __t("设定"))}{tabBtn("threads", __t("线索"))}{tabBtn("facts", __t("事实"))}</div>
 
       {tab === "script" ? (
-        <div className="manage-row" data-row><div className="manage-fields">
+        <div className="manage-row" data-row role="tabpanel" id={panelId("script")} aria-labelledby={tabId("script")}><div className="manage-fields">
           <label className="mf-full">{__t("标题")}<input name="title" defaultValue={snap.script.title} /></label>
           <label className="mf-full">{__t("简介（卡片预览一句话）")}<input name="premise" defaultValue={snap.script.premise} /></label>
           <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "4px" }}><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>{__t("剧本介绍（Markdown）")}</span><textarea name="intro" defaultValue={snap.script.intro || ""} style={{ minHeight: "160px" }}></textarea><div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}><label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".md,.markdown,text/markdown,text/plain" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { const text = await f.text(); const row = inputEl.closest(".manage-row") as HTMLElement | null; const ta = row ? row.querySelector("textarea[name=intro]") as HTMLTextAreaElement | null : null; if (ta) ta.value = text; showToast(__t("已载入 ") + f.name + __t("，点「保存剧本信息」生效")); })(); }} />{__t("载入 Markdown 文件…")}</label><span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{__t("载入后显示在剧本首页介绍页；也支持直接粘贴/编辑")}</span></div></div>
           <div className="mf-full" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             <span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>{__t("首页封面图片（优先用图片，未设置则用渐变色块）")}</span>
-            <div className={"cover-set-preview" + (cover ? " has-image" : "")}>{cover ? <img src={cover} alt={__t("首页封面预览")} /> : <span>{__t("渐变色块（默认）")}</span>}</div>
+            <div className={"cover-set-preview" + (cover ? " has-image" : "")}>{safeImageSrc(cover) ? <img src={safeImageSrc(cover)} alt={__t("首页封面预览")} /> : <span>{__t("渐变色块（默认）")}</span>}</div>
             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
               <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-cover-file style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await fileToCover(f); setCover(d); showToast(__t("已选封面，点「保存剧本信息」生效")); } catch (er) { showToast(__t("封面加载失败：") + (er as Error).message); } inputEl.value = ""; })(); }} />{__t("选择本机图片…")}</label>
               <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center" }}><input type="file" accept=".lspkg,application/zip" data-cover-package style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e: ChangeEvent<HTMLInputElement>) => { const inputEl = e.currentTarget; const f = inputEl.files && inputEl.files[0]; if (!f) return; void (async () => { try { const d = await coverFromPackageFile(f); setCover(d); showToast(__t("已从剧本包读取封面，点「保存剧本信息」生效")); } catch (er) { showToast(__t("读取封面失败：") + (er as Error).message); } inputEl.value = ""; })(); }} />{__t("从剧本包读取封面…")}</label>
@@ -474,13 +522,13 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         </div></div>
       ) : null}
 
-      {tab === "director" ? <DirectorPanel scriptId={scriptId} snap={snap} onReload={onReload} showToast={showToast} /> : null}
+      {tab === "director" ? <div role="tabpanel" id={panelId("director")} aria-labelledby={tabId("director")}><DirectorPanel scriptId={scriptId} snap={snap} onReload={onReload} showToast={showToast} /></div> : null}
 
-      {tab === "characters" ? (<div>
+      {tab === "characters" ? (<div role="tabpanel" id={panelId("characters")} aria-labelledby={tabId("characters")}>
         {characters.map(c => (
           <div className="manage-row" key={c.id}><div className="manage-fields">
             <div className="mf-full" style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-              <span className="char-avatar" aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>
+              <span className="char-avatar" aria-hidden="true">{safeImageSrc(c.avatar) ? <img src={safeImageSrc(c.avatar)} alt="" /> : c.name.slice(0, 1)}</span>
               <strong style={{ color: "var(--text)" }}>{c.name}</strong>
               <span className="lore-meta">{c.tier}</span>
               <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", position: "relative", flexDirection: "row" }}>{__t("上传头像 / 立绘")}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label={__t("上传头像：") + c.name} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files && e.target.files[0]; const inp = e.currentTarget; if (f) void uploadAtmo("character", c.id, f, inp); }} />
@@ -497,7 +545,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           </div></div>
         ))}
       </div>) : null}
-      {tab === "chapters" ? (<div>
+      {tab === "chapters" ? (<div role="tabpanel" id={panelId("chapters")} aria-labelledby={tabId("chapters")}>
         {chapters.map(ch => {
           const chapterScenes = scenes.filter(s => s.chapterId === ch.id);
           const chapterEnded = ch.state === "done" || (chapterScenes.length > 0 && chapterScenes.every(s => s.state === "done"));
@@ -538,7 +586,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         <div className="manage-add"><input name="title" placeholder={__t("新章标题")} /><input name="goal" placeholder={__t("目标（可选）")} /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); if (!title) { showToast(__t("需要章标题")); return; } void (async () => { try { await api.addChapter(scriptId, { title, goal: rv(row, "goal") }); await onReload(); showToast(__t("已新增章")); clearRow(row); } catch (er) { showToast(__t("新增失败：") + (er as Error).message); } })(); }}>{__t("新增章")}</button></div>
       </div>) : null}
 
-      {tab === "scenes" ? (<div>
+      {tab === "scenes" ? (<div role="tabpanel" id={panelId("scenes")} aria-labelledby={tabId("scenes")}>
         {scenes.map(sc => {
           const sceneEnded = sc.state === "done";
           return (
@@ -588,7 +636,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         <div className="manage-add"><input name="newTitle" placeholder={__t("新场次标题")} /><select name="newChapterId" className="input" style={{ width: "auto", height: "32px" }}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select><button className="btn sm" type="button" onClick={(e) => addScene(e.currentTarget.closest(".manage-add") as HTMLElement)}>{__t("新增场次")}</button></div>
       </div>) : null}
 
-      {tab === "locations" ? (<div>
+      {tab === "locations" ? (<div role="tabpanel" id={panelId("locations")} aria-labelledby={tabId("locations")}>
         {locations.map(l => (
           <div className="manage-row" data-row key={l.id}><div className="manage-fields">
             <label>{__t("名称")}<input name="name" defaultValue={l.name} /></label>
@@ -599,7 +647,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         <div className="manage-add"><input name="name" placeholder={__t("新地点名称")} /><input name="description" placeholder={__t("描述（可选）")} /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const name = rv(row, "name").trim(); if (!name) { showToast(__t("需要地点名称")); return; } void (async () => { try { await api.addLocation(scriptId, { name, description: rv(row, "description") }); await onReload(); showToast(__t("已新增地点")); clearRow(row); } catch (er) { showToast(__t("新增失败：") + (er as Error).message); } })(); }}>{__t("新增地点")}</button></div>
       </div>) : null}
 
-      {tab === "lore" ? (<div>
+      {tab === "lore" ? (<div role="tabpanel" id={panelId("lore")} aria-labelledby={tabId("lore")}>
         {snap.lore.map(l => (
           <div className="manage-row" data-row key={l.id}><div className="manage-fields">
             <label>{__t("标题")}<input name="title" defaultValue={l.title} /></label>
@@ -612,7 +660,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         <div className="manage-add"><input name="title" placeholder={__t("设定标题")} /><input name="keys" placeholder={__t("关键词（逗号分隔）")} /><input name="content" placeholder={__t("设定内容")} /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); const content = rv(row, "content").trim(); if (!title || !content) { showToast(__t("需要标题与内容")); return; } void (async () => { try { await api.addLore(scriptId, { title, content, keys: rv(row, "keys") }); await onReload(); showToast(__t("已新增设定")); clearRow(row); } catch (er) { showToast(__t("新增失败：") + (er as Error).message); } })(); }}>{__t("新增设定")}</button></div>
       </div>) : null}
 
-      {tab === "threads" ? (<div>
+      {tab === "threads" ? (<div role="tabpanel" id={panelId("threads")} aria-labelledby={tabId("threads")}>
         {snap.threads.map(t => (
           <div className="manage-row" data-row key={t.id}><div className="manage-fields">
             <label>{__t("线索标题")}<input name="title" defaultValue={t.title} /></label>
@@ -624,7 +672,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         <div className="manage-add"><input name="title" placeholder={__t("新线索标题")} /><input name="note" placeholder={__t("备注（可选）")} /><button className="btn sm" type="button" onClick={(e) => { const row = e.currentTarget.closest(".manage-add") as HTMLElement; const title = rv(row, "title").trim(); if (!title) { showToast(__t("需要线索标题")); return; } void (async () => { try { await api.addThread(scriptId, { title, note: rv(row, "note") }); await onReload(); showToast(__t("已新增线索")); clearRow(row); } catch (er) { showToast(__t("新增失败：") + (er as Error).message); } })(); }}>{__t("新增线索")}</button></div>
       </div>) : null}
 
-      {tab === "facts" ? (<div>
+      {tab === "facts" ? (<div role="tabpanel" id={panelId("facts")} aria-labelledby={tabId("facts")}>
         {snap.facts.map(f => (
           <div className="manage-row" data-row key={f.id}><div className="manage-fields">
             <label className="mf-full">{__t("事实内容")}<input name="content" defaultValue={f.content} /></label>

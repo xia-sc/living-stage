@@ -3,6 +3,7 @@ import type { ChapterMeta, SceneMeta, ScriptMeta } from "../../engine/src/types.
 import type { DirectorDraftRequest, LLMAdapter, WrapHintRequest, WrapHintResponse } from "./llm.ts";
 import { clipForSummary, renderTurnText, usableTurns } from "./summaries.ts";
 import type { Repo } from "./repo.ts";
+import { inTransaction } from "./db.ts";
 import { getModelSettings } from "./settings.ts";
 
 export class DirectorError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
@@ -15,8 +16,10 @@ export interface DirectorDraftRow { id: string; scriptId: string; kind: "scene" 
 
 interface WrapState { count: number; lastTurnId: string; hint: WrapHintResponse; at: number }
 const wrapCaches = new WeakMap<object, Map<string, WrapState>>();
+const wrapFlights = new WeakMap<object, Map<string, Promise<WrapHintResult>>>();
 function wrapCache(repo: Repo): Map<string, WrapState> { let m = wrapCaches.get(repo); if (!m) { m = new Map(); wrapCaches.set(repo, m); } return m; }
-export function resetWrapHintCache(repo: Repo): void { wrapCaches.delete(repo); }
+function wrapFlight(repo: Repo): Map<string, Promise<WrapHintResult>> { let m = wrapFlights.get(repo); if (!m) { m = new Map(); wrapFlights.set(repo, m); } return m; }
+export function resetWrapHintCache(repo: Repo): void { wrapCaches.delete(repo); wrapFlights.delete(repo); }
 
 function summaryModelOf(repo: Repo): string { try { return getModelSettings(repo).summaryModel || ""; } catch { return ""; } }
 
@@ -25,26 +28,37 @@ export async function askWrapHint(repo: Repo, llm: LLMAdapter, scriptId: string,
   const script = repo.getScript(scriptId); if (!script) throw new DirectorError(404, "剧本不存在：" + scriptId);
   const scene = repo.getScene(scriptId, sceneId); if (!scene) throw new DirectorError(404, "场次不存在：" + sceneId);
   if (scene.state === "done") throw new DirectorError(400, "本场已结束，无需收尾建议");
-  const turns = usableTurns(repo, branchId, sceneId);
-  if (!turns.length) throw new DirectorError(400, "本场还没有可用回合，无法评估收尾");
   if (!llm.performWrapHint) throw new DirectorError(400, "当前模型适配器不支持收尾建议");
-  const key = branchId + ":" + sceneId; const cache = wrapCache(repo); const prev = cache.get(key);
-  const latest = turns[turns.length - 1]!.id;
-  if (prev && prev.count >= MAX_WRAP_HINTS) return { hint: prev.hint, cached: true, count: prev.count, maxHints: MAX_WRAP_HINTS, limitReached: true, cooldown: "每场最多评估 " + MAX_WRAP_HINTS + " 次" };
-  if (prev && prev.lastTurnId === latest) return { hint: prev.hint, cached: true, count: prev.count, maxHints: MAX_WRAP_HINTS, limitReached: false, cooldown: "需至少产生 1 个新回合后再评估" };
-  const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
-  const state = repo.stateAt(branchId, Infinity);
-  const openThreads = repo.listThreads(scriptId).filter(t => { const stNow = state.threads[t.id]?.status || t.status; return stNow === "open" || stNow === "advanced"; }).map(t => t.title);
-  const req: WrapHintRequest = { script, scene, turnsText: clipForSummary(renderTurnText(turns, names)), openThreads };
-  let res: WrapHintResponse;
-  try { res = await llm.performWrapHint(req); } catch (e) { throw new DirectorError(502, "收尾建议生成失败：" + String((e as Error).message || e)); }
-  if (!res || typeof res.ready !== "boolean") throw new DirectorError(502, "收尾建议格式不合法");
-  const reason = typeof res.reason === "string" ? res.reason.trim().slice(0, 200) : "";
-  if (!reason) throw new DirectorError(502, "收尾建议缺少理由");
-  const hint: WrapHintResponse = { ready: res.ready, reason, evidence: typeof res.evidence === "string" ? res.evidence.trim().slice(0, 300) : "" };
-  const count = (prev ? prev.count : 0) + 1;
-  cache.set(key, { count, lastTurnId: latest, hint, at: Date.now() });
-  return { hint, cached: false, count, maxHints: MAX_WRAP_HINTS, limitReached: false };
+  const key = branchId + ":" + sceneId; const cache = wrapCache(repo); const flights = wrapFlight(repo);
+  for (;;) {
+    // P2-2：同一 branchId:sceneId 的并发请求复用同一个 in-flight Promise（single-flight），只调一次 LLM。
+    const inflight = flights.get(key);
+    if (inflight) { await inflight; continue; }
+    const turns = usableTurns(repo, branchId, sceneId);
+    if (!turns.length) throw new DirectorError(400, "本场还没有可用回合，无法评估收尾");
+    const latest = turns[turns.length - 1]!.id;
+    const prev = cache.get(key);
+    if (prev && prev.count >= MAX_WRAP_HINTS) return { hint: prev.hint, cached: true, count: prev.count, maxHints: MAX_WRAP_HINTS, limitReached: true, cooldown: "每场最多评估 " + MAX_WRAP_HINTS + " 次" };
+    if (prev && prev.lastTurnId === latest) return { hint: prev.hint, cached: true, count: prev.count, maxHints: MAX_WRAP_HINTS, limitReached: false, cooldown: "需至少产生 1 个新回合后再评估" };
+    const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
+    const state = repo.stateAt(branchId, Infinity);
+    const openThreads = repo.listThreads(scriptId).filter(t => { const stNow = state.threads[t.id]?.status || t.status; return stNow === "open" || stNow === "advanced"; }).map(t => t.title);
+    const req: WrapHintRequest = { script, scene, turnsText: clipForSummary(renderTurnText(turns, names)), openThreads };
+    const perform = llm.performWrapHint.bind(llm);
+    const promise = (async (): Promise<WrapHintResult> => {
+      let res: WrapHintResponse;
+      try { res = await perform(req); } catch (e) { throw new DirectorError(502, "收尾建议生成失败：" + String((e as Error).message || e)); }
+      if (!res || typeof res.ready !== "boolean") throw new DirectorError(502, "收尾建议格式不合法");
+      const reason = typeof res.reason === "string" ? res.reason.trim().slice(0, 200) : "";
+      if (!reason) throw new DirectorError(502, "收尾建议缺少理由");
+      const hint: WrapHintResponse = { ready: res.ready, reason, evidence: typeof res.evidence === "string" ? res.evidence.trim().slice(0, 300) : "" };
+      const base = cache.get(key); const count = (base ? base.count : 0) + 1;
+      cache.set(key, { count, lastTurnId: latest, hint, at: Date.now() });
+      return { hint, cached: false, count, maxHints: MAX_WRAP_HINTS, limitReached: false };
+    })();
+    flights.set(key, promise);
+    try { return await promise; } finally { if (flights.get(key) === promise) flights.delete(key); }
+  }
 }
 
 function rowToDraft(r: Record<string, string | number | null>): DirectorDraftRow {
@@ -183,19 +197,22 @@ export function updateDirectorDraft(repo: Repo, scriptId: string, draftId: strin
 }
 /** 确认落库：草案必须仍通过引用校验；场草案创建新场次（origin=generated，若所在章已 done 则重新打开章）；章草案创建新章（origin=generated）；草案标 confirmed。失败不改剧本数据。 */
 export function confirmDirectorDraft(repo: Repo, scriptId: string, draftId: string): { draft: DirectorDraftRow; scene?: SceneMeta; chapter?: ChapterMeta } {
-  const row = getDraftRow(repo, scriptId, draftId); if (!row || row.status !== "draft") throw new DirectorError(404, "草案不存在或已结束");
-  if (row.kind === "scene") {
-    let payload: SceneDraftPayload; try { payload = normalizeSceneDraft(repo, scriptId, row.payload); } catch (e) { throw new DirectorError(400, "草案未通过引用校验：" + String((e as Error).message || e)); }
-    const chapter = repo.listChapters(scriptId).find(c => c.id === payload.chapterId); if (!chapter) throw new DirectorError(400, "草案引用的章节不存在：" + payload.chapterId);
-    const created = repo.addScene(scriptId, { ...payload, origin: "generated" });
-    if (chapter.state === "done") repo.updateChapter(scriptId, chapter.id, { state: "open" });
+  // P2-13：确认落库（addScene / updateChapter / 草案状态）在同一事务内，任一步失败整体回滚。
+  return inTransaction(repo.db, () => {
+    const row = getDraftRow(repo, scriptId, draftId); if (!row || row.status !== "draft") throw new DirectorError(404, "草案不存在或已结束");
+    if (row.kind === "scene") {
+      let payload: SceneDraftPayload; try { payload = normalizeSceneDraft(repo, scriptId, row.payload); } catch (e) { throw new DirectorError(400, "草案未通过引用校验：" + String((e as Error).message || e)); }
+      const chapter = repo.listChapters(scriptId).find(c => c.id === payload.chapterId); if (!chapter) throw new DirectorError(400, "草案引用的章节不存在：" + payload.chapterId);
+      const created = repo.addScene(scriptId, { ...payload, origin: "generated" });
+      if (chapter.state === "done") repo.updateChapter(scriptId, chapter.id, { state: "open" });
+      repo.db.prepare("UPDATE director_drafts SET status = 'confirmed', updated_at = ? WHERE script_id = ? AND id = ?").run(new Date().toISOString(), scriptId, draftId);
+      return { draft: getDraftRow(repo, scriptId, draftId)!, scene: created };
+    }
+    let payload: ChapterDraftPayload; try { payload = normalizeChapterDraft(row.payload); } catch (e) { throw new DirectorError(400, "草案未通过引用校验：" + String((e as Error).message || e)); }
+    const created = repo.addChapter(scriptId, { ...payload, origin: "generated" });
     repo.db.prepare("UPDATE director_drafts SET status = 'confirmed', updated_at = ? WHERE script_id = ? AND id = ?").run(new Date().toISOString(), scriptId, draftId);
-    return { draft: getDraftRow(repo, scriptId, draftId)!, scene: created };
-  }
-  let payload: ChapterDraftPayload; try { payload = normalizeChapterDraft(row.payload); } catch (e) { throw new DirectorError(400, "草案未通过引用校验：" + String((e as Error).message || e)); }
-  const created = repo.addChapter(scriptId, { ...payload, origin: "generated" });
-  repo.db.prepare("UPDATE director_drafts SET status = 'confirmed', updated_at = ? WHERE script_id = ? AND id = ?").run(new Date().toISOString(), scriptId, draftId);
-  return { draft: getDraftRow(repo, scriptId, draftId)!, chapter: created };
+    return { draft: getDraftRow(repo, scriptId, draftId)!, chapter: created };
+  });
 }
 /** 废弃草案：只改草案状态，不触碰任何章 / 场 / 回合 / 事件。 */
 export function discardDirectorDraft(repo: Repo, scriptId: string, draftId: string): boolean {

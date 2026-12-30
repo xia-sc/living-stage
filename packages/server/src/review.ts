@@ -20,7 +20,7 @@ export const REVIEW_FIXED_TURNS: ReviewFixedTurn[] = [
 export interface ReviewTurnRecord { index: number; speaker: string; speakerLabel: string; input: string; status: string; blocks: StageBlock[]; text: string; errors: string[] }
 export interface ReviewStats { turns: number; okTurns: number; blocks: number; narrationChars: number; actionChars: number; dialogueChars: number; avgCharsPerTurn: number; dialogueRatio: number; duplicateSentences: { text: string; count: number }[]; artifacts: string[] }
 export interface ReviewChecks { consistency: string[]; knowledge: string[]; style: string[]; stats: ReviewStats }
-export interface ReviewCheckContext { playerId?: string; playerName?: string; cast: string[]; deadIds: string[]; knownFactIdsByChar: Record<string, string[]>; factContents: Record<string, string>; threadNotes: string[]; playerKnownFactIds: string[]; replayOk?: boolean; names?: Record<string, string> }
+export interface ReviewCheckContext { playerId?: string; playerName?: string; cast: string[]; deadIds: string[]; /** 按回合（记录 index）分别给出当时的死亡 / 失踪角色；缺省回退 deadIds */ deadIdsByTurn?: Record<number, string[]>; knownFactIdsByChar: Record<string, string[]>; factContents: Record<string, string>; threadNotes: string[]; playerKnownFactIds: string[]; replayOk?: boolean; names?: Record<string, string> }
 
 /** 将回合 API 结果转为评审记录（renderBlocks 文本用人物名；保留 blocks 供检查）。 */
 export function collectReviewTurn(index: number, speaker: string, speakerLabel: string, input: string, result: any, names?: Record<string, string>): ReviewTurnRecord {
@@ -46,6 +46,7 @@ export function reviewChecks(records: ReviewTurnRecord[], ctx: ReviewCheckContex
     const tn = "Turn " + String(rec.index + 1).padStart(2, "0");
     if (rec.status === "ok") okTurns++; else consistency.push(tn + " 回合状态为 " + rec.status + (rec.errors.length ? "：" + rec.errors.join("；").slice(0, 300) : ""));
     if (!rec.blocks.length) style.push(tn + " 没有舞台块（空回合或演出失败）");
+    const deadIds = ctx.deadIdsByTurn && Object.hasOwn(ctx.deadIdsByTurn, rec.index) ? ctx.deadIdsByTurn[rec.index]! : ctx.deadIds;
     rec.blocks.forEach((rawB) => {
       if (!validBlock(rawB)) { consistency.push(tn + " 存在非法舞台块（缺少 kind / text）"); return; }
       const b = rawB; blocks++; const text = b.text;
@@ -54,7 +55,7 @@ export function reviewChecks(records: ReviewTurnRecord[], ctx: ReviewCheckContex
       if (b.kind === "dialogue") {
         const cid = b.characterId;
         if (ctx.playerId && cid === ctx.playerId) knowledge.push(tn + "：AI 替玩家角色「" + name(cid) + "」发言");
-        if (ctx.deadIds.includes(cid)) consistency.push(tn + "：已死亡 / 失踪角色「" + name(cid) + "」有对白");
+        if (deadIds.includes(cid)) consistency.push(tn + "：已死亡 / 失踪角色「" + name(cid) + "」有对白");
         if (ctx.cast.length && !ctx.cast.includes(cid)) consistency.push(tn + "：不在场角色「" + name(cid) + "」有对白");
         const knows = known(cid);
         for (const [fid, content] of factEntries) { if (!knows.has(fid) && text.includes(content) && !publicText.includes(content)) knowledge.push(tn + "：" + name(cid) + " 说出了自己不知道且未公开的事实「" + content + "」"); }
@@ -64,8 +65,10 @@ export function reviewChecks(records: ReviewTurnRecord[], ctx: ReviewCheckContex
       }
       for (const note of ctx.threadNotes) { const n = note.trim(); if (n.length >= 4 && text.includes(n) && !publicText.includes(n)) knowledge.push(tn + "：出现未公开线索备注「" + n.slice(0, 80) + "」"); }
       for (const part of text.split(/[。！？!?；;\n]+/)) { const s = part.replace(/\s+/g, " ").trim(); if (s.length >= 12) sentenceCounts.set(s, (sentenceCounts.get(s) || 0) + 1); }
+      // P3：同一回合内按块累积 publicText，避免“旁白先公开、同回合对白复述”被重复误报。
+      publicText += "\n" + text;
     });
-    publicText += "\n" + rec.input + "\n" + rec.blocks.map(b => validBlock(b) ? b.text : "").join("\n");
+    publicText += "\n" + rec.input + "\n";
   });
   const total = narrationChars + actionChars + dialogueChars;
   const duplicateSentences = Array.from(sentenceCounts.entries()).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([text, count]) => ({ text: text.slice(0, 100), count }));

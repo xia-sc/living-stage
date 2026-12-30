@@ -141,18 +141,21 @@ test("HTTP ⑥ 模型设置：GET 不泄露 key、PUT 保存、保留旧 key", a
   assert.equal(g0.status, 200); assert.equal(typeof g0.json.baseUrl, "string"); assert.equal("apiKey" in g0.json, false);
   const put = await call("PUT", "/api/settings/model", { baseUrl: "http://127.0.0.1:3425/v1", apiKey: "test-key-123", stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", temperature: 0.5 });
   assert.equal(put.status, 200); assert.equal(put.json.hasApiKey, true); assert.equal("apiKey" in put.json, false);
-  const stored = repoSettingForTest(put, db);
-  // 再次 PUT 不传 apiKey：旧 key 应保留在数据库
+  const stored = repoSettingForTest(put.json, db);
+  assert.equal(stored.hasApiKey, true, "PUT 后本次进程内应有 key（不回显、不落库）");
+  // 再次 PUT 不传 apiKey：本次进程内旧 key 仍保留，但 SQLite 始终不存 apiKey
   const put2 = await call("PUT", "/api/settings/model", { baseUrl: "http://127.0.0.1:3425/v1", stageModel: "auto/deepseek-v4.1-flash-1214" });
   assert.equal(put2.json.hasApiKey, true); assert.equal(put2.json.stageModel, "auto/deepseek-v4.1-flash-1214");
+  const row2 = db.prepare("SELECT value_json FROM settings WHERE key = 'model'").get() as { value_json: string };
+  assert.equal("apiKey" in JSON.parse(row2.value_json), false, "SQLite 中不得出现 apiKey");
   await close(server); db.close();
 });
 function repoSettingForTest(_r: unknown, db: any) {
   const row = db.prepare("SELECT value_json FROM settings WHERE key = 'model'").get();
   const v = JSON.parse(row.value_json);
-  assert.equal(v.apiKey, "test-key-123");
+  assert.equal("apiKey" in v, false, "API key 不写入 SQLite");
   assert.equal(v.temperature, 0.5);
-  return v;
+  return _r as { hasApiKey?: boolean };
 }
 
 test("HTTP ⑦ CCv3 JSON 导入（按公开规范独立解析）：角色 + 设定条目", async () => {

@@ -47,7 +47,7 @@ async function addTurn(call: (m: string, p: string, b?: unknown) => Promise<{ st
 }
 
 test("M3-A ① 收尾建议 / 草案提示词与解析：只建议不替用户结束、JSON 容错、ready 必须布尔、超长截断", () => {
-  const script = demoInput().meta; const scene = { ...demoInput().scenes[0]!, scriptId: "demo-wuhang", order: 0, state: "open", summary: "" } as any;
+  const script = demoInput().meta; const scene = { ...demoInput().scenes![0]!, scriptId: "demo-wuhang", order: 0, state: "open", summary: "" } as any;
   const wh = buildWrapHintPrompt({ script: script as any, scene, turnsText: "我把账本从地窖里取了出来。", openThreads: ["失踪的账本"] });
   assert.ok(wh.system.includes("只输出一个 JSON 对象") && wh.system.includes("不得替用户结束本场"), "只建议、不替用户结束");
   assert.ok(wh.system.includes("ready") && wh.system.includes("reason") && wh.system.includes("evidence"));

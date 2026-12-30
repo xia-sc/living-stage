@@ -84,18 +84,26 @@ export function migrate(db: Db): void {
     // v8（M3-A 动态章节导演）：章 / 场来源 + 草案表。
     ensureColumn(db, "chapters", "origin", "TEXT NOT NULL DEFAULT 'manual'");
     ensureColumn(db, "scenes", "origin", "TEXT NOT NULL DEFAULT 'manual'");
+    // 并发防护：turns(branch_id, idx) 唯一。旧库若已有重复 idx（旧版并发竞态遗留），先按原顺序重排再建唯一索引。
+    const dupBranches = db.prepare("SELECT branch_id FROM turns GROUP BY branch_id, idx HAVING COUNT(*) > 1").all() as { branch_id?: string }[];
+    for (const row of dupBranches) {
+      const branchId = String(row.branch_id || "");
+      const rows = db.prepare("SELECT id FROM turns WHERE branch_id = ? ORDER BY idx, created_at, rowid").all(branchId) as { id?: string }[];
+      rows.forEach((r, i) => { db.prepare("UPDATE turns SET idx = ? WHERE id = ?").run(i, String(r.id || "")); });
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_turns_branch_idx_unique ON turns(branch_id, idx)");
     if (cur < SCHEMA_VERSION) db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)").run(String(SCHEMA_VERSION));
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 
-/** 事务包装：node:sqlite 同步接口，异常回滚。支持同线程嵌套：内层并入外层，整体成败由外层决定。 */
-let txDepth = 0;
+/** 事务包装：node:sqlite 同步接口，异常回滚。支持同线程嵌套：内层并入外层，整体成败由外层决定。深度按 Db 实例隔离。 */
+const txDepths = new WeakMap<object, number>();
 export function inTransaction<T>(db: Db, fn: () => T): T {
-  if (txDepth > 0) { txDepth++; try { return fn(); } finally { txDepth--; } }
+  const depth = txDepths.get(db) ?? 0;
+  if (depth > 0) { txDepths.set(db, depth + 1); try { return fn(); } finally { txDepths.set(db, depth); } }
   db.exec("BEGIN IMMEDIATE");
-  txDepth = 1;
-  try { const r = fn(); txDepth = 0; db.exec("COMMIT"); return r; }
-  catch (e) { txDepth = 0; try { db.exec("ROLLBACK"); } catch { /* 已回滚 */ } throw e; }
+  txDepths.set(db, 1);
+  try { const r = fn(); txDepths.set(db, 0); db.exec("COMMIT"); return r; }
+  catch (e) { txDepths.set(db, 0); try { db.exec("ROLLBACK"); } catch { /* 已回滚 */ } throw e; }
 }
-

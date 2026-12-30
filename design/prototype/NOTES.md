@@ -261,7 +261,7 @@
 - `shots/i18n-en-editor-1440.png` 英文「Script Details」编辑器：9 个 Tab（Script Info / Chapters / Scenes / Dynamic Director / Characters / Location / Lore / Threads / Facts）、场景行标签英文（Source / Scene title / Chapter / Location / Time / Mood / Purpose / Initially present characters / Ensemble / Scene header background / Ambient sound）
 - `shots/i18n-en-settings-1440.png` 英文「Model & Gateway」弹层：Model tiers / Cost & output limits / Interface language / Stage display (applies immediately) / Strict knowledge mode (experimental) / Connection test
 - `shots/i18n-zh-stage-1440.png` 切回中文后的舞台（`lang=zh-CN`、`lsp-lang=zh`、导演视角、快捷指令中文、hint「注入上限 3500 token」、toast 已切换为中文）
-- 词表：`docs/i18n-glossary.md`（1000 条）；测试 `tests/m3-i18n.test.mts`
+- 词表：`docs/i18n-glossary.md`（与 `i18n-en.ts` 同源，条目随词表同步）；测试 `tests/m3-i18n.test.mts`
 
 ### 10.21 M4 剧本工坊设计稿（2026-12-30；设计文档 + 新设计图，未实现）
 

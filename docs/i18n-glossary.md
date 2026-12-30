@@ -5,11 +5,11 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1000 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1019 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
-| 1 | \n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。 |  > After entering the script, you can edit the script intro under "Edit script data → Script info", or load a local Markdown file. |
+| 1 | \n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。 | \n\n> After entering the script, you can edit the script intro under "Edit script data → Script info", or load a local Markdown file. |
 | 2 |  · 本轮注入  |  · Injected this turn  |
 | 3 |  · 当前 |  · current |
 | 4 |  · 归档： |  · Archived:  |
@@ -1009,3 +1009,22 @@
 | 998 | swipe 备选 | Swipe alternatives |
 | 999 | swipe 只生成另一种舞台演出备选，不改状态；采用后如需要请再重算状态。 | Swipe only generates another stage performance alternative and does not change state; if you adopt it, recompute state when needed. |
 | 1000 | token · Ctrl + Enter 发送 | token · Ctrl + Enter to send |
+| 1001 | JSON（CCv3） | JSON (CCv3) |
+| 1002 | PNG（ccv3） | PNG (ccv3) |
+| 1003 | CHARX（CCv3） | CHARX (CCv3) |
+| 1004 | 文件过大（上限 32MB） | File too large (max 32MB) |
+| 1005 | 没有可撤销的操作（{0} 项不可逆或失败） | No operations could be undone ({0} irreversible or failed) |
+| 1006 | 已撤销 {0} 项，{1} 项未能撤销 | Undid {0} operations; {1} could not be undone |
+| 1007 | 重试 | Retry |
+| 1008 | 加载剧本列表… | Loading script list… |
+| 1009 | 证据： | Evidence:  |
+| 1010 | 该操作不可撤销 | This operation cannot be undone |
+| 1011 | 不可撤销 | Irreversible |
+| 1012 | 必带 | Required |
+| 1013 | ZIP 条目过多 | Too many ZIP entries |
+| 1014 | ZIP 包含重复条目： | ZIP contains duplicate entry:  |
+| 1015 | ZIP 解压后过大 | ZIP is too large after decompression |
+| 1016 | 不是合法的 .lspkg 剧本包： | Invalid .lspkg script package:  |
+| 1017 | 剧本包的 manifest.json 过大 | manifest.json in the script package is too large |
+| 1018 | CHARX ZIP 不合法： | Invalid CHARX ZIP:  |
+| 1019 |  · 摘要生成失败： |  · Summary generation failed:  |

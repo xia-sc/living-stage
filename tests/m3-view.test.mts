@@ -73,7 +73,7 @@ test("M3-1 ③ 状态变化过滤与关系目标：我的视角只留我的变�
   assert.deepEqual(rows.map(r => r.index), [0, 2, 4], "仅保留我的情绪 / 他人对我的关系 / 我得知事实，原始下标不变");
   const all = visibleDiffRows(diff, false, "rai"); assert.equal(all.length, diff.length, "导演视角全量");
   assert.deepEqual(visibleDiffRows(diff, true, ""), [], "没有我的角色时我的视角不显示状态变化");
-  const before = emptyState(); before.characters["sela"] = initCharacter("sela"); before.characters["rai"] = initCharacter("rai");
+  const before = emptyState(); before.characters["sela"] = initCharacter("sela", undefined); before.characters["rai"] = initCharacter("rai", undefined);
   const ops: any[] = [{ op: { op: "setRelationship", characterId: "sela", targetId: "rai", stance: "wary", trust: -10 } }];
   const after = applyOperations(before, ops, 2);
   const out = diffOperations(before, after, ops, 2);
