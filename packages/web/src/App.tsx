@@ -8,7 +8,7 @@ import { defaultViewMode, prioritizeDiffRows, relationshipDiffParts, relationshi
 import type { ViewMode } from "./view.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { SPRITE } from "./sprite.ts";
-import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, Tier, TurnSnapshot } from "./types.ts";
+import type { CharacterSnapshot, ConnectionTestResult, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -228,6 +228,9 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
   const [stagePreview, setStagePreview] = useState("");
+  const [suggestionOptions, setSuggestionOptions] = useState<{ turnId: string; options: SuggestionOption[] } | null>(null);
+  const [suggestionLoading, setSuggestionLoading] = useState(false);
+  const [suggestionsOn, setSuggestionsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-suggestions") !== "off"; } catch { return true; } });
   const [error, setError] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -250,17 +253,20 @@ export function App() {
   const [editTurnId, setEditTurnId] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const suggestionSeq = useRef(0);
 
   async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError("加载剧本列表失败：" + (e as Error).message); } }
   function enterStage(id: string) {
     const same = id === scriptId;
     viewInitRef.current = "";
+    resetSuggestions();
     if (!same) { setSnap(null); setSceneId(""); }
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setScriptId(id); setDrawer(null); setDialog(null); setRailOpen(false); setMobileNav(false); setView("stage");
     if (same) void loadSnapshot(id, "").catch(e => setError("加载剧本失败：" + (e as Error).message));
   }
   function goHome() {
+    resetSuggestions();
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setView("home"); setIntroId(""); setDrawer(null); setRailOpen(false); setMobileNav(false); setDialog(null); setError("");
     if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
@@ -301,6 +307,7 @@ export function App() {
   }
   async function selectBranch(nextBranchId: string) {
     const prev = branchId;
+    resetSuggestions();
     setDialog(null); setDrawer(null); setEditTurnId(null);
     try { await loadSnapshot(scriptId, nextBranchId); showToast("已切换分支"); }
     catch (e) {
@@ -389,6 +396,9 @@ export function App() {
   const introItem = scripts.find(s => s.id === introId) || null;
   const sceneDone = scene?.state === "done";
   const showScrim = !!drawer || mobileNav || (railOpen && narrow);
+  const latestTurnOk = !!latestTurn && ((latestTurn.stateResult?.status || "ok") === "ok");
+  const canSuggest = suggestionsOn && !!myCharacter && !!playerId && playerInCast && !sceneDone && latestTurnOk;
+  const showSuggestionBox = canSuggest && (suggestionLoading || (!!suggestionOptions && suggestionOptions.turnId === latestTurn?.id && suggestionOptions.options.length > 0));
 
   useEffect(() => {
     if (speaker !== "director" && speaker !== "narrator" && !cast.includes(speaker)) setSpeaker("director");
@@ -421,6 +431,7 @@ export function App() {
     try {
       await api.updateScript(scriptId, { playerCharacterId: c ? c.id : "" });
       await loadSnapshot(scriptId);
+      resetSuggestions();
       await reloadScripts();
       showToast(c ? "已设为我的角色：" + c.name + "（只有你能扮演）" : "已取消我的角色");
     } catch (e) { showToast("设置我的角色失败：" + (e as Error).message); }
@@ -436,19 +447,55 @@ export function App() {
       setViewMode("player"); showToast("已切到我的视角 · " + myCharacter.name);
     }
   }
-  async function submitTurn() {
+  function resetSuggestions() {
+    suggestionSeq.current += 1;
+    setSuggestionOptions(null);
+    setSuggestionLoading(false);
+  }
+  function setSuggestionsEnabled(enabled: boolean) {
+    setSuggestionsOn(enabled);
+    try { localStorage.setItem("lsp-suggestions", enabled ? "on" : "off"); } catch { /* ignore */ }
+    if (!enabled) resetSuggestions();
+  }
+  async function requestSuggestions(turnId: string, sceneIdArg: string) {
+    if (!scriptId) return;
+    const seq = suggestionSeq.current + 1; suggestionSeq.current = seq;
+    setSuggestionLoading(true); setSuggestionOptions(null);
+    try {
+      const r = await api.suggestions(scriptId, { sceneId: sceneIdArg, turnId });
+      if (suggestionSeq.current !== seq) return;
+      setSuggestionOptions({ turnId, options: r.options || [] });
+    } catch { if (suggestionSeq.current === seq) setSuggestionOptions(null); /* 行动建议失败不影响正回合：静默不显示 */ }
+    finally { if (suggestionSeq.current === seq) setSuggestionLoading(false); }
+  }
+  function fillSuggestion(opt: SuggestionOption) {
+    if (!playerId) return;
+    setSpeaker(playerId); setInput(opt.text);
+    if (inputRef.current) inputRef.current.focus();
+  }
+  function sendSuggestion(opt: SuggestionOption) {
+    if (!playerId || busy || sceneDone) return;
+    setSpeaker(playerId); setInput(opt.text);
+    void submitTurn({ text: opt.text, speaker: playerId });
+  }
+  async function submitTurn(opts?: { text?: string; speaker?: string }) {
     if (!scriptId || !scene || busy) return;
-    const text = input.trim();
+    const text = (opts && opts.text !== undefined ? opts.text : input).trim();
+    const speakWith = opts && opts.speaker ? opts.speaker : speaker;
     if (!text) { showToast("先写一句导演指令或角色行动"); if (inputRef.current) inputRef.current.focus(); return; }
+    if (opts && opts.text !== undefined) setInput(opts.text);
+    if (opts && opts.speaker) setSpeaker(opts.speaker);
+    resetSuggestions();
     setBusy(true); setBusyMessage("主演出流式生成中…"); setError(""); setStagePreview("");
     try {
-      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker, input: text, view: isPlayerView ? "player" : "director" }, (msg) => setBusyMessage(msg), (preview) => setStagePreview(preview));
+      const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker: speakWith, input: text, view: isPlayerView ? "player" : "director" }, (msg) => setBusyMessage(msg), (preview) => setStagePreview(preview));
       setInput("");
       await loadSnapshot(scriptId);
       if (res.status === "ok") {
         const n = visibleDiffRows(res.diff || [], isPlayerView, playerId).length;
         showToast(n ? "本轮完成 · 状态变化 " + n + " 项" : "本轮完成");
         if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
+        if (suggestionsOn && myCharacter && playerInCast && !sceneDone) { void requestSuggestions(res.turn.id, scene.id); }
       } else {
         const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
         setError("本轮未通过校验：" + msg); showToast("本轮未通过校验");
@@ -784,6 +831,30 @@ export function App() {
               </div>
             </div>
 
+            {showSuggestionBox ? (
+              <div className="turn-suggest" role="region" aria-label="轮到你了 · 行动建议">
+                <div className="turn-suggest-head">
+                  <span className="turn-suggest-title">轮到你了 · {myCharacter?.name || "你"}</span>
+                  <button className="suggest-toggle" type="button" onClick={() => setSuggestionsEnabled(false)} aria-label="关闭行动建议">关闭行动建议</button>
+                </div>
+                {suggestionLoading ? (
+                  <div className="turn-suggest-loading"><span className="spinner" aria-hidden="true"></span>正在准备行动建议…</div>
+                ) : (
+                  <ul className="turn-suggest-list">
+                    {(suggestionOptions && suggestionOptions.turnId === latestTurn?.id ? suggestionOptions.options : []).map((opt, idx) => (
+                      <li className="turn-suggest-item" key={idx}>
+                        <button className="suggest-opt" type="button" onClick={() => fillSuggestion(opt)} aria-label={"填入输入框：" + opt.text}>
+                          <span className="suggest-text">{opt.text}</span>
+                          {opt.cost ? <span className="suggest-cost">代价：{opt.cost}</span> : null}
+                        </button>
+                        <button className="suggest-send" type="button" disabled={busy || sceneDone} onClick={() => sendSuggestion(opt)} aria-label={"直接发送：" + opt.text}>发送</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+
             <div className="composer-wrap">
               <form className="composer" onSubmit={(e) => { e.preventDefault(); void submitTurn(); }} aria-label="导演台">
                 <div className="speaker-row" role="group" aria-label="本轮说者">
@@ -808,7 +879,7 @@ export function App() {
                   <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label="发送本轮输入"><Icon name="arrow-up" /></button>
                 </div>
               </form>
-              <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · {sceneDone ? "本场已结束" : "本场进行中"}</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送</span></div>
+              <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · {sceneDone ? "本场已结束" : "本场进行中"}</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={"行动建议" + (suggestionsOn ? "已开启，点击关闭" : "已关闭，点击开启")}>行动建议：{suggestionsOn ? "开" : "关"}</button></> : null}</span></div>
             </div>
           </section>
 

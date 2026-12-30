@@ -31,6 +31,14 @@ export interface SummaryRequest {
 }
 export interface SummaryResponse { text: string; raw?: string; usage?: TokenUsage }
 
+export interface SuggestionOption { text: string; cost?: string }
+export interface SuggestionRequest {
+  script: ScriptMeta; scene: SceneMeta; playerName: string;
+  playerGoals: string[]; playerInventory: string[]; knownFacts: string[]; openThreads: string[]; castNames: string[];
+  recent: { index: number; input: string; text: string }[];
+}
+export interface SuggestionResponse { options: SuggestionOption[]; raw?: string; usage?: TokenUsage }
+
 export interface LLMAdapter {
   readonly name: string;
   /** M2-3：可选 onToken 接收原始流式分片（仅用于展示，最终仍须整段 JSON 校验） */
@@ -38,6 +46,8 @@ export interface LLMAdapter {
   performScribe(req: ScribeRequest): Promise<ScribeResponse>;
   /** M2 摘要（场末 / 章末 / 前情压缩）；测试 / 脚本化适配器可实现为确定性输出 */
   performSummary?(req: SummaryRequest): Promise<SummaryResponse>;
+  /** M3-3 每轮行动建议（独立调用，只输出选项，不改状态） */
+  performSuggestions?(req: SuggestionRequest): Promise<SuggestionResponse>;
 }
 
 export const ALLOWED_OPS = [
@@ -248,6 +258,51 @@ export function buildSummaryPrompt(req: SummaryRequest): SummaryPrompt {
   ].filter(Boolean).join("\n");
   return { system, user };
 }
+export interface SuggestionPrompt { system: string; user: string }
+
+/** 组装每轮行动建议提示：只用玩家可知信息（已知事实 / 线索标题 / 最近正文），不注入未公开事实或线索备注。 */
+export function buildSuggestionPrompt(req: SuggestionRequest): SuggestionPrompt {
+  const system = [
+    "你是互动叙事剧本的导演助理。回合结束后，给玩家角色提供 2–3 个可选的下一步行动建议，每个都要有代价或风险，帮助推进剧情；只依据下面给出的「玩家可知」信息，不要编造或剧透未给出的真相。",
+    "建议不得替玩家角色做决定、不得预先写好 ta 的台词或对白（不要出现引号台词，不要用「你说/我说」句式），只给行动方向（如观察 / 追问 / 沉默 / 冒险等），由玩家自行选择、修改或忽略；不得承诺结果。",
+    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"options\":[{\"text\":\"...\",\"cost\":\"...\"}]}；options 恰好 2–3 个；text 是一条简短行动方向（≤40 字），cost 是简短代价 / 风险（≤30 字）。",
+  ].join("\n");
+  const user = [
+    "【剧本】" + req.script.title + " — " + req.script.premise,
+    "【当前场景】" + req.scene.title + "｜时间：" + req.scene.time + "｜氛围：" + req.scene.mood + (req.scene.goal ? "｜目的：" + req.scene.goal : ""),
+    "【你的角色】" + req.playerName + (req.playerGoals.length ? "｜目标：" + req.playerGoals.join("；") : "") + (req.playerInventory.length ? "｜携带：" + req.playerInventory.join("；") : ""),
+    "【在场角色】" + (req.castNames.join("、") || "（无）"),
+    "【你已知的事实】" + (req.knownFacts.join("；") || "（暂无）"),
+    "【未结线索】" + (req.openThreads.join("；") || "（暂无）"),
+    "【最近回合】\n" + (req.recent.length ? req.recent.map(t => "#" + t.index + " 输入：" + (t.input || "（无）") + "\n正文：" + (t.text || "（无）")).join("\n") : "（暂无）"),
+  ].join("\n");
+  return { system, user };
+}
+
+/** 解析行动建议 JSON：必须为 2–3 个含非空 text 的选项（长度受限），否则返回 null。 */
+export function parseSuggestionOptions(raw: string): SuggestionOption[] | null {
+  let obj: unknown;
+  try { obj = JSON.parse(raw); } catch {
+    const a = raw.indexOf("{"); const b = raw.lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    try { obj = JSON.parse(raw.slice(a, b + 1)); } catch { return null; }
+  }
+  const list = Array.isArray(obj) ? obj : (obj && typeof obj === "object" ? (obj as { options?: unknown }).options : null);
+  if (!Array.isArray(list)) return null;
+  const out: SuggestionOption[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as { text?: unknown; cost?: unknown };
+    const text = typeof r.text === "string" ? r.text.trim() : "";
+    if (!text || text.length > 80) continue;
+    const cost = typeof r.cost === "string" ? r.cost.trim() : "";
+    if (cost.length > 60) continue;
+    out.push(cost ? { text, cost } : { text });
+    if (out.length >= 3) break;
+  }
+  return out.length >= 2 ? out : null;
+}
+
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
     name: "openai-compatible",
@@ -272,6 +327,17 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
         { role: "user", content: prompt.user },
       ], 0.2);
       return { text: String(result.content || "").trim(), raw: result.content, usage: result.usage };
+    },
+    async performSuggestions(req) {
+      const prompt = buildSuggestionPrompt(req);
+      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const result = await callChat(cfg, model, [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ], 0.7);
+      const options = parseSuggestionOptions(result.content);
+      if (!options) throw new Error("行动建议输出不是 2–3 个合法选项 JSON：" + String(result.content || "").slice(0, 200));
+      return { options, raw: result.content, usage: result.usage };
     },
     async performScribe(req) {
       const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
@@ -334,6 +400,9 @@ export function scriptedAdapter(dir: ScriptDir): LLMAdapter {
       if (r.failSummary) throw new Error(r.failSummary);
       if (!r.summary) throw new Error("scripted adapter: 未提供 summary");
       return { text: r.summary };
+    },
+    async performSuggestions() {
+      return { options: [{ text: "（脚本化）观察周围的动静", cost: "可能错过别处的线索" }, { text: "（脚本化）追问身边的人", cost: "可能暴露你的意图" }] };
     },
   };
 }

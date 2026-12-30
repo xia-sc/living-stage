@@ -1,5 +1,5 @@
 // API 客户端：同源 /api（Vite dev 走 proxy，生产由 server 托管）。
-import type { ConnectionTestResult, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff } from "./types.ts";
+import type { ConnectionTestResult, ModelSettingsPublic, RunTurnResult, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -26,6 +26,7 @@ export const api = {
   promote: (id: string, charId: string, toTier?: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/promote", toTier ? { toTier } : {}),
   archive: (id: string, charId: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/archive", {}),
   recall: (id: string, charId: string, sceneId: string) => request<any>("POST", "/api/scripts/" + encodeURIComponent(id) + "/characters/" + encodeURIComponent(charId) + "/recall", { sceneId }),
+  suggestions: (id: string, payload: { sceneId: string; turnId?: string }) => request<{ options: SuggestionOption[] }>("POST", "/api/scripts/" + encodeURIComponent(id) + "/suggestions", payload),
   getSettings: () => request<ModelSettingsPublic>("GET", "/api/settings/model"),
   saveSettings: (patch: Record<string, unknown>) => request<ModelSettingsPublic>("PUT", "/api/settings/model", patch),
   testModel: () => request<ConnectionTestResult>("POST", "/api/settings/model/test", {}),

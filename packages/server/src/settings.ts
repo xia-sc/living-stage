@@ -118,6 +118,9 @@ export function runtimeScriptedAdapter(): LLMAdapter {
       const text = String(req.inputText || "").replace(/\s+/g, " ").trim().slice(0, 80);
       return { text: (req.kind === "memory" ? "前情摘要：" : req.kind === "chapter" ? "本章摘要：" : "本场摘要：") + text };
     },
+    async performSuggestions() {
+      return { options: [{ text: "（脚本化演示）观察灯塔方向的动静", cost: "可能错过身后" }, { text: "（脚本化演示）追问身边的人", cost: "可能暴露意图" }] };
+    },
   };
 }
 

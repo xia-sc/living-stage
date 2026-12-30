@@ -10,7 +10,7 @@ import type { Db } from "./db.ts";
 import { openDatabase } from "./db.ts";
 import { TurnRunner } from "./engine.ts";
 import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModelConnection, runtimeScriptedAdapter } from "./settings.ts";
-import type { LLMAdapter } from "./llm.ts";
+import { renderBlocks, type LLMAdapter } from "./llm.ts";
 import { seedDemo, demoInput } from "./demo.ts";
 import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary } from "./summaries.ts";
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
@@ -403,6 +403,37 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const runner = new TurnRunner(repo, llmFor());
       const result = await runner.runTurn({ scriptId, branchId: branch.id, sceneId: old.sceneId, speaker: typeof body.speaker === "string" && body.speaker ? body.speaker : old.speaker, input: typeof body.input === "string" && body.input.trim() ? body.input : old.input, playerView: body.view === "player" });
       sendJson(res, 200, result); return;
+    }
+
+    // ---- M3-3 每轮行动建议（独立调用；不写库、不影响正回合；只基于玩家可知信息） ----
+    if (seg[3] === "suggestions" && seg.length === 4 && method === "POST") {
+      const body = await readJson(req);
+      const sceneId = String(body.sceneId || "");
+      const sceneNow = sceneId ? repo.getScene(scriptId, sceneId) : null;
+      if (!sceneNow) throw new HttpError(404, "场次不存在：" + sceneId);
+      if (sceneNow.state === "done") throw new HttpError(400, "本场已结束，不能生成行动建议");
+      const scriptNow = repo.getScript(scriptId)!;
+      const chars = repo.listCharacters(scriptId);
+      const playerId = scriptNow.playerCharacterId && chars.some(c => c.id === scriptNow.playerCharacterId) ? scriptNow.playerCharacterId : "";
+      if (!playerId) throw new HttpError(400, "需要先设置「我的角色」才能生成行动建议");
+      const turns = repo.listTurns(branch.id);
+      const latest = turns[turns.length - 1];
+      if (!latest) throw new HttpError(400, "还没有回合，无法生成行动建议");
+      if (body.turnId && String(body.turnId) !== latest.id) throw new HttpError(409, "只能基于最新回合生成行动建议");
+      if (latest.sceneId !== sceneNow.id) throw new HttpError(409, "最新回合不在当前场次，无法生成行动建议");
+      const llm = llmFor();
+      if (!llm.performSuggestions) throw new HttpError(501, "当前模型适配器不支持行动建议");
+      const state = repo.stateAt(branch.id, Infinity);
+      const playerState = state.characters[playerId];
+      const names: Record<string, string> = {}; for (const c of chars) names[c.id] = c.name;
+      const usable = turns.filter(t => t.sceneId === sceneNow.id && ((((t.stateResult as { status?: string } | null)?.status) || "ok") === "ok"));
+      const recent = usable.slice(-2).map(t => ({ index: t.index, input: t.input || "", text: renderBlocks(t.blocks, names) }));
+      const knownFacts = (playerState ? playerState.knows : []).map(id => state.facts[id] ? state.facts[id]!.content : id).filter(Boolean);
+      const openThreads = repo.listThreads(scriptId).filter(t => { const stNow = state.threads[t.id]?.status || t.status; return stNow === "open" || stNow === "advanced"; }).map(t => t.title);
+      const reqForLlm = { script: scriptNow, scene: sceneNow, playerName: names[playerId] || playerId, playerGoals: playerState ? playerState.goals : [], playerInventory: playerState ? playerState.inventory : [], knownFacts, openThreads, castNames: sceneNow.cast.map(id => names[id] || id), recent };
+      try { const r = await llm.performSuggestions(reqForLlm); sendJson(res, 200, { options: r.options }); }
+      catch (e) { throw new HttpError(502, "行动建议生成失败：" + String((e as Error).message || e)); }
+      return;
     }
 
     // ---- 事件日志（详情） ----
