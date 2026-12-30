@@ -132,7 +132,7 @@ function Chips({ label, options, custom, value, onChange, allowNone, onAdd, onDe
       <div className="ws-chip-row">
         {options.map(opt => <button key={opt} type="button" className={"ws-chip" + (value.includes(opt) ? " on" : "")} aria-pressed={value.includes(opt)} onClick={() => toggle(opt)}>{__t(opt)}</button>)}
         {(custom || []).map(opt => (
-          <span className="ws-chip-wrap" key={opt}>
+          <span className={"ws-chip-wrap" + (value.includes(opt) ? " on" : "")} key={opt}>
             <button type="button" className={"ws-chip" + (value.includes(opt) ? " on" : "")} aria-pressed={value.includes(opt)} onClick={() => toggle(opt)}>{opt}</button>
             {onDelete ? <button type="button" className="ws-chip-del" aria-label={__t("删除自定义选项：{0}", [opt])} title={__t("删除自定义选项：{0}", [opt])} onClick={() => onDelete(opt)}>×</button> : null}
           </span>

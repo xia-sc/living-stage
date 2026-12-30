@@ -829,10 +829,12 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .ws-chip.sm { padding: 4px 10px; font-size: 11px; }
 .ws-chip.on { background: var(--accent-2); border-color: var(--accent-2); color: var(--accent-ink); font-weight: 700; }
 .ws-chip:disabled { opacity: .45; cursor: not-allowed; }
-.ws-chip-wrap { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
-.ws-chip-wrap .ws-chip { border: 0; background: transparent; padding-right: 8px; }
-.ws-chip-wrap .ws-chip.on { border-radius: 999px 0 0 999px; }
+.ws-chip-wrap { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); }
+.ws-chip-wrap .ws-chip { border: 0; background: transparent; padding-right: 8px; color: inherit; }
+.ws-chip-wrap.on { background: var(--accent-2); border-color: var(--accent-2); color: var(--accent-ink); }
+.ws-chip-wrap.on .ws-chip.on { border-radius: 999px 0 0 999px; color: var(--accent-ink); }
 .ws-chip-del { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 8px 0 2px; }
+.ws-chip-wrap.on .ws-chip-del { color: var(--accent-ink); }
 .ws-chip-del:hover { color: var(--danger); }
 .ws-chip-add { display: flex; align-items: center; gap: 6px; max-width: 360px; }
 .ws-chip-add input { flex: 1; min-width: 0; height: 30px; padding: 4px 8px; font-size: 12px; }
