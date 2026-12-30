@@ -253,3 +253,12 @@
 - 结果：10/10 回合 ok、事件重放一致；确定性检查 一致性 0 / 知识泄露 0 / 文风 0；93 个舞台块、旁白 2116 / 动作 1091 / 对白 1471 字、平均 468 字/回合、对白占比 31%
 - LLM 辅助评审 warn（一致性 88 / 知识 80 / 文风 80）；人工复核：**通过（WARN，非阻断）**——米拉提账本源于固定 Turn 09 输入明确要求（非知识越界）；括号 / 旁白前缀混排为报告 `renderBlocks()` 展示包装假阳性；真实问题为动作 / 比喻重复（齿轮、按肋侧、提灯）与轻微调度 / 旁白补设定，记录为后续打磨项
 - 无 UI 截图（评审为脚本 + Markdown 报告）；脚本 `scripts/m3-review.mts`（内存库 + 临时端口，不改 data、不留服务）
+
+### 10.20 UI 国际化（i18n：中文 / English，2026-12-30；本地 scripted 验收）
+
+- `shots/i18n-en-home-1440.png` 英文首页：语言按钮「中」、`lang=en`、title `Living Stage · Interactive Narrative`、Script Library / Your Scripts / Import script package / ＋ New Script / All / Director script / Immersive script / Scripts: 1 · Showing 1；数据「雾港谜案」保持中文
+- `shots/i18n-en-stage-1440.png` 英文舞台：Director view / Branch / Roll back / Wrap hint / End scene / Ambient sound: Off；快捷指令 Have someone speak / Advance time / Describe environment / Introduce a complication / Reveal a clue / Wrap up this scene / Regenerate last turn / Context；侧栏 Edit Script Details / Export Script Package .lspkg / …；composer hint Injection cap 3500 token · Ctrl + Enter to send · Auto-play；数据「旧码头」保持中文
+- `shots/i18n-en-editor-1440.png` 英文「Script Details」编辑器：9 个 Tab（Script Info / Chapters / Scenes / Dynamic Director / Characters / Location / Lore / Threads / Facts）、场景行标签英文（Source / Scene title / Chapter / Location / Time / Mood / Purpose / Initially present characters / Ensemble / Scene header background / Ambient sound）
+- `shots/i18n-en-settings-1440.png` 英文「Model & Gateway」弹层：Model tiers / Cost & output limits / Interface language / Stage display (applies immediately) / Strict knowledge mode (experimental) / Connection test
+- `shots/i18n-zh-stage-1440.png` 切回中文后的舞台（`lang=zh-CN`、`lsp-lang=zh`、导演视角、快捷指令中文、hint「注入上限 3500 token」、toast 已切换为中文）
+- 词表：`docs/i18n-glossary.md`（1000 条）；测试 `tests/m3-i18n.test.mts`

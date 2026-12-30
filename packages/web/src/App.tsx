@@ -1,4 +1,5 @@
 // 幕间 · M1 舞台（React + Vite）。界面按 design/prototype 定稿实现，数据来自 /api。
+import { getLang, setLang as applyLanguage, type Lang, t as __t } from "./i18n.ts";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { marked } from "marked";
@@ -22,17 +23,17 @@ const ALIVE_CLASS: Record<string, string> = { alive: "ok", injured: "warn", unco
 const LIFECYCLE_LABEL: Record<string, string> = { archived: "已归档", active: "未在场", planned: "计划中" };
 const KIND_LABEL: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", advanceThread: "线索", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "移除状况", addItem: "携带", removeItem: "移除物品", setRelationship: "关系", introduceCharacter: "新人物" };
 const MODEL_OPTIONS = ["auto/deepseek-v4.1-flash-1214", "commandcode/deepseek/deepseek-v4.1-flash", "deepseek/deepseek-flash", "opencode-go/deepseek-v4.1-flash", "openkodo/deepseek-v4.1-flash-1214"];
-const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>, playerId?: string): string => speaker === "director" ? "导演指令" : speaker === "narrator" ? "旁白" : speaker === playerId ? "我 · " + (names.get(speaker)?.name || speaker) : "扮演 " + (names.get(speaker)?.name || speaker);
+const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>, playerId?: string): string => speaker === "director" ? __t("导演指令") : speaker === "narrator" ? __t("旁白") : speaker === playerId ? __t("我 · ") + (names.get(speaker)?.name || speaker) : __t("扮演 ") + (names.get(speaker)?.name || speaker);
 
 function formatValue(v: unknown): string {
   if (v === null || v === undefined) return "—";
   if (typeof v === "string") return v.trim() || "—";
   if (typeof v === "number" || typeof v === "boolean") return String(v);
-  if (Array.isArray(v)) return v.length ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join("、") : "（无）";
+  if (Array.isArray(v)) return v.length ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join("、") : __t("（无）");
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
-    if ("stance" in o && "trust" in o) return String(o.stance) + " · 信任 " + String(o.trust);
-    if ("aliveStatus" in o) return ALIVE_LABEL[String(o.aliveStatus)] || String(o.aliveStatus);
+    if ("stance" in o && "trust" in o) return String(o.stance) + __t(" · 信任 ") + String(o.trust);
+    if ("aliveStatus" in o) return __t(ALIVE_LABEL[String(o.aliveStatus)] || String(o.aliveStatus));
     if ("content" in o && "certainty" in o) return String(o.content);
     return JSON.stringify(v);
   }
@@ -51,23 +52,24 @@ function renderMarkdown(md: string): string {
   } catch { return "<p>" + md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>"; }
 }
 
-function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings, onPersona }: { crumb: string; onHome: () => void; theme: "night" | "paper"; onToggleTheme: () => void; onSettings: () => void; onPersona: () => void }) {
+function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings, onPersona, lang, onToggleLang }: { crumb: string; onHome: () => void; theme: "night" | "paper"; onToggleTheme: () => void; onSettings: () => void; onPersona: () => void; lang: "zh" | "en"; onToggleLang: () => void }) {
   return (
     <header className="topbar">
-      <button className="brand" type="button" onClick={onHome} aria-label="返回剧本库" style={{ background: "none", border: 0, padding: 0 }}>
-        <span className="brand-mark" aria-hidden="true">幕</span>
-        <span className="brand-text"><span className="brand-name">幕间</span><span className="brand-sub">Living Stage</span></span>
+      <button className="brand" type="button" onClick={onHome} aria-label={__t("返回剧本库")} style={{ background: "none", border: 0, padding: 0 }}>
+        <span className="brand-mark" aria-hidden="true">{__t("幕")}</span>
+        <span className="brand-text"><span className="brand-name">{__t("幕间")}</span><span className="brand-sub">Living Stage</span></span>
       </button>
-      <nav className="crumb" aria-label="当前位置"><strong>{crumb}</strong></nav>
-      <span className="prototype-badge">M1 · 本地</span>
+      <nav className="crumb" aria-label={__t("当前位置")}><strong>{crumb}</strong></nav>
+      <span className="prototype-badge">{__t("M1 · 本地")}</span>
       <span className="topbar-spacer"></span>
       <div className="topbar-actions">
-        <button className="iconbtn" type="button" aria-label={theme === "night" ? "切换到纸页主题" : "切换到夜幕主题"} aria-pressed={theme === "paper"} onClick={onToggleTheme}>
+        <button className="iconbtn lang-toggle" type="button" aria-label={__t("切换界面语言")} title={__t("切换界面语言")} onClick={onToggleLang}>{lang === "zh" ? "EN" : "中"}</button>
+        <button className="iconbtn" type="button" aria-label={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} aria-pressed={theme === "paper"} onClick={onToggleTheme}>
           <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
           <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
         </button>
-        <button className="iconbtn" type="button" aria-label="用户档案（persona）" onClick={onPersona}><Icon name="edit" /></button>
-        <button className="iconbtn" type="button" aria-label="模型与网关设置" onClick={onSettings}><Icon name="sliders" /></button>
+        <button className="iconbtn" type="button" aria-label={__t("用户档案（persona）")} onClick={onPersona}><Icon name="edit" /></button>
+        <button className="iconbtn" type="button" aria-label={__t("模型与网关设置")} onClick={onSettings}><Icon name="sliders" /></button>
       </div>
     </header>
   );
@@ -86,14 +88,14 @@ function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <div className="modal-head"><div><h2 className="modal-title" id={titleId}>{title}</h2><p className="modal-sub">{sub}</p></div>
-        <button className="iconbtn" type="button" aria-label="关闭" onClick={onClose}><Icon name="x" /></button></div>
+        <button className="iconbtn" type="button" aria-label={__t("关闭")} onClick={onClose}><Icon name="x" /></button></div>
       <div className="modal-body">{children}</div>
       <div className="modal-foot">{footer}</div>
     </dialog>
   );
 }
 
-function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void }) {
+function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange, lang, onLangChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void; lang: Lang; onLangChange: (l: Lang) => void }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:3425/v1");
@@ -112,13 +114,13 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
       setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
-    }).catch((e: Error) => setError("读取设置失败：" + e.message));
+    }).catch((e: Error) => setError(__t("读取设置失败：") + e.message));
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
   }, []);
   async function toggleStrict(enabled: boolean) {
     setStrict(enabled); setStrictLoaded(true);
-    try { const r = await api.saveStrict(enabled); setStrict(!!r.enabled); showToast(r.enabled ? "严格知识模式已开启（按角色分别调用；成本更高）" : "严格知识模式已关闭"); }
-    catch (e) { setStrict(!enabled); showToast("切换严格知识模式失败：" + (e as Error).message); }
+    try { const r = await api.saveStrict(enabled); setStrict(!!r.enabled); showToast(r.enabled ? __t("严格知识模式已开启（按角色分别调用；成本更高）") : __t("严格知识模式已关闭")); }
+    catch (e) { setStrict(!enabled); showToast(__t("切换严格知识模式失败：") + (e as Error).message); }
   }
   const optionsFor = (cur: string) => Array.from(new Set([...MODEL_OPTIONS, cur].filter(Boolean)));
   async function save() {
@@ -126,47 +128,54 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     try {
       const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel, maxTokens, reasoning };
       if (apiKey.trim()) patch.apiKey = apiKey.trim();
-      await api.saveSettings(patch); showToast("模型配置已保存到本机"); onClose();
-    } catch (e) { setError("保存失败：" + (e as Error).message); } finally { setSaving(false); }
+      await api.saveSettings(patch); showToast(__t("模型配置已保存到本机")); onClose();
+    } catch (e) { setError(__t("保存失败：") + (e as Error).message); } finally { setSaving(false); }
   }
   async function test() {
     setTesting(true); setTestResult(null);
     try { const r = await api.testModel(); setTestResult(r); } catch (e) { setTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message }); } finally { setTesting(false); }
   }
   return (
-    <Modal title="模型与网关" sub="OpenAI 兼容连接 · 密钥只存本机，不写日志、不回显" onClose={onClose}
-      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={!loaded || saving} onClick={() => void save()}>{saving ? "保存中…" : "保存"}</button></>}>
-      {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>读取模型设置…</div> : null}
+    <Modal title={__t("模型与网关")} sub={__t("OpenAI 兼容连接 · 密钥只存本机，不写日志、不回显")} onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={!loaded || saving} onClick={() => void save()}>{saving ? __t("保存中…") : __t("保存")}</button></>}>
+      {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
       {error ? <div className="error-banner" role="alert">{error}</div> : null}
-      <div className="field"><label htmlFor="baseUrl">网关地址</label>
+      <div className="field"><label htmlFor="baseUrl">{__t("网关地址")}</label>
         <input className="input" id="baseUrl" type="url" value={baseUrl} spellCheck={false} autoComplete="off" onChange={(e) => setBaseUrl(e.target.value)} />
-        <div className="help">本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。</div></div>
-      <div className="field"><label htmlFor="apiKey">API 密钥</label>
-        <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? "已保存（留空则保持不变；不回显）" : "未设置（来自 .env.local 或在此输入）"} onChange={(e) => setApiKey(e.target.value)} />
-        <div className="help">密钥只写本机配置；前端永远读不到明文，接口也不回显。</div></div>
-      <div className="field"><span className="flabel">模型档位</span>
-        <div className="tier-row"><span className="tier-name">主演出<small>质量优先</small></span><select className="input" aria-label="主演出模型" value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-        <div className="tier-row"><span className="tier-name">场记<small>便宜 / 快</small></span><select className="input" aria-label="场记模型" value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-        <div className="tier-row"><span className="tier-name">摘要<small>场末 / 章末</small></span><select className="input" aria-label="摘要模型" value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+        <div className="help">{__t("本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。")}</div></div>
+      <div className="field"><label htmlFor="apiKey">{__t("API 密钥")}</label>
+        <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={(e) => setApiKey(e.target.value)} />
+        <div className="help">{__t("密钥只写本机配置；前端永远读不到明文，接口也不回显。")}</div></div>
+      <div className="field"><span className="flabel">{__t("模型档位")}</span>
+        <div className="tier-row"><span className="tier-name">{__t("主演出")}<small>{__t("质量优先")}</small></span><select className="input" aria-label={__t("主演出模型")} value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+        <div className="tier-row"><span className="tier-name">{__t("场记")}<small>{__t("便宜 / 快")}</small></span><select className="input" aria-label={__t("场记模型")} value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+        <div className="tier-row"><span className="tier-name">{__t("摘要")}<small>{__t("场末 / 章末")}</small></span><select className="input" aria-label={__t("摘要模型")} value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
       </div>
-      <div className="field"><span className="flabel">成本与输出限制</span>
-        <div className="tier-row"><span className="tier-name">max_tokens<small>0 = 不传（由模型决定）</small></span><input className="input" type="number" min={0} step={64} aria-label="输出 token 上限" value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
-        <div className="tier-row"><span className="tier-name">reasoning<small>推理强度（reasoning_effort）</small></span><select className="input" aria-label="推理强度" value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">默认（不传）</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
-        <div className="help">主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。</div></div>
-      <div className="field"><span className="flabel">舞台显示（立即生效）</span>
-        <label className="check-row"><input type="checkbox" checked={postprocessOn} onChange={(e) => onPostprocessChange(e.target.checked)} aria-label="输出后处理" /><span>输出后处理：清洗 AI 输出的角色名前缀、外层引号、Markdown 标记与多余空白（仅展示层，不改原文 / 存档）</span></label>
-        <label className="check-row"><input type="checkbox" checked={colorsOn} onChange={(e) => onColorsChange(e.target.checked)} aria-label="按角色着色" /><span>按角色着色：对白按角色使用不同颜色（名字 / 左边框 / 头像描边）；关闭则沿用主题金色</span></label>
-        <div className="help">两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。</div></div>
-      <div className="field"><span className="flabel">严格知识模式（实验性）</span>
-        <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label="严格知识模式" /><span>按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）</span></label>
-        <div className="help">开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。</div></div>
-      <div className="field"><span className="flabel">连接测试</span>
+      <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
+        <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
+        <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><select className="input" aria-label={__t("推理强度")} value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">{__t("默认（不传）")}</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
+        <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。")}</div></div>
+      <div className="field"><span className="flabel">{__t("界面语言")}</span>
+        <select className="input" aria-label={__t("界面语言")} value={lang} onChange={(e) => onLangChange(e.target.value === "en" ? "en" : "zh")}>
+          <option value="zh">中文</option>
+          <option value="en">English</option>
+        </select>
+        <div className="help">{__t("切换界面语言只影响界面标签与提示；剧本内容、AI 输出与后端错误消息保持原文。设置保存在本机浏览器。")}</div>
+      </div>
+      <div className="field"><span className="flabel">{__t("舞台显示（立即生效）")}</span>
+        <label className="check-row"><input type="checkbox" checked={postprocessOn} onChange={(e) => onPostprocessChange(e.target.checked)} aria-label={__t("输出后处理")} /><span>{__t("输出后处理：清洗 AI 输出的角色名前缀、外层引号、Markdown 标记与多余空白（仅展示层，不改原文 / 存档）")}</span></label>
+        <label className="check-row"><input type="checkbox" checked={colorsOn} onChange={(e) => onColorsChange(e.target.checked)} aria-label={__t("按角色着色")} /><span>{__t("按角色着色：对白按角色使用不同颜色（名字 / 左边框 / 头像描边）；关闭则沿用主题金色")}</span></label>
+        <div className="help">{__t("两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。")}</div></div>
+      <div className="field"><span className="flabel">{__t("严格知识模式（实验性）")}</span>
+        <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label={__t("严格知识模式")} /><span>{__t("按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）")}</span></label>
+        <div className="help">{__t("开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。")}</div></div>
+      <div className="field"><span className="flabel">{__t("连接测试")}</span>
         <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
           <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
-          {testResult ? (testResult.ok ? "已连接 · " + testResult.models.length + " 个模型 · " + testResult.latencyMs + " ms" : "连接失败：" + testResult.message) : "尚未测试"}
+          {testResult ? (testResult.ok ? __t("已连接 · ") + testResult.models.length + __t(" 个模型 · ") + testResult.latencyMs + " ms" : __t("连接失败：") + testResult.message) : __t("尚未测试")}
         </div>
-        <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" disabled={testing} onClick={() => void test()}>{testing ? "测试中…" : "测试连接"}</button></div>
-        <div className="help">真实请求 /models。Magpie 上的 DeepSeek 带 reasoning：max_tokens 太小会被推理 token 吃光，主演出要留足或读取 reasoning_content。</div></div>
+        <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" disabled={testing} onClick={() => void test()}>{testing ? __t("测试中…") : __t("测试连接")}</button></div>
+        <div className="help">{__t("真实请求 /models。Magpie 上的 DeepSeek 带 reasoning：max_tokens 太小会被推理 token 吃光，主演出要留足或读取 reasoning_content。")}</div></div>
     </Modal>
   );
 }
@@ -186,7 +195,7 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
       const obj = JSON.parse(text) as unknown;
       if (mode === "ccv3") {
         const root = obj as Record<string, any>; const data = (root && typeof root.data === "object" ? root.data : root) as Record<string, any>;
-        const name = String(data.name || "").trim(); if (!name) throw new Error("缺少 name 字段（不是 CCv3 角色卡？）");
+        const name = String(data.name || "").trim(); if (!name) throw new Error(__t("缺少 name 字段（不是 CCv3 角色卡？）"));
         const entries = data.character_book && Array.isArray(data.character_book.entries) ? data.character_book.entries : [];
         setCard(obj); setBookData(null); setBookPreview(null);
         setPreview({ name, description: String(data.description || "").slice(0, 90), loreCount: entries.filter((x: any) => x && x.enabled !== false && x.content).length, format: "JSON（CCv3）" }); setError("");
@@ -196,10 +205,10 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
         const entriesField = src && src.entries !== undefined ? src.entries : src;
         const arr: any[] = Array.isArray(entriesField) ? entriesField : (entriesField && typeof entriesField === "object" ? Object.values(entriesField) : []);
         const count = arr.filter((x: any) => x && typeof x === "object" && x.enabled !== false && String(x.content || "").trim()).length;
-        if (!arr.length) throw new Error("未找到 entries（不是世界书 JSON？）");
+        if (!arr.length) throw new Error(__t("未找到 entries（不是世界书 JSON？）"));
         setBookData(obj); setCard(null); setPreview(null); setBookPreview({ count }); setError("");
       }
-    } catch (err) { setCard(null); setBookData(null); setPreview(null); setBookPreview(null); setError("解析失败：" + (err as Error).message); }
+    } catch (err) { setCard(null); setBookData(null); setPreview(null); setBookPreview(null); setError(__t("解析失败：") + (err as Error).message); }
   }
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files && e.target.files[0]; if (!f) return; setFileName(f.name);
@@ -210,35 +219,35 @@ function ImportModal({ scriptId, sceneId, onClose, onImported, showToast }: { sc
       const book = data.character_book && typeof data.character_book === "object" ? data.character_book as Record<string, unknown> : null;
       const entries = book && Array.isArray(book.entries) ? book.entries as unknown[] : [];
       setCard(parsed.card); setBookData(null); setBookPreview(null);
-      setPreview({ name: String(data.name || ""), description: String(data.description || "").slice(0, 90), loreCount: entries.filter((x: any) => x && x.enabled !== false && x.content).length, format: parsed.format === "png" ? "PNG（ccv3）" : "CHARX（CCv3）", icon: parsed.icon, note: parsed.warnings && parsed.warnings.length ? "提示：" + parsed.warnings.join("；") : undefined });
+      setPreview({ name: String(data.name || ""), description: String(data.description || "").slice(0, 90), loreCount: entries.filter((x: any) => x && x.enabled !== false && x.content).length, format: parsed.format === "png" ? "PNG（ccv3）" : "CHARX（CCv3）", icon: parsed.icon, note: parsed.warnings && parsed.warnings.length ? __t("提示：") + parsed.warnings.join("；") : undefined });
       setError("");
-    } catch (err) { setCard(null); setBookData(null); setPreview(null); setBookPreview(null); setError("解析失败：" + (err as Error).message); }
+    } catch (err) { setCard(null); setBookData(null); setPreview(null); setBookPreview(null); setError(__t("解析失败：") + (err as Error).message); }
   }
   async function doImport() {
     if (mode === "ccv3" && !card) return; if (mode === "worldbook" && !bookData) return;
     setBusy(true); setError("");
     try {
-      if (mode === "ccv3") { const r = await api.importCcv3(scriptId, card, sceneId, preview?.icon); showToast("已导入 " + r.character.name + " · 设定条目 " + r.loreCount + " 条"); }
-      else { const r = await api.importWorldbook(scriptId, bookData); showToast("已导入世界书 · 设定条目 " + r.loreCount + " 条"); }
+      if (mode === "ccv3") { const r = await api.importCcv3(scriptId, card, sceneId, preview?.icon); showToast(__t("已导入 ") + r.character.name + __t(" · 设定条目 ") + r.loreCount + __t(" 条")); }
+      else { const r = await api.importWorldbook(scriptId, bookData); showToast(__t("已导入世界书 · 设定条目 ") + r.loreCount + __t(" 条")); }
       await onImported(); onClose();
-    } catch (err) { setError("导入失败：" + (err as Error).message); } finally { setBusy(false); }
+    } catch (err) { setError(__t("导入失败：") + (err as Error).message); } finally { setBusy(false); }
   }
   return (
-    <Modal wide title="导入资料" sub="CCv3 角色卡（JSON / PNG / CHARX）或世界书 JSON · 按公开规范独立解析 · 只转换一次" onClose={onClose}
-      footer={<><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" disabled={busy || (mode === "ccv3" ? !card : !bookData)} onClick={() => void doImport()}>{busy ? "导入中…" : mode === "ccv3" ? "导入角色并创建初始状态" : "导入世界书到设定库"}</button></>}>
-      <div className="manage-tabs" role="tablist" aria-label="导入类型">
-        <button className="rail-tab" type="button" role="tab" aria-selected={mode === "ccv3"} onClick={() => switchMode("ccv3")}>CCv3 角色卡</button>
-        <button className="rail-tab" type="button" role="tab" aria-selected={mode === "worldbook"} onClick={() => switchMode("worldbook")}>世界书 JSON</button>
+    <Modal wide title={__t("导入资料")} sub={__t("CCv3 角色卡（JSON / PNG / CHARX）或世界书 JSON · 按公开规范独立解析 · 只转换一次")} onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={busy || (mode === "ccv3" ? !card : !bookData)} onClick={() => void doImport()}>{busy ? __t("导入中…") : mode === "ccv3" ? __t("导入角色并创建初始状态") : __t("导入世界书到设定库")}</button></>}>
+      <div className="manage-tabs" role="tablist" aria-label={__t("导入类型")}>
+        <button className="rail-tab" type="button" role="tab" aria-selected={mode === "ccv3"} onClick={() => switchMode("ccv3")}>{__t("CCv3 角色卡")}</button>
+        <button className="rail-tab" type="button" role="tab" aria-selected={mode === "worldbook"} onClick={() => switchMode("worldbook")}>{__t("世界书 JSON")}</button>
       </div>
       <label className="dropzone" style={{ cursor: "pointer", position: "relative" }}>
-        <input type="file" accept={mode === "ccv3" ? ".json,.png,.charx,application/json,image/png,application/zip" : ".json,application/json"} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => void onFile(e)} aria-label={mode === "ccv3" ? "选择 CCv3 角色卡文件（JSON / PNG / CHARX）" : "选择世界书 JSON 文件"} />
+        <input type="file" accept={mode === "ccv3" ? ".json,.png,.charx,application/json,image/png,application/zip" : ".json,application/json"} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => void onFile(e)} aria-label={mode === "ccv3" ? __t("选择 CCv3 角色卡文件（JSON / PNG / CHARX）") : __t("选择世界书 JSON 文件")} />
         <span className="drop-eye" aria-hidden="true"><Icon name="upload" /></span>
-        <strong>{fileName || (mode === "ccv3" ? "把 CCv3 角色卡（JSON / PNG / CHARX）拖到这里" : "把世界书 JSON 拖到这里")}</strong>
-        <span>或点击选择文件（CCv3 角色卡支持 .json / .png / .charx；世界书支持 .json）· 解析在本机完成</span>
+        <strong>{fileName || (mode === "ccv3" ? __t("把 CCv3 角色卡（JSON / PNG / CHARX）拖到这里") : __t("把世界书 JSON 拖到这里"))}</strong>
+        <span>{__t("或点击选择文件（CCv3 角色卡支持 .json / .png / .charx；世界书支持 .json）· 解析在本机完成")}</span>
       </label>
       {error ? <div className="error-banner" role="alert">{error}</div> : null}
-      {preview ? <div className="import-result show"><div><b>解析预览：{preview.name}</b>{preview.format ? <span className="pill plain" style={{ marginLeft: "8px" }}>{preview.format}</span> : null}</div>{preview.icon ? <img src={preview.icon} alt="角色卡图标预览" style={{ width: "56px", height: "56px", borderRadius: "10px", objectFit: "cover", margin: "6px 0" }} /> : null}<ul><li>角色档案 1 个 → 初始状态卡（alive / 首场地 / 目标：{preview.description || "—"}）</li><li>设定条目 {preview.loreCount} 条 → 设定库（默认不常驻，按场次检索）</li></ul>{preview.note ? <div className="help" style={{ marginTop: "6px" }}>{preview.note}</div> : null}<div className="help" style={{ marginTop: "8px" }}>解析按公开 CCv3 规范独立实现，不拷贝外部项目的解析代码或示例卡；导入后生成初始事件（source: user），可撤销。</div></div> : null}
-      {bookPreview ? <div className="import-result show"><div><b>解析预览：世界书</b></div><ul><li>可导入设定条目 {bookPreview.count} 条 → 设定库（enabled=false 的条目会跳过）</li><li>关键词与常驻标记按公开世界书 JSON 格式读取；不拷贝任何外部示例数据。</li></ul></div> : null}
+      {preview ? <div className="import-result show"><div><b>{__t("解析预览：{0}", [preview.name])}</b>{preview.format ? <span className="pill plain" style={{ marginLeft: "8px" }}>{preview.format}</span> : null}</div>{preview.icon ? <img src={preview.icon} alt={__t("角色卡图标预览")} style={{ width: "56px", height: "56px", borderRadius: "10px", objectFit: "cover", margin: "6px 0" }} /> : null}<ul><li>{__t("角色档案 1 个 → 初始状态卡（alive / 首场地 / 目标：{0}）", [preview.description || "—"])}</li><li>{__t("设定条目 {0}条 → 设定库（默认不常驻，按场次检索）", [preview.loreCount])}</li></ul>{preview.note ? <div className="help" style={{ marginTop: "6px" }}>{preview.note}</div> : null}<div className="help" style={{ marginTop: "8px" }}>{__t("解析按公开 CCv3 规范独立实现，不拷贝外部项目的解析代码或示例卡；导入后生成初始事件（source: user），可撤销。")}</div></div> : null}
+      {bookPreview ? <div className="import-result show"><div><b>{__t("解析预览：世界书")}</b></div><ul><li>{__t("可导入设定条目 {0}条 → 设定库（enabled=false 的条目会跳过）", [bookPreview.count])}</li><li>{__t("关键词与常驻标记按公开世界书 JSON 格式读取；不拷贝任何外部示例数据。")}</li></ul></div> : null}
     </Modal>
   );
 }
@@ -279,35 +288,35 @@ function AutoRunModal({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, on
         else if (ev === "stop") { stopped = true; runningRef.current = false; setPhase("done"); setTurnsRun(Number(data.turnsRun || 0)); setStopReason(String(data.reason || "")); if (data.goalHint) setGoalHint(data.goalHint as WrapHintResult); if (data.error) setError(String(data.error)); void onChanged(); }
       });
       if (!stopped && runningRef.current) { runningRef.current = false; if (mountedRef.current) setPhase("done"); }
-    } catch (e) { runningRef.current = false; if (mountedRef.current) { setError("自动演出失败：" + (e as Error).message); setPhase("done"); } }
+    } catch (e) { runningRef.current = false; if (mountedRef.current) { setError(__t("自动演出失败：") + (e as Error).message); setPhase("done"); } }
   }
-  const reasonText = stopReason === "goal" ? "场景目标达成（可收尾建议返回可收尾）" : stopReason === "max" ? "达到最大回合数" : stopReason === "aborted" ? "用户已停止" : stopReason === "scene-done" ? "本场已结束或不可用" : stopReason === "error" ? "回合失败" : stopReason;
+  const reasonText = stopReason === "goal" ? __t("场景目标达成（可收尾建议返回可收尾）") : stopReason === "max" ? __t("达到最大回合数") : stopReason === "aborted" ? __t("用户已停止") : stopReason === "scene-done" ? __t("本场已结束或不可用") : stopReason === "error" ? __t("回合失败") : stopReason;
   const footer = phase === "setup"
-    ? <><button className="btn ghost" type="button" onClick={onClose}>取消</button><button className="btn primary" type="button" onClick={() => void startRun()}>开始自动演出</button></>
+    ? <><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" onClick={() => void startRun()}>{__t("开始自动演出")}</button></>
     : phase === "running"
-      ? <button className="btn primary" type="button" disabled={stopping} onClick={() => void stopRun()}>{stopping ? "正在停止…" : "停止自动演出"}</button>
-      : <button className="btn primary" type="button" onClick={onClose}>关闭</button>;
+      ? <button className="btn primary" type="button" disabled={stopping} onClick={() => void stopRun()}>{stopping ? __t("正在停止…") : __t("停止自动演出")}</button>
+      : <button className="btn primary" type="button" onClick={onClose}>{__t("关闭")}</button>;
   return (
-    <Modal wide title="连续自动演出" sub={sceneTitle + " · AI 连演数回合；硬停止：最大回合 / 场景目标达成 / 用户打断"} onClose={requestClose} footer={footer}>
+    <Modal wide title={__t("连续自动演出")} sub={sceneTitle + __t(" · AI 连演数回合；硬停止：最大回合 / 场景目标达成 / 用户打断")} onClose={requestClose} footer={footer}>
       {phase === "setup" ? (<div>
-        <div className="field"><label htmlFor="autoMaxTurns">最大回合数（硬停止）</label>
-          <select id="autoMaxTurns" className="input" aria-label="自动演出最大回合数" value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} 回合</option>)}</select>
-          <div className="help">达到上限立即停止，不会再发起下一回合（可选 1–5）。</div></div>
-        <div className="field"><span className="flabel">停止条件</span>
-          <label className="check-row"><input type="checkbox" checked={stopOnGoal} onChange={(e) => setStopOnGoal(e.target.checked)} aria-label="可收尾建议返回可收尾时停止" /><span>场景目标达成：每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响）</span></label>
-          <div className="help">其他硬停止：用户点击「停止自动演出」、回合失败 / 未通过校验、本场已结束或不可用。自动回合的说者固定为导演指令，不会替你的角色发言；每回合正常写入历史与事件，可用回退 / 分支 / 回合编辑处理。开启严格知识模式时会自动按角色分别调用。</div></div>
+        <div className="field"><label htmlFor="autoMaxTurns">{__t("最大回合数（硬停止）")}</label>
+          <select id="autoMaxTurns" className="input" aria-label={__t("自动演出最大回合数")} value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{__t("{0}回合", [n])}</option>)}</select>
+          <div className="help">{__t("达到上限立即停止，不会再发起下一回合（可选 1–5）。")}</div></div>
+        <div className="field"><span className="flabel">{__t("停止条件")}</span>
+          <label className="check-row"><input type="checkbox" checked={stopOnGoal} onChange={(e) => setStopOnGoal(e.target.checked)} aria-label={__t("可收尾建议返回可收尾时停止")} /><span>{__t("场景目标达成：每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响）")}</span></label>
+          <div className="help">{__t("其他硬停止：用户点击「停止自动演出」、回合失败 / 未通过校验、本场已结束或不可用。自动回合的说者固定为导演指令，不会替你的角色发言；每回合正常写入历史与事件，可用回退 / 分支 / 回合编辑处理。开启严格知识模式时会自动按角色分别调用。")}</div></div>
       </div>) : phase === "running" ? (<div>
-        <div className="boot" role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span>正在自动演出：第 {current || 1}/{maxTurns} 回合…（已完成 {turnsRun} 回合）</div>
-        <div className="insp-note">点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭弹层（Esc / 点击遮罩）在运行中等同于停止，不会直接关闭。</div>
-        <div className="help" style={{ marginTop: "8px" }}>运行 ID：{runId || "等待开始…"} · 每个回合完成后舞台会刷新。</div>
+        <div className="boot" role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span>{__t("正在自动演出：第 {0}/{1}回合…（已完成 {2}回合）", [current || 1, maxTurns, turnsRun])}</div>
+        <div className="insp-note">{__t("点击「停止自动演出」后不会再开始下一回合；当前进行中的回合可能仍会完成并写入历史。关闭弹层（Esc / 点击遮罩）在运行中等同于停止，不会直接关闭。")}</div>
+        <div className="help" style={{ marginTop: "8px" }}>{__t("运行 ID：{0}· 每个回合完成后舞台会刷新。", [runId || __t("等待开始…")])}</div>
       </div>) : (<div>
         <div className="auto-run-result">
-          <strong>已完成 {turnsRun} 回合</strong>
-          <span>停止原因：{reasonText}</span>
+          <strong>{__t("已完成 {0}回合", [turnsRun])}</strong>
+          <span>{__t("停止原因：{0}", [reasonText])}</span>
         </div>
-        {goalHint ? <div className="wrap-hint ready" style={{ marginTop: "10px" }}><div className="wrap-hint-head"><strong>可考虑收尾</strong><span className="pill plain">{goalHint.cached ? "缓存 · 未再次评估" : "第 " + goalHint.count + "/" + goalHint.maxHints + " 次评估"}</span></div><p className="wrap-hint-reason">{goalHint.hint.reason}</p>{goalHint.hint.evidence ? <p className="wrap-hint-evidence">依据：{goalHint.hint.evidence}</p> : null}<p className="wrap-hint-note">本场未自动结束；如需收尾，请关闭本弹层后在舞台点击「结束本场」并确认。</p></div> : null}
+        {goalHint ? <div className="wrap-hint ready" style={{ marginTop: "10px" }}><div className="wrap-hint-head"><strong>{__t("可考虑收尾")}</strong><span className="pill plain">{goalHint.cached ? __t("缓存 · 未再次评估") : __t("第 ") + goalHint.count + "/" + goalHint.maxHints + __t(" 次评估")}</span></div><p className="wrap-hint-reason">{goalHint.hint.reason}</p>{goalHint.hint.evidence ? <p className="wrap-hint-evidence">{__t("依据：{0}", [goalHint.hint.evidence])}</p> : null}<p className="wrap-hint-note">{__t("本场未自动结束；如需收尾，请关闭本弹层后在舞台点击「结束本场」并确认。")}</p></div> : null}
         {error ? <div className="error-banner" role="alert" style={{ marginTop: "10px" }}>{error}</div> : null}
-        <div className="insp-note" style={{ marginTop: "10px" }}>自动演出已停止。每回合已写入历史与事件，可用回退 / 分支 / 回合编辑调整。</div>
+        <div className="insp-note" style={{ marginTop: "10px" }}>{__t("自动演出已停止。每回合已写入历史与事件，可用回退 / 分支 / 回合编辑调整。")}</div>
       </div>)}
     </Modal>
   );
@@ -319,6 +328,7 @@ export function App() {
   const [snap, setSnap] = useState<ScriptSnapshot | null>(null);
   const [sceneId, setSceneId] = useState<string>("");
   const [theme, setTheme] = useState<"night" | "paper">("night");
+  const [lang, setLangUi] = useState<Lang>(() => getLang());
   const [railOpen, setRailOpen] = useState(false);
   const [railTab, setRailTab] = useState<"roles" | "lore" | "threads" | "inner">("roles");
   const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
@@ -368,7 +378,7 @@ export function App() {
   const ambientRef = useRef<{ stop: () => void } | null>(null);
   const ambientSceneKeyRef = useRef("");
 
-  async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError("加载剧本列表失败：" + (e as Error).message); } }
+  async function reloadScripts() { try { const d = await api.scripts(); setScripts(d.scripts); } catch (e) { setError(__t("加载剧本列表失败：") + (e as Error).message); } }
   function enterStage(id: string) {
     const same = id === scriptId;
     viewInitRef.current = "";
@@ -378,7 +388,7 @@ export function App() {
     if (!same) { setSnap(null); setSceneId(""); }
     setActiveBranch(""); setBranchId(""); setEditTurnId(null);
     setScriptId(id); setDrawer(null); setDialog(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setView("stage");
-    if (same) void loadSnapshot(id, "").catch(e => setError("加载剧本失败：" + (e as Error).message));
+    if (same) void loadSnapshot(id, "").catch(e => setError(__t("加载剧本失败：") + (e as Error).message));
   }
   function goHome() {
     resetSuggestions(); resetWrapHint();
@@ -397,15 +407,15 @@ export function App() {
     enterStage(s.id);
   }
   async function createScriptFromHome(template: "blank" | "demo") {
-    try { const title = homeTitle.trim() || (template === "blank" ? "未命名剧本" : "演示剧本"); const r = await api.createScript(title, template); await reloadScripts(); setHomeCreating(false); setHomeTitle(""); showToast(template === "blank" ? "已新建空白剧本" : "已新建演示剧本"); enterStage(r.scriptId); }
-    catch (e) { showToast("新建失败：" + (e as Error).message); }
+    try { const title = homeTitle.trim() || (template === "blank" ? __t("未命名剧本") : __t("演示剧本")); const r = await api.createScript(title, template); await reloadScripts(); setHomeCreating(false); setHomeTitle(""); showToast(template === "blank" ? __t("已新建空白剧本") : __t("已新建演示剧本")); enterStage(r.scriptId); }
+    catch (e) { showToast(__t("新建失败：") + (e as Error).message); }
   }
   async function importScriptFromHome(file: File | null, input?: HTMLInputElement) {
     if (!file) return;
     setHomeImporting(true);
     try {
-      const r = await importScriptPackage(file); await reloadScripts(); setHomeModeFilter("all"); showToast("已导入剧本包：" + r.title);
-    } catch (e) { showToast("导入失败：" + (e as Error).message); }
+      const r = await importScriptPackage(file); await reloadScripts(); setHomeModeFilter("all"); showToast(__t("已导入剧本包：") + r.title);
+    } catch (e) { showToast(__t("导入失败：") + (e as Error).message); }
     finally { setHomeImporting(false); if (input) input.value = ""; }
   }
   function showToast(msg: string) {
@@ -413,6 +423,13 @@ export function App() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 3000);
   }
+  function changeLang(next: Lang) {
+    if (next === lang) return;
+    applyLanguage(next); setLangUi(next);
+    try { localStorage.setItem("lsp-lang", next); } catch { /* ignore */ }
+    showToast(next === "en" ? "Switched to English" : "已切换为中文");
+  }
+  useEffect(() => { applyLanguage(lang); try { document.title = lang === "en" ? "Living Stage · Interactive Narrative" : "幕间 · Living Stage"; } catch { /* ignore */ } }, [lang]);
   async function loadSnapshot(id: string, branch?: string) {
     if (branch !== undefined) setActiveBranch(branch);
     const s = await api.snapshot(id);
@@ -425,18 +442,18 @@ export function App() {
     const prev = branchId;
     resetSuggestions(); resetWrapHint();
     setDialog(null); setDrawer(null); setEditTurnId(null); setAutoRunOpen(false);
-    try { await loadSnapshot(scriptId, nextBranchId); showToast("已切换分支"); }
+    try { await loadSnapshot(scriptId, nextBranchId); showToast(__t("已切换分支")); }
     catch (e) {
       setActiveBranch(prev);
       try { await loadSnapshot(scriptId, prev); } catch { /* 保留旧快照 */ }
-      showToast("切换分支失败：" + (e as Error).message);
+      showToast(__t("切换分支失败：") + (e as Error).message);
     }
   }
   useEffect(() => {
     api.scripts().then(d => { setScripts(d.scripts); })
-      .catch(e => setError("加载失败：" + (e as Error).message));
+      .catch(e => setError(__t("加载失败：") + (e as Error).message));
   }, []);
-  useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId, "").catch(e => setError("加载剧本失败：" + (e as Error).message)); }, [scriptId]);
+  useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId, "").catch(e => setError(__t("加载剧本失败：") + (e as Error).message)); }, [scriptId]);
   useEffect(() => { try { const t = localStorage.getItem("lsp-theme"); if (t === "paper" || t === "night") setTheme(t); } catch { /* ignore */ } }, []);
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("lsp-theme", theme); } catch { /* ignore */ } }, [theme]);
   useEffect(() => { const on = () => setNarrow(window.innerWidth <= 1240); on(); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []);
@@ -502,12 +519,12 @@ export function App() {
   const playerInCast = !!playerId && cast.includes(playerId);
   const branches = snap?.branches || [];
   const mainBranchId = snap?.mainBranchId || "";
-  const currentBranchName = branchId && mainBranchId && branchId !== mainBranchId ? (branches.find(b => b.id === branchId)?.name || "分支") : "主线";
+  const currentBranchName = branchId && mainBranchId && branchId !== mainBranchId ? (branches.find(b => b.id === branchId)?.name || __t("分支")) : __t("主线");
   const speakerOptions = [
-    { id: "director", label: "导演指令", mine: false },
-    { id: "narrator", label: "旁白", mine: false },
-    ...(playerInCast ? [{ id: playerId, label: "我 · " + (characterMap.get(playerId)?.name || playerId), mine: true }] : []),
-    ...cast.filter(id => id !== playerId).map(id => ({ id, label: "扮演 " + (characterMap.get(id)?.name || id), mine: false })),
+    { id: "director", label: __t("导演指令"), mine: false },
+    { id: "narrator", label: __t("旁白"), mine: false },
+    ...(playerInCast ? [{ id: playerId, label: __t("我 · ") + (characterMap.get(playerId)?.name || playerId), mine: true }] : []),
+    ...cast.filter(id => id !== playerId).map(id => ({ id, label: __t("扮演 ") + (characterMap.get(id)?.name || id), mine: false })),
   ];
   const introItem = scripts.find(s => s.id === introId) || null;
   const sceneDone = scene?.state === "done";
@@ -553,21 +570,21 @@ export function App() {
   }
   function closeRail() { setRailOpen(false); }
   function switchScript() {
-    if (scripts.length <= 1) { showToast("只有一个剧本"); return; }
+    if (scripts.length <= 1) { showToast(__t("只有一个剧本")); return; }
     const idx = scripts.findIndex(s => s.id === scriptId);
     const next = scripts[(idx + 1) % scripts.length]!;
     setSceneId(""); setDrawer(null); setScriptId(next.id);
   }
   async function promote(c: CharacterSnapshot) {
     const to = NEXT_TIER[c.tier];
-    if (!to) { showToast(c.name + " 已经是主演"); return; }
-    try { await api.promote(scriptId, c.id, to); await loadSnapshot(scriptId); showToast("已提升：" + c.name + " → " + TIER_LABEL[to]); }
-    catch (e) { showToast("提升失败：" + (e as Error).message); }
+    if (!to) { showToast(c.name + __t(" 已经是主演")); return; }
+    try { await api.promote(scriptId, c.id, to); await loadSnapshot(scriptId); showToast(__t("已提升：") + c.name + " → " + __t(TIER_LABEL[to])); }
+    catch (e) { showToast(__t("提升失败：") + (e as Error).message); }
   }
   async function recall(c: CharacterSnapshot) {
     if (!scene) return;
-    try { await api.recall(scriptId, c.id, scene.id); await loadSnapshot(scriptId); showToast("已召回 " + c.name + " 到本场"); }
-    catch (e) { showToast("召回失败：" + (e as Error).message); }
+    try { await api.recall(scriptId, c.id, scene.id); await loadSnapshot(scriptId); showToast(__t("已召回 ") + c.name + __t(" 到本场")); }
+    catch (e) { showToast(__t("召回失败：") + (e as Error).message); }
   }
   async function setMyCharacter(c: CharacterSnapshot | null) {
     try {
@@ -575,18 +592,18 @@ export function App() {
       await loadSnapshot(scriptId);
       resetSuggestions();
       await reloadScripts();
-      showToast(c ? "已设为我的角色：" + c.name + "（只有你能扮演）" : "已取消我的角色");
-    } catch (e) { showToast("设置我的角色失败：" + (e as Error).message); }
+      showToast(c ? __t("已设为我的角色：") + c.name + __t("（只有你能扮演）") : __t("已取消我的角色"));
+    } catch (e) { showToast(__t("设置我的角色失败：") + (e as Error).message); }
   }
   function toggleViewMode() {
     if (!snap) return;
     if (isPlayerView) {
-      if (!window.confirm("切换到导演视角（全知）会显示全部人物档案、线索备注与未公开事实，可能破坏沉浸体验。确定切换？")) return;
-      setViewMode("director"); showToast("已切到导演视角（全知）");
+      if (!window.confirm(__t("切换到导演视角（全知）会显示全部人物档案、线索备注与未公开事实，可能破坏沉浸体验。确定切换？"))) return;
+      setViewMode("director"); showToast(__t("已切到导演视角（全知）"));
     } else {
-      if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能使用我的视角"); return; }
-      if (!window.confirm("切回我的视角后，只显示" + myCharacter.name + "已知的事实、线索与关系；未公开信息将被隐藏。确定切换？")) return;
-      setViewMode("player"); showToast("已切到我的视角 · " + myCharacter.name);
+      if (!myCharacter) { showToast(__t("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能使用我的视角")); return; }
+      if (!window.confirm(__t("切回我的视角后，只显示") + myCharacter.name + __t("已知的事实、线索与关系；未公开信息将被隐藏。确定切换？"))) return;
+      setViewMode("player"); showToast(__t("已切到我的视角 · ") + myCharacter.name);
     }
   }
   function resetWrapHint() { setWrapHint(null); setWrapHintLoading(false); }
@@ -596,8 +613,8 @@ export function App() {
     try {
       const result = await api.wrapHint(scriptId, scene.id);
       setWrapHint({ sceneId: scene.id, result });
-      if (result.cached) showToast(result.cooldown || "已复用上次收尾建议"); else showToast("收尾建议已生成（建议仅供参考，不会自动结束本场）");
-    } catch (e) { showToast("收尾建议失败：" + (e as Error).message); }
+      if (result.cached) showToast(result.cooldown || __t("已复用上次收尾建议")); else showToast(__t("收尾建议已生成（建议仅供参考，不会自动结束本场）"));
+    } catch (e) { showToast(__t("收尾建议失败：") + (e as Error).message); }
     finally { setWrapHintLoading(false); }
   }
   function resetSuggestions() {
@@ -612,11 +629,11 @@ export function App() {
   }
   function setPostprocess(enabled: boolean) {
     setPostprocessOn(enabled); try { localStorage.setItem("lsp-postprocess", enabled ? "on" : "off"); } catch { /* ignore */ }
-    showToast(enabled ? "输出后处理已开启" : "输出后处理已关闭（显示原始文本）");
+    showToast(enabled ? __t("输出后处理已开启") : __t("输出后处理已关闭（显示原始文本）"));
   }
   function setSpeakerColors(enabled: boolean) {
     setColorsOn(enabled); try { localStorage.setItem("lsp-colors", enabled ? "on" : "off"); } catch { /* ignore */ }
-    showToast(enabled ? "按角色着色已开启" : "按角色着色已关闭");
+    showToast(enabled ? __t("按角色着色已开启") : __t("按角色着色已关闭"));
   }
   async function requestSuggestions(turnId: string, sceneIdArg: string) {
     if (!scriptId) return;
@@ -643,61 +660,61 @@ export function App() {
     const h = ambientRef.current; ambientRef.current = null; if (h) { try { h.stop(); } catch { /* ignore */ } }
   }
   function toggleAmbient() {
-    if (ambientOn) { stopAmbientPlayback(); ambientSceneKeyRef.current = ""; setAmbientOn(false); showToast("环境音已静音"); return; }
-    if (!scene || !stageAmbient) { showToast("本场未设置环境音（在「编辑剧本资料 → 场」的「环境音」里选择）"); return; }
+    if (ambientOn) { stopAmbientPlayback(); ambientSceneKeyRef.current = ""; setAmbientOn(false); showToast(__t("环境音已静音")); return; }
+    if (!scene || !stageAmbient) { showToast(__t("本场未设置环境音（在「编辑剧本资料 → 场」的「环境音」里选择）")); return; }
     const key = scene.id + "|" + (scene.ambient || "");
     stopAmbientPlayback();
     const h = startAmbient(stageAmbient);
-    if (!h) { showToast("当前浏览器不支持环境音播放"); return; }
-    ambientRef.current = h; ambientSceneKeyRef.current = key; setAmbientOn(true); showToast("环境音已开启：" + ambientLabel(stageAmbient));
+    if (!h) { showToast(__t("当前浏览器不支持环境音播放")); return; }
+    ambientRef.current = h; ambientSceneKeyRef.current = key; setAmbientOn(true); showToast(__t("环境音已开启：") + __t(ambientLabel(stageAmbient)));
   }
   function toggleComposerMode() {
-    if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声"); return; }
+    if (!myCharacter) { showToast(__t("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声")); return; }
     setComposerMode(m => m === "monologue" ? "act" : "monologue");
     if (inputRef.current) inputRef.current.focus();
   }
   async function submitMonologue() {
     if (!scriptId || !scene || busy) return;
     const text = input.trim();
-    if (!text) { showToast("先写下你的心声"); if (inputRef.current) inputRef.current.focus(); return; }
-    if (!myCharacter) { showToast("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声"); return; }
-    setBusy(true); setBusyMessage("记录心声中…"); setError("");
+    if (!text) { showToast(__t("先写下你的心声")); if (inputRef.current) inputRef.current.focus(); return; }
+    if (!myCharacter) { showToast(__t("先在「编辑剧本资料 → 剧本信息」设置「我的角色」，才能记录心声")); return; }
+    setBusy(true); setBusyMessage(__t("记录心声中…")); setError("");
     try {
       const r = await api.addMonologue(scriptId, { sceneId: scene.id, text });
       setInput(""); setMonologues(prev => [...prev, r.monologue]);
-      showToast("已记下你的心声（仅你可见）");
-    } catch (e) { setError("记录心声失败：" + (e as Error).message); showToast("记录心声失败"); }
+      showToast(__t("已记下你的心声（仅你可见）"));
+    } catch (e) { setError(__t("记录心声失败：") + (e as Error).message); showToast(__t("记录心声失败")); }
     finally { setBusy(false); setBusyMessage(""); }
   }
   function submitInput() { if (composerIsMonologue) void submitMonologue(); else void submitTurn(); }
   async function deleteMonologue(id: string) {
     if (!scriptId) return;
-    try { await api.deleteMonologue(scriptId, id); setMonologues(prev => prev.filter(m => m.id !== id)); showToast("已删除这条心声"); }
-    catch (e) { showToast("删除心声失败：" + (e as Error).message); }
+    try { await api.deleteMonologue(scriptId, id); setMonologues(prev => prev.filter(m => m.id !== id)); showToast(__t("已删除这条心声")); }
+    catch (e) { showToast(__t("删除心声失败：") + (e as Error).message); }
   }
   async function submitTurn(opts?: { text?: string; speaker?: string }) {
     if (!scriptId || !scene || busy) return;
     const text = (opts && opts.text !== undefined ? opts.text : input).trim();
     const speakWith = opts && opts.speaker ? opts.speaker : speaker;
-    if (!text) { showToast("先写一句导演指令或角色行动"); if (inputRef.current) inputRef.current.focus(); return; }
+    if (!text) { showToast(__t("先写一句导演指令或角色行动")); if (inputRef.current) inputRef.current.focus(); return; }
     if (opts && opts.text !== undefined) setInput(opts.text);
     if (opts && opts.speaker) setSpeaker(opts.speaker);
     resetSuggestions();
-    setBusy(true); setBusyMessage("主演出流式生成中…"); setError(""); setStagePreview("");
+    setBusy(true); setBusyMessage(__t("主演出流式生成中…")); setError(""); setStagePreview("");
     try {
       const res = await postTurnStream(scriptId, { sceneId: scene.id, speaker: speakWith, input: text, view: isPlayerView ? "player" : "director" }, (msg) => setBusyMessage(msg), (preview) => setStagePreview(preview));
       setInput("");
       await loadSnapshot(scriptId);
       if (res.status === "ok") {
         const n = visibleDiffRows(res.diff || [], isPlayerView, playerId).length;
-        showToast(n ? "本轮完成 · 状态变化 " + n + " 项" : "本轮完成");
+        showToast(n ? __t("本轮完成 · 状态变化 ") + n + __t(" 项") : __t("本轮完成"));
         if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
         if (suggestionsOn && myCharacter && playerInCast && !sceneDone) { void requestSuggestions(res.turn.id, scene.id); }
       } else {
         const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
-        setError("本轮未通过校验：" + msg); showToast("本轮未通过校验");
+        setError(__t("本轮未通过校验：") + msg); showToast(__t("本轮未通过校验"));
       }
-    } catch (e) { setError("请求失败：" + (e as Error).message); showToast("请求失败"); }
+    } catch (e) { setError(__t("请求失败：") + (e as Error).message); showToast(__t("请求失败")); }
     finally { setBusy(false); setBusyMessage(""); setStagePreview(""); }
   }
   function onTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, tab: "roles" | "lore" | "threads" | "inner") {
@@ -719,28 +736,28 @@ export function App() {
   const diffStatus = diffTurnObj?.stateResult?.status || "";
   const allUndone = diffAll.length > 0 && diffAll.every((_, i) => undoneOps[diffSeq + ":" + i]);
   async function undoOp(seq: number, index: number) {
-    try { await api.revertOp(scriptId, seq, index); setUndoneOps(prev => ({ ...prev, [seq + ":" + index]: true })); await loadSnapshot(scriptId); showToast("已撤销：写入 system 事件，可再回退"); }
-    catch (e) { showToast("撤销失败：" + (e as Error).message); }
+    try { await api.revertOp(scriptId, seq, index); setUndoneOps(prev => ({ ...prev, [seq + ":" + index]: true })); await loadSnapshot(scriptId); showToast(__t("已撤销：写入 system 事件，可再回退")); }
+    catch (e) { showToast(__t("撤销失败：") + (e as Error).message); }
   }
   async function undoAll() {
     if (!diffAll.length) return;
-    try { for (let i = diffAll.length - 1; i >= 0; i--) { await api.revertOp(scriptId, diffSeq, i); setUndoneOps(prev => ({ ...prev, [diffSeq + ":" + i]: true })); } await loadSnapshot(scriptId); showToast("已全部撤销"); }
-    catch (e) { showToast("撤销失败：" + (e as Error).message); }
+    try { for (let i = diffAll.length - 1; i >= 0; i--) { await api.revertOp(scriptId, diffSeq, i); setUndoneOps(prev => ({ ...prev, [diffSeq + ":" + i]: true })); } await loadSnapshot(scriptId); showToast(__t("已全部撤销")); }
+    catch (e) { showToast(__t("撤销失败：") + (e as Error).message); }
   }
 
   async function rollbackLatest() {
     const turn = latestTurn;
-    if (!turn || (turn.stateResult?.status || "ok") !== "ok") { showToast("没有可回退的回合"); return; }
+    if (!turn || (turn.stateResult?.status || "ok") !== "ok") { showToast(__t("没有可回退的回合")); return; }
     const items = turn.stateResult?.diff || [];
     const seq = items.length ? items[0]!.seq : (turn.stateResult?.eventSeq || 0);
-    if (!seq) { showToast("上一回合没有可回退的状态事件"); return; }
+    if (!seq) { showToast(__t("上一回合没有可回退的状态事件")); return; }
     let undone = 0;
     for (let i = items.length - 1; i >= 0; i--) {
       const key = seq + ":" + i; if (undoneOps[key]) continue;
       try { await api.revertOp(scriptId, seq, i); setUndoneOps(prev => ({ ...prev, [key]: true })); undone++; } catch { /* 不可逆操作如引入人物跳过 */ }
     }
     await loadSnapshot(scriptId);
-    showToast(undone ? "已回退上一回合的状态变化（" + undone + " 项；历史保留）" : "上一回合没有可回退的操作");
+    showToast(undone ? __t("已回退上一回合的状态变化（") + undone + __t(" 项；历史保留）") : __t("上一回合没有可回退的操作"));
   }
 
   const inspectorTurn = drawer?.kind === "inspector" ? (drawer.turnId ? (snap?.turns || []).find(t => t.id === drawer.turnId) || latestTurn : latestTurn) : null;
@@ -749,13 +766,13 @@ export function App() {
   const inspSections: { key: string; tokens: number }[] = inspManifest?.sections || [];
   const tokenOf = (key: string) => inspSections.find(s => s.key === key)?.tokens || 0;
   const inspRows: { key: string; label: string; cap: number; req: string; required?: boolean }[] = [
-    { key: "rules", label: "规则 · 文风", cap: inspBudget.rules || 400, req: "必带 1", required: true },
-    { key: "scene", label: "场次卡", cap: inspBudget.scene || 300, req: "必带 2", required: true },
-    { key: "states", label: "在场角色", cap: inspBudget.states || 720, req: "必带 3", required: true },
-    { key: "threads", label: "未结线索", cap: inspBudget.threads || 200, req: "必带 4", required: true },
-    { key: "recent", label: "最近原文", cap: inspBudget.recent || 1200, req: "次带 5" },
-    { key: "summary", label: "本章摘要", cap: inspBudget.summary || 300, req: "次带 6" },
-    { key: "lore", label: "设定检索", cap: inspBudget.lore || 500, req: "可砍 7" },
+    { key: "rules", label: __t("规则 · 文风"), cap: inspBudget.rules || 400, req: __t("必带 1"), required: true },
+    { key: "scene", label: __t("场次卡"), cap: inspBudget.scene || 300, req: __t("必带 2"), required: true },
+    { key: "states", label: __t("在场角色"), cap: inspBudget.states || 720, req: __t("必带 3"), required: true },
+    { key: "threads", label: __t("未结线索"), cap: inspBudget.threads || 200, req: __t("必带 4"), required: true },
+    { key: "recent", label: __t("最近原文"), cap: inspBudget.recent || 1200, req: __t("次带 5") },
+    { key: "summary", label: __t("本章摘要"), cap: inspBudget.summary || 300, req: __t("次带 6") },
+    { key: "lore", label: __t("设定检索"), cap: inspBudget.lore || 500, req: __t("可砍 7") },
   ];
   const inspTotal = inspManifest?.totalTokens || 0;
   const inspTotalCap = inspBudget.total || 3500;
@@ -763,7 +780,7 @@ export function App() {
   const dropped: { what: string; reason: string; tokens?: number }[] = inspManifest?.dropped || [];
 
   function fmtSide(kind: string, v: unknown): string {
-    if ((kind === "learnFact" || kind === "forgetFact") && Array.isArray(v)) return v.length ? v.map(id => factMap.get(String(id)) || String(id)).join("、") : "（无）";
+    if ((kind === "learnFact" || kind === "forgetFact") && Array.isArray(v)) return v.length ? v.map(id => factMap.get(String(id)) || String(id)).join("、") : __t("（无）");
     return formatValue(v);
   }
   function onScrimClick() {
@@ -777,82 +794,82 @@ export function App() {
 
   if (view !== "stage") {
     const showingIntro = view === "intro" && !!introItem;
-    const crumb = showingIntro && introItem ? "剧本库 / " + introItem.title : "剧本库";
+    const crumb = showingIntro && introItem ? __t("剧本库 / ") + introItem.title : __t("剧本库");
     return (
       <>
         <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
         <div className="home">
-          <HomeHeader crumb={crumb} onHome={goHome} theme={theme} onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")} onSettings={() => setDialog("settings")} onPersona={() => setDialog("persona")} />
+          <HomeHeader crumb={crumb} onHome={goHome} theme={theme} onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")} onSettings={() => setDialog("settings")} onPersona={() => setDialog("persona")} lang={lang} onToggleLang={() => changeLang(lang === "zh" ? "en" : "zh")} />
           {showingIntro && introItem ? (
             <main className="intro-main">
               <div className="intro-card">
-                <div className="intro-kicker">剧本介绍 · SCRIPT INTRODUCTION</div>
+                <div className="intro-kicker">{__t("剧本介绍 · SCRIPT INTRODUCTION")}</div>
                 <h1 className="intro-title">{introItem.title}</h1>
                 <div className="intro-meta">
-                  <span className={"pill " + (modeOf(introItem) === "immersive" ? "gold" : "plain")}>{modeOf(introItem) === "immersive" ? "沉浸剧本" : "导演剧本"}</span><span className="pill plain">{introItem.chapterCount} 章</span><span className="pill plain">{introItem.sceneCount} 场</span><span className="pill plain">{introItem.characterCount ?? 0} 位人物</span>
+                  <span className={"pill " + (modeOf(introItem) === "immersive" ? "gold" : "plain")}>{modeOf(introItem) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span><span className="pill plain">{__t("{0}章", [introItem.chapterCount])}</span><span className="pill plain">{__t("{0}场", [introItem.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [introItem.characterCount ?? 0])}</span>
                   {introItem.premise ? <span className="pill gold">{introItem.premise}</span> : null}
                 </div>
                 <div className="intro-actions">
-                  <button className="btn primary" type="button" onClick={() => enterStage(introItem.id)}><Icon name="flag" sm />进入剧本</button>
-                  <button className="btn ghost" type="button" onClick={goHome}>← 返回剧本库</button>
+                  <button className="btn primary" type="button" onClick={() => enterStage(introItem.id)}><Icon name="flag" sm />{__t("进入剧本")}</button>
+                  <button className="btn ghost" type="button" onClick={goHome}>{__t("← 返回剧本库")}</button>
                 </div>
-                <div className="md-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(introItem.intro && introItem.intro.trim() ? introItem.intro : "## " + introItem.title + "\n\n" + (introItem.premise || "（这本剧本还没有写介绍。）") + "\n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。") }} />
-                <p className="intro-hint">提示：也可以回到剧本库，双击这张卡片直接进入演出。</p>
+                <div className="md-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(introItem.intro && introItem.intro.trim() ? introItem.intro : "## " + introItem.title + "\n\n" + (introItem.premise || __t("（这本剧本还没有写介绍。）")) + __t("\n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。")) }} />
+                <p className="intro-hint">{__t("提示：也可以回到剧本库，双击这张卡片直接进入演出。")}</p>
               </div>
             </main>
           ) : (
             <main className="home-main">
               <div className="home-hero">
                 <div>
-                  <div className="home-kicker">LIBRARY · 剧本库</div>
-                  <h1 className="home-title">你的剧本</h1>
-                  <p className="home-sub">单击剧本查看介绍，双击直接进入演出。每一本剧本都包含自己的章、场、人物表、地点、设定、线索与事实。</p>
+                  <div className="home-kicker">{__t("LIBRARY · 剧本库")}</div>
+                  <h1 className="home-title">{__t("你的剧本")}</h1>
+                  <p className="home-sub">{__t("单击剧本查看介绍，双击直接进入演出。每一本剧本都包含自己的章、场、人物表、地点、设定、线索与事实。")}</p>
                 </div>
                 <div className="home-actions">
-                  <label className="btn ghost" style={{ cursor: "pointer", position: "relative", display: "inline-flex", alignItems: "center" }} title="导入 .lspkg 私有剧本包">
-                    <input type="file" accept=".lspkg,application/zip" aria-label="导入剧本包" disabled={homeImporting} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const inp = e.currentTarget; void importScriptFromHome(inp.files && inp.files[0] ? inp.files[0] : null, inp); }} />
-                    <Icon name="upload" sm />{homeImporting ? "导入中…" : "导入剧本包"}
+                  <label className="btn ghost" style={{ cursor: "pointer", position: "relative", display: "inline-flex", alignItems: "center" }} title={__t("导入 .lspkg 私有剧本包")}>
+                    <input type="file" accept=".lspkg,application/zip" aria-label={__t("导入剧本包")} disabled={homeImporting} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const inp = e.currentTarget; void importScriptFromHome(inp.files && inp.files[0] ? inp.files[0] : null, inp); }} />
+                    <Icon name="upload" sm />{homeImporting ? __t("导入中…") : __t("导入剧本包")}
                   </label>
-                  <button className="btn primary" type="button" onClick={() => setHomeCreating(v => !v)}>＋ 新建剧本</button>
+                  <button className="btn primary" type="button" onClick={() => setHomeCreating(v => !v)}>{__t("＋ 新建剧本")}</button>
                 </div>
               </div>
-              <div className="home-filter" role="group" aria-label="按剧本类型筛选">
-                {([["all", "全部"], ["director", "导演剧本"], ["immersive", "沉浸剧本"]] as const).map(([v, label]) => (
+              <div className="home-filter" role="group" aria-label={__t("按剧本类型筛选")}>
+                {([["all", __t("全部")], ["director", __t("导演剧本")], ["immersive", __t("沉浸剧本")]] as const).map(([v, label]) => (
                   <button key={v} type="button" className={"btn sm " + (homeModeFilter === v ? "primary" : "ghost")} aria-pressed={homeModeFilter === v} onClick={() => setHomeModeFilter(v)}>{label}</button>
                 ))}
-                <span className="home-filter-count">共 {scripts.length} 本 · 当前显示 {homeShownScripts.length} 本</span>
+                <span className="home-filter-count">{__t("共 {0}本 · 当前显示 {1}本", [scripts.length, homeShownScripts.length])}</span>
               </div>
               {homeCreating ? (
                 <div className="home-create">
-                  <input value={homeTitle} onChange={(e) => setHomeTitle(e.target.value)} placeholder="新剧本标题（可留空）" aria-label="新剧本标题" onKeyDown={(e) => { if (e.key === "Enter") void createScriptFromHome("blank"); }} />
-                  <button className="btn sm primary" type="button" onClick={() => void createScriptFromHome("blank")}>新建空白剧本</button>
-                  <button className="btn sm" type="button" onClick={() => void createScriptFromHome("demo")}>新建演示剧本</button>
-                  <button className="btn sm ghost" type="button" onClick={() => { setHomeCreating(false); setHomeTitle(""); }}>取消</button>
+                  <input value={homeTitle} onChange={(e) => setHomeTitle(e.target.value)} placeholder={__t("新剧本标题（可留空）")} aria-label={__t("新剧本标题")} onKeyDown={(e) => { if (e.key === "Enter") void createScriptFromHome("blank"); }} />
+                  <button className="btn sm primary" type="button" onClick={() => void createScriptFromHome("blank")}>{__t("新建空白剧本")}</button>
+                  <button className="btn sm" type="button" onClick={() => void createScriptFromHome("demo")}>{__t("新建演示剧本")}</button>
+                  <button className="btn sm ghost" type="button" onClick={() => { setHomeCreating(false); setHomeTitle(""); }}>{__t("取消")}</button>
                 </div>
               ) : null}
               {scripts.length === 0 ? (
-                <div className="home-empty"><div className="home-empty-title">还没有剧本</div><p>点击右上角「＋ 新建剧本」，创建一本空白剧本开始搭建世界；也可以先建一本演示剧本看看示例，或导入 .lspkg 私有剧本包。</p></div>
+                <div className="home-empty"><div className="home-empty-title">{__t("还没有剧本")}</div><p>{__t("点击右上角「＋ 新建剧本」，创建一本空白剧本开始搭建世界；也可以先建一本演示剧本看看示例，或导入 .lspkg 私有剧本包。")}</p></div>
               ) : homeShownScripts.length === 0 ? (
-                <div className="home-empty"><div className="home-empty-title">没有该类型的剧本</div><p>当前筛选为「{homeModeFilter === "immersive" ? "沉浸剧本" : "导演剧本"}」；可在剧本资料的「剧本信息」里切换类型，或切回「全部」。</p></div>
+                <div className="home-empty"><div className="home-empty-title">{__t("没有该类型的剧本")}</div><p>{__t("当前筛选为「{0}」；可在剧本资料的「剧本信息」里切换类型，或切回「全部」。", [homeModeFilter === "immersive" ? __t("沉浸剧本") : __t("导演剧本")])}</p></div>
               ) : (
                 <div className="script-grid">
                   {homeShownScripts.map((s, idx) => (
-                    <button className={"script-card cover-" + (idx % 5)} key={s.id} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={"剧本「" + s.title + "」：单击查看介绍，双击直接进入"} title="单击查看介绍 · 双击直接进入">
-                      <div className={"script-cover" + (s.cover ? " has-image" : "")}>{s.cover ? <img className="cover-bg" src={s.cover} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">剧本 · SCRIPT</span><span className="cover-title">{s.title}</span></div>
+                    <button className={"script-card cover-" + (idx % 5)} key={s.id} type="button" onClick={() => onCardClick(s)} onDoubleClick={() => onCardDoubleClick(s)} aria-label={__t("剧本「") + s.title + __t("」：单击查看介绍，双击直接进入")} title={__t("单击查看介绍 · 双击直接进入")}>
+                      <div className={"script-cover" + (s.cover ? " has-image" : "")}>{s.cover ? <img className="cover-bg" src={s.cover} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<span className="cover-mark">{__t("剧本 · SCRIPT")}</span><span className="cover-title">{s.title}</span></div>
                       <div className="script-body">
-                        <div className="script-premise">{s.premise || "（还没有简介）"}</div>
-                        <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? "沉浸剧本" : "导演剧本"}</span><span className="pill plain">{s.chapterCount} 章</span><span className="pill plain">{s.sceneCount} 场</span><span className="pill plain">{s.characterCount ?? 0} 位人物</span></div>
-                        <div className="script-enter-hint"><span>单击查看介绍</span><span>双击直接进入 →</span></div>
+                        <div className="script-premise">{s.premise || __t("（还没有简介）")}</div>
+                        <div className="script-meta-row"><span className={"pill " + (modeOf(s) === "immersive" ? "gold" : "plain")}>{modeOf(s) === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</span><span className="pill plain">{__t("{0}章", [s.chapterCount])}</span><span className="pill plain">{__t("{0}场", [s.sceneCount])}</span><span className="pill plain">{__t("{0}位人物", [s.characterCount ?? 0])}</span></div>
+                        <div className="script-enter-hint"><span>{__t("单击查看介绍")}</span><span>{__t("双击直接进入 →")}</span></div>
                       </div>
                     </button>
                   ))}
                 </div>
               )}
-              <p className="home-foot">封面与介绍可在剧本内「编辑剧本资料 → 剧本信息」设置：封面可用本机图片或 .lspkg 剧本包里的图片，都没有时显示渐变色块；介绍可直接编辑或载入 Markdown 文件。剧本包以 .lspkg 导出 / 导入，冒险书可导出 Markdown / HTML。</p>
+              <p className="home-foot">{__t("封面与介绍可在剧本内「编辑剧本资料 → 剧本信息」设置：封面可用本机图片或 .lspkg 剧本包里的图片，都没有时显示渐变色块；介绍可直接编辑或载入 Markdown 文件。剧本包以 .lspkg 导出 / 导入，冒险书可导出 Markdown / HTML。")}</p>
             </main>
           )}
         </div>
-        {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} /> : null}
+        {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} /> : null}
         {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
         <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
       </>
@@ -860,7 +877,7 @@ export function App() {
   }
 
   if (!snap) {
-    return <div className="boot">{error ? <span role="alert">{error}</span> : <><span className="spinner" aria-hidden="true"></span>加载幕间…</>}</div>;
+    return <div className="boot">{error ? <span role="alert">{error}</span> : <><span className="spinner" aria-hidden="true"></span>{__t("加载幕间…")}</>}</div>;
   }
 
   return (
@@ -868,53 +885,54 @@ export function App() {
       <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
       <div className="app" id="appRoot">
         <header className="topbar">
-          <button className="iconbtn mobile-only" id="menuBtn" type="button" aria-label="打开章场导航" aria-controls="sidebar" aria-expanded={mobileNav} onClick={() => { setMobileNav(v => !v); if (narrow) setRailOpen(false); }}><Icon name="menu" /></button>
-          <a className="brand" href="#" onClick={(e) => { e.preventDefault(); goHome(); }} title="返回剧本库">
-            <span className="brand-mark" aria-hidden="true">幕</span>
-            <span className="brand-text"><span className="brand-name">幕间</span><span className="brand-sub">Living Stage</span></span>
+          <button className="iconbtn mobile-only" id="menuBtn" type="button" aria-label={__t("打开章场导航")} aria-controls="sidebar" aria-expanded={mobileNav} onClick={() => { setMobileNav(v => !v); if (narrow) setRailOpen(false); }}><Icon name="menu" /></button>
+          <a className="brand" href="#" onClick={(e) => { e.preventDefault(); goHome(); }} title={__t("返回剧本库")}>
+            <span className="brand-mark" aria-hidden="true">{__t("幕")}</span>
+            <span className="brand-text"><span className="brand-name">{__t("幕间")}</span><span className="brand-sub">Living Stage</span></span>
           </a>
-          <nav className="crumb" aria-label="当前位置">
+          <nav className="crumb" aria-label={__t("当前位置")}>
             <strong>{snap.script.title}</strong><span className="sep">/</span>
             <span className="crumb-extra">{chapter?.title || ""}</span><span className="sep crumb-extra">/</span>
             <span>{scene?.title || ""}</span>
           </nav>
-          <span className="prototype-badge">M1 · 本地</span>
+          <span className="prototype-badge">{__t("M1 · 本地")}</span>
           <span className="topbar-spacer"></span>
           <div className="topbar-actions">
-            <button className={"view-toggle state-toggle" + (isPlayerView ? " player-view" : "")} type="button" aria-pressed={isPlayerView} aria-label={"当前：" + (isPlayerView ? "我的视角 · " + (myCharacter?.name || "我的角色") : "导演视角") + "；点击切换视角"} title="我的视角按「我的角色」可知范围呈现；导演视角看全局" onClick={toggleViewMode}><Icon name="eye" sm /><span className="state-label">{isPlayerView ? "我的视角 · " + (myCharacter?.name || "我") : "导演视角"}</span></button>
-            <button className="budget-chip" type="button" onClick={() => setDrawer({ kind: "inspector" })} aria-label={"打开上下文检查器，已用 " + usedTokens + "，上限 " + (budget.total || 3500) + " token"}>
+            <button className="iconbtn lang-toggle" type="button" aria-label={__t("切换界面语言")} title={__t("切换界面语言")} onClick={() => changeLang(lang === "zh" ? "en" : "zh")}>{lang === "zh" ? "EN" : "中"}</button>
+            <button className={"view-toggle state-toggle" + (isPlayerView ? " player-view" : "")} type="button" aria-pressed={isPlayerView} aria-label={__t("当前：") + (isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我的角色")) : __t("导演视角")) + __t("；点击切换视角")} title={__t("我的视角按「我的角色」可知范围呈现；导演视角看全局")} onClick={toggleViewMode}><Icon name="eye" sm /><span className="state-label">{isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我")) : __t("导演视角")}</span></button>
+            <button className="budget-chip" type="button" onClick={() => setDrawer({ kind: "inspector" })} aria-label={__t("打开上下文检查器，已用 ") + usedTokens + __t("，上限 ") + (budget.total || 3500) + " token"}>
               <Icon name="layers" sm />
-              <span className="budget-full">上下文 <b>{usedTokens}</b> / {budget.total || 3500}</span>
+              <span className="budget-full">{__t("上下文")}<b>{usedTokens}</b> / {budget.total || 3500}</span>
               <span className="budget-short"><b>{usedTokens}</b> / {budget.total || 3500}</span>
               <span className="bar" aria-hidden="true"><i style={{ width: Math.min(100, Math.round(usedTokens / (budget.total || 3500) * 100)) + "%" }}></i></span>
             </button>
-            <button className="state-toggle" id="stateBtn" type="button" aria-label={railOpen ? "收起活状态面板" : "打开活状态面板"} aria-controls="rail" aria-expanded={railOpen} onClick={() => setRailOpen(v => !v)}>
-              <Icon name="users" sm /><span className="state-label">活状态</span>
+            <button className="state-toggle" id="stateBtn" type="button" aria-label={railOpen ? __t("收起活状态面板") : __t("打开活状态面板")} aria-controls="rail" aria-expanded={railOpen} onClick={() => setRailOpen(v => !v)}>
+              <Icon name="users" sm /><span className="state-label">{__t("活状态")}</span>
             </button>
-            <button className="iconbtn" type="button" aria-label="事件日志" onClick={() => setDrawer({ kind: "events" })}><Icon name="history" /></button>
-            <button className="iconbtn" type="button" id="themeBtn" aria-label={theme === "night" ? "切换到纸页主题" : "切换到夜幕主题"} aria-pressed={theme === "paper"} onClick={() => setTheme(theme === "night" ? "paper" : "night")}>
+            <button className="iconbtn" type="button" aria-label={__t("事件日志")} onClick={() => setDrawer({ kind: "events" })}><Icon name="history" /></button>
+            <button className="iconbtn" type="button" id="themeBtn" aria-label={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} aria-pressed={theme === "paper"} onClick={() => setTheme(theme === "night" ? "paper" : "night")}>
               <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
               <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
             </button>
-            <button className="iconbtn" type="button" aria-label="用户档案（persona）" onClick={() => setDialog("persona")}><Icon name="edit" /></button>
-            <button className="iconbtn" type="button" aria-label="模型与网关设置" onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
+            <button className="iconbtn" type="button" aria-label={__t("用户档案（persona）")} onClick={() => setDialog("persona")}><Icon name="edit" /></button>
+            <button className="iconbtn" type="button" aria-label={__t("模型与网关设置")} onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
           </div>
         </header>
 
         <div className="workarea">
-          <aside className="sidebar" id="sidebar" aria-label="剧本的章与场">
+          <aside className="sidebar" id="sidebar" aria-label={__t("剧本的章与场")}>
             <div className="side-block">
               <div className="work-card">
                 <span className="work-glyph" aria-hidden="true"><Icon name="book" /></span>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="work-title">{snap.script.title}</div>
-                  <div className="work-sub">剧本 · {chapters.length} 章 · {scenes.length} 场</div>
+                  <div className="work-sub">{__t("剧本 · {0}章 · {1}场", [chapters.length, scenes.length])}</div>
                 </div>
-                <button className="iconbtn" type="button" style={{ width: 30, height: 30 }} aria-label="返回剧本库" onClick={goHome}><Icon name="chev" sm /></button>
+                <button className="iconbtn" type="button" style={{ width: 30, height: 30 }} aria-label={__t("返回剧本库")} onClick={goHome}><Icon name="chev" sm /></button>
               </div>
             </div>
             <div className="side-block">
-              <div className="side-label"><span>剧本 · 章与场</span><span>{scenes.length} 场</span></div>
+              <div className="side-label"><span>{__t("剧本 · 章与场")}</span><span>{__t("{0}场", [scenes.length])}</span></div>
               {chapters.map((ch, ci) => {
                 const chScenes = scenes.filter(s => s.chapterId === ch.id).sort((a, b) => a.order - b.order);
                 const collapsed = !!collapsedChapters[ch.id];
@@ -928,7 +946,7 @@ export function App() {
                       {chScenes.map((s, i) => (
                         <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { setSceneId(s.id); resetWrapHint(); setMobileNav(false); setDrawer(null); }}>
                           <span className="scene-idx">{(["i", "ii", "iii", "iv", "v", "vi"][i] || String(i + 1))}</span><span>{s.title}</span>
-                          <span className="scene-state">{scene?.id === s.id ? <><span className="dot warn"></span> 进行中</> : (s.state === "done" ? "已结束" : "未开场")}</span>
+                          <span className="scene-state">{scene?.id === s.id ? <><span className="dot warn"></span> {__t("进行中")}</> : (s.state === "done" ? __t("已结束") : __t("未开场"))}</span>
                         </button>
                       ))}
                     </div>
@@ -937,28 +955,28 @@ export function App() {
               })}
             </div>
             <div className="side-block">
-              <div className="side-label"><span>资料</span></div>
+              <div className="side-label"><span>{__t("资料")}</span></div>
               <div className="side-nav">
-                <button type="button" title="在右侧面板打开角色库" onClick={() => openRail("roles")}><Icon name="users" sm />角色库<span className="count">{characters.length}</span></button>
-                <button type="button" title="在右侧面板打开设定库" onClick={() => openRail("lore")}><Icon name="book" sm />设定库<span className="count">{lore.length}</span></button>
-                <button type="button" title="在右侧面板打开线索与事实" onClick={() => openRail("threads")}><Icon name="layers" sm />线索与事实<span className="count">{threads.length + factsForView.length}</span></button>
-                <button type="button" onClick={() => setDialog("import")}><Icon name="upload" sm />导入角色卡…</button>
+                <button type="button" title={__t("在右侧面板打开角色库")} onClick={() => openRail("roles")}><Icon name="users" sm />{__t("角色库")}<span className="count">{characters.length}</span></button>
+                <button type="button" title={__t("在右侧面板打开设定库")} onClick={() => openRail("lore")}><Icon name="book" sm />{__t("设定库")}<span className="count">{lore.length}</span></button>
+                <button type="button" title={__t("在右侧面板打开线索与事实")} onClick={() => openRail("threads")}><Icon name="layers" sm />{__t("线索与事实")}<span className="count">{threads.length + factsForView.length}</span></button>
+                <button type="button" onClick={() => setDialog("import")}><Icon name="upload" sm />{__t("导入角色卡…")}</button>
               </div>
             </div>
             <div className="sidebar-foot">
               <div className="side-nav">
-                <button type="button" onClick={() => setShowEditor(true)}><Icon name="edit" sm />编辑剧本资料</button>
-                <button type="button" onClick={() => { void downloadScriptPackage(scriptId, snap.script.title, (() => { try { return localStorage.getItem("lsp-package-persona") === "on"; } catch { return false; } })()).then(() => showToast("剧本包 (.lspkg) 已开始下载")).catch((e: Error) => showToast("导出失败：" + e.message)); }}><Icon name="upload" sm />导出剧本包 .lspkg</button>
-                <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast("冒险书 Markdown 已开始下载")).catch((e: Error) => showToast("导出冒险书失败：" + e.message)); }}><Icon name="book" sm />冒险书 Markdown</button>
-                <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast("冒险书 HTML 已开始下载")).catch((e: Error) => showToast("导出冒险书失败：" + e.message)); }}><Icon name="book" sm />冒险书 HTML</button>
-                <button type="button" onClick={() => setDialog("persona")}><Icon name="edit" sm />用户档案（persona）</button>
-                <button type="button" onClick={() => setDialog("settings")}><Icon name="sliders" sm />模型与网关</button>
+                <button type="button" onClick={() => setShowEditor(true)}><Icon name="edit" sm />{__t("编辑剧本资料")}</button>
+                <button type="button" onClick={() => { void downloadScriptPackage(scriptId, snap.script.title, (() => { try { return localStorage.getItem("lsp-package-persona") === "on"; } catch { return false; } })()).then(() => showToast(__t("剧本包 (.lspkg) 已开始下载"))).catch((e: Error) => showToast(__t("导出失败：") + e.message)); }}><Icon name="upload" sm />{__t("导出剧本包 .lspkg")}</button>
+                <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast(__t("冒险书 Markdown 已开始下载"))).catch((e: Error) => showToast(__t("导出冒险书失败：") + e.message)); }}><Icon name="book" sm />{__t("冒险书 Markdown")}</button>
+                <button type="button" onClick={() => { void downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast(__t("冒险书 HTML 已开始下载"))).catch((e: Error) => showToast(__t("导出冒险书失败：") + e.message)); }}><Icon name="book" sm />{__t("冒险书 HTML")}</button>
+                <button type="button" onClick={() => setDialog("persona")}><Icon name="edit" sm />{__t("用户档案（persona）")}</button>
+                <button type="button" onClick={() => setDialog("settings")}><Icon name="sliders" sm />{__t("模型与网关")}</button>
               </div>
-              <div className="sidebar-note">M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。</div>
+              <div className="sidebar-note">{__t("M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。")}</div>
             </div>
           </aside>
 
-          <section className="stage-col" aria-label="舞台">
+          <section className="stage-col" aria-label={__t("舞台")}>
             <div className="stage-scroll" id="stageScroll">
               <div className="stage-inner">
                 {sceneTransition > 0 && scene ? (
@@ -969,48 +987,48 @@ export function App() {
                   </div>
                 ) : null}
                 <header className={"stage-head" + (sceneBgImage ? " has-bg" : "")} style={sceneBgImage ? { backgroundImage: "linear-gradient(180deg, rgba(7,8,16,.82), rgba(7,8,16,.5)), " + sceneBgImage } : undefined}>
-                  <div className="stage-kicker"><span>{chapter?.title || ""}</span><span aria-hidden="true">·</span><span className="k-gold">第 {sceneOrdinal} 场</span><span className="pill gold"><span className="dot gold"></span>{scene?.state === "done" ? "已结束" : "进行中"}</span></div>
+                  <div className="stage-kicker"><span>{chapter?.title || ""}</span><span aria-hidden="true">·</span><span className="k-gold">{__t("第 {0}场", [sceneOrdinal])}</span><span className="pill gold"><span className="dot gold"></span>{scene?.state === "done" ? __t("已结束") : __t("进行中")}</span></div>
                   <div className="stage-title-row">
-                    <h1 className="stage-title">{scene?.title || "未选择场次"}</h1>
+                    <h1 className="stage-title">{scene?.title || __t("未选择场次")}</h1>
                     <div className="stage-actions">
-                      <button className="btn sm ghost" type="button" onClick={() => setDialog("branches")} aria-label="分支与回放"><Icon name="branch" sm />分支</button>
-                      <button className="btn sm ghost" type="button" onClick={() => void rollbackLatest()}><Icon name="undo" sm />回退</button>
-                      <button className="btn sm ghost wrap-hint-btn" type="button" disabled={sceneDone || !scene || wrapHintLoading} onClick={() => void requestWrapHint()} title="让 AI 依据本场进度建议是否适合收尾；只建议，不会自动结束本场"><Icon name="clock" sm />{wrapHintLoading ? "评估中…" : "收尾建议"}</button>
-                      <button className="btn sm" type="button" disabled={sceneDone || !scene} onClick={() => { if (sceneDone) showToast("本场已结束"); else if (scene) setEndSceneOpen(true); }}><Icon name="flag" sm />{sceneDone ? "本场已结束" : "结束本场"}</button>
-                      <button className={"btn sm ghost ambient-toggle" + (ambientActive ? " on" : "")} type="button" aria-pressed={ambientActive} aria-label={ambientActive ? "环境音已开启，点击一键静音" : stageAmbient ? "环境音已关闭，点击开启" : "本场未设置环境音"} disabled={!stageAmbient} title={stageAmbient ? "内置合成环境音（" + ambientLabel(stageAmbient) + "，无外链，默认关闭）" : "本场未设置环境音（在编辑剧本资料 → 场 里选择）"} onClick={toggleAmbient}><span aria-hidden="true">♪</span> 环境音：{ambientActive ? "开" : "关"}</button>
+                      <button className="btn sm ghost" type="button" onClick={() => setDialog("branches")} aria-label={__t("分支与回放")}><Icon name="branch" sm />{__t("分支")}</button>
+                      <button className="btn sm ghost" type="button" onClick={() => void rollbackLatest()}><Icon name="undo" sm />{__t("回退")}</button>
+                      <button className="btn sm ghost wrap-hint-btn" type="button" disabled={sceneDone || !scene || wrapHintLoading} onClick={() => void requestWrapHint()} title={__t("让 AI 依据本场进度建议是否适合收尾；只建议，不会自动结束本场")}><Icon name="clock" sm />{wrapHintLoading ? __t("评估中…") : __t("收尾建议")}</button>
+                      <button className="btn sm" type="button" disabled={sceneDone || !scene} onClick={() => { if (sceneDone) showToast(__t("本场已结束")); else if (scene) setEndSceneOpen(true); }}><Icon name="flag" sm />{sceneDone ? __t("本场已结束") : __t("结束本场")}</button>
+                      <button className={"btn sm ghost ambient-toggle" + (ambientActive ? " on" : "")} type="button" aria-pressed={ambientActive} aria-label={ambientActive ? __t("环境音已开启，点击一键静音") : stageAmbient ? __t("环境音已关闭，点击开启") : __t("本场未设置环境音")} disabled={!stageAmbient} title={stageAmbient ? __t("内置合成环境音（") + __t(ambientLabel(stageAmbient)) + __t("，无外链，默认关闭）") : __t("本场未设置环境音（在编辑剧本资料 → 场 里选择）")} onClick={toggleAmbient}><span aria-hidden="true">♪</span> {__t("环境音：{0}", [ambientActive ? __t("开") : __t("关")])}</button>
                     </div>
                   </div>
                   <div className="stage-meta">
-                    <span className="meta-item"><Icon name="pin" sm />{scene ? (locationMap.get(scene.locationId) || "未知地点") : "—"}</span>
+                    <span className="meta-item"><Icon name="pin" sm />{scene ? (locationMap.get(scene.locationId) || __t("未知地点")) : "—"}</span>
                     <span className="meta-item"><Icon name="moon" sm />{scene?.time || "—"}</span>
-                    <span className="meta-item">氛围 · {scene?.mood || "—"}</span>
-                    {branches.length > 1 ? <span className="meta-item" title="当前分支（在「分支」里切换 / 新建）"><Icon name="branch" sm />分支 · {currentBranchName}</span> : null}
-                    <span className="meta-item">视角 · 第三人称</span>
+                    <span className="meta-item">{__t("氛围 · {0}", [scene?.mood || "—"])}</span>
+                    {branches.length > 1 ? <span className="meta-item" title={__t("当前分支（在「分支」里切换 / 新建）")}><Icon name="branch" sm />{__t("分支 · {0}", [currentBranchName])}</span> : null}
+                    <span className="meta-item">{__t("视角 · 第三人称")}</span>
                   </div>
-                  {scene?.goal ? <div className="stage-goal"><span className="label">本场目的</span><span>{scene.goal}</span></div> : null}
-                  <div className="cast-row"><span className="label">在场</span>
+                  {scene?.goal ? <div className="stage-goal"><span className="label">{__t("本场目的")}</span><span>{scene.goal}</span></div> : null}
+                  <div className="cast-row"><span className="label">{__t("在场")}</span>
                     {onstage.map(c => { const st = c.state; const statusKey = st?.aliveStatus || "alive"; const cls = ALIVE_CLASS[statusKey] || "ok"; return (
-                      <span className={"cast-chip" + (c.tier === "lead" ? " lead" : "")} key={c.id}><span className="avatar" aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>{c.name}<span className={"dot " + cls} title={ALIVE_LABEL[statusKey] || "正常"}></span></span>
+                      <span className={"cast-chip" + (c.tier === "lead" ? " lead" : "")} key={c.id}><span className="avatar" aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>{c.name}<span className={"dot " + cls} title={ALIVE_LABEL[statusKey] || __t("正常")}></span></span>
                     ); })}
-                    {onstage.length === 0 ? <span className="pill plain">本场未登记在场角色</span> : null}
+                    {onstage.length === 0 ? <span className="pill plain">{__t("本场未登记在场角色")}</span> : null}
                   </div>
                 </header>
                 {wrapHint && scene && wrapHint.sceneId === scene.id ? (
-                  <section className={"wrap-hint" + (wrapHint.result.hint.ready ? " ready" : "")} aria-label="本场可收尾建议" role="status">
+                  <section className={"wrap-hint" + (wrapHint.result.hint.ready ? " ready" : "")} aria-label={__t("本场可收尾建议")} role="status">
                     <div className="wrap-hint-head">
-                      <strong>{wrapHint.result.hint.ready ? "可考虑收尾" : "还可以继续探索"}</strong>
-                      <span className="pill plain">{wrapHint.result.cached ? "缓存 · 未再次评估" : "第 " + wrapHint.result.count + "/" + wrapHint.result.maxHints + " 次评估"}</span>
-                      <button className="btn sm ghost" type="button" onClick={() => setWrapHint(null)}>收起</button>
+                      <strong>{wrapHint.result.hint.ready ? __t("可考虑收尾") : __t("还可以继续探索")}</strong>
+                      <span className="pill plain">{wrapHint.result.cached ? __t("缓存 · 未再次评估") : __t("第 ") + wrapHint.result.count + "/" + wrapHint.result.maxHints + __t(" 次评估")}</span>
+                      <button className="btn sm ghost" type="button" onClick={() => setWrapHint(null)}>{__t("收起")}</button>
                     </div>
                     <p className="wrap-hint-reason">{wrapHint.result.hint.reason}</p>
-                    {wrapHint.result.hint.evidence ? <p className="wrap-hint-evidence">依据：{wrapHint.result.hint.evidence}</p> : null}
-                    {wrapHint.result.cooldown ? <p className="wrap-hint-note">{wrapHint.result.cooldown}{wrapHint.result.limitReached ? "（已达每场上限，未再次评估）" : ""}</p> : null}
-                    {wrapHint.result.hint.ready ? <div className="wrap-hint-actions"><button className="btn sm" type="button" onClick={() => setEndSceneOpen(true)}><Icon name="flag" sm />结束本场…</button><span className="wrap-hint-note">将打开结束确认与人物去留选择；取消不会结束本场</span></div> : null}
+                    {wrapHint.result.hint.evidence ? <p className="wrap-hint-evidence">{__t("依据：{0}", [wrapHint.result.hint.evidence])}</p> : null}
+                    {wrapHint.result.cooldown ? <p className="wrap-hint-note">{wrapHint.result.cooldown}{wrapHint.result.limitReached ? __t("（已达每场上限，未再次评估）") : ""}</p> : null}
+                    {wrapHint.result.hint.ready ? <div className="wrap-hint-actions"><button className="btn sm" type="button" onClick={() => setEndSceneOpen(true)}><Icon name="flag" sm />{__t("结束本场…")}</button><span className="wrap-hint-note">{__t("将打开结束确认与人物去留选择；取消不会结束本场")}</span></div> : null}
                   </section>
                 ) : null}
                 {isPlayerView && myCharacter && chapter && chapter.recap ? (
-                  <section className="chapter-recap" aria-label="章末第一人称回顾">
-                    <div className="chapter-recap-head"><span>章末回顾 · 你的视角</span><span>{chapter.title}</span></div>
+                  <section className="chapter-recap" aria-label={__t("章末第一人称回顾")}>
+                    <div className="chapter-recap-head"><span>{__t("章末回顾 · 你的视角")}</span><span>{chapter.title}</span></div>
                     <p className="chapter-recap-text">{chapter.recap}</p>
                   </section>
                 ) : null}
@@ -1027,12 +1045,12 @@ export function App() {
                         <div className="turn-meta">
                           <span className="turn-num">Turn {String(turn.index + 1).padStart(2, "0")}</span>
                           <span>{label}</span><span className="turn-sep">/</span><span>{time}</span>
-                          {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={"查看本轮 " + diffCount + " 项状态变化"}><Icon name="layers" sm />状态变化 · {diffCount}</button> : null}
-                          {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>已重生成（旧版本）</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? "状态校验未通过" : "演出失败"}</span>) : null}
-                          {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>备选 {turn.swipes!.length}</span> : null}
-                          <button className="turn-diff plain" type="button" onClick={() => setEditTurnId(turn.id)} aria-label={"编辑第 " + (turn.index + 1) + " 回合正文与备选"}><Icon name="edit" sm />编辑正文</button>
+                          {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={__t("查看本轮 ") + diffCount + __t(" 项状态变化")}><Icon name="layers" sm />{__t("状态变化 · {0}", [diffCount])}</button> : null}
+                          {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>{__t("已重生成（旧版本）")}</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? __t("状态校验未通过") : __t("演出失败")}</span>) : null}
+                          {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>{__t("备选 {0}", [turn.swipes!.length])}</span> : null}
+                          <button className="turn-diff plain" type="button" onClick={() => setEditTurnId(turn.id)} aria-label={__t("编辑第 ") + (turn.index + 1) + __t(" 回合正文与备选")}><Icon name="edit" sm />{__t("编辑正文")}</button>
                         </div>
-                        {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? "导演" : turn.speaker === "narrator" ? "旁白" : ((turn.speaker === playerId ? "我 · " : "") + (characterMap.get(turn.speaker)?.name || "用户"))}</span><span>{turn.input}</span></div> : null}
+                        {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? __t("导演") : turn.speaker === "narrator" ? __t("旁白") : ((turn.speaker === playerId ? __t("我 · ") : "") + (characterMap.get(turn.speaker)?.name || __t("用户")))}</span><span>{turn.input}</span></div> : null}
                         <div className="blocks">
                           {turn.blocks.map((b, i) => {
                             if (b.kind === "narration") { const text = postprocessOn ? normalizeStageText(b.text, "narration") : b.text; return <p className="narration" key={i}>{text || b.text}</p>; }
@@ -1054,31 +1072,31 @@ export function App() {
                       </article>
                     );
                   })}
-                  {sceneTurns.length === 0 ? <div className="narration-placeholder">（本场尚未开始。在下方写下第一条导演指令，或先从右栏「活状态 → 角色」查看人物表与设定。）</div> : null}
-                  {busy && stagePreview ? <article className="stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>主演出流式草稿 · 整段 JSON 校验通过前不入库</div><pre className="stage-stream-text">{stagePreview}</pre></article> : null}
+                  {sceneTurns.length === 0 ? <div className="narration-placeholder">{__t("（本场尚未开始。在下方写下第一条导演指令，或先从右栏「活状态 → 角色」查看人物表与设定。）")}</div> : null}
+                  {busy && stagePreview ? <article className="stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>{__t("主演出流式草稿 · 整段 JSON 校验通过前不入库")}</div><pre className="stage-stream-text">{stagePreview}</pre></article> : null}
                 </div>
-                <div className={"sending" + (busy ? " show" : "")} role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span><span>{busyMessage || "主演出与场记校验中…"}</span></div>
-                <div className="feed-end" aria-hidden="true">场次进行中</div>
+                <div className={"sending" + (busy ? " show" : "")} role="status" aria-live="polite"><span className="spinner" aria-hidden="true"></span><span>{busyMessage || __t("主演出与场记校验中…")}</span></div>
+                <div className="feed-end" aria-hidden="true">{__t("场次进行中")}</div>
               </div>
             </div>
 
             {showSuggestionBox ? (
-              <div className="turn-suggest" role="region" aria-label="轮到你了 · 行动建议">
+              <div className="turn-suggest" role="region" aria-label={__t("轮到你了 · 行动建议")}>
                 <div className="turn-suggest-head">
-                  <span className="turn-suggest-title">轮到你了 · {myCharacter?.name || "你"}</span>
-                  <button className="suggest-toggle" type="button" onClick={() => setSuggestionsEnabled(false)} aria-label="关闭行动建议">关闭行动建议</button>
+                  <span className="turn-suggest-title">{__t("轮到你了 · {0}", [myCharacter?.name || __t("你")])}</span>
+                  <button className="suggest-toggle" type="button" onClick={() => setSuggestionsEnabled(false)} aria-label={__t("关闭行动建议")}>{__t("关闭行动建议")}</button>
                 </div>
                 {suggestionLoading ? (
-                  <div className="turn-suggest-loading"><span className="spinner" aria-hidden="true"></span>正在准备行动建议…</div>
+                  <div className="turn-suggest-loading"><span className="spinner" aria-hidden="true"></span>{__t("正在准备行动建议…")}</div>
                 ) : (
                   <ul className="turn-suggest-list">
                     {(suggestionOptions && suggestionOptions.turnId === latestTurn?.id ? suggestionOptions.options : []).map((opt, idx) => (
                       <li className="turn-suggest-item" key={idx}>
-                        <button className="suggest-opt" type="button" onClick={() => fillSuggestion(opt)} aria-label={"填入输入框：" + opt.text}>
+                        <button className="suggest-opt" type="button" onClick={() => fillSuggestion(opt)} aria-label={__t("填入输入框：") + opt.text}>
                           <span className="suggest-text">{opt.text}</span>
-                          {opt.cost ? <span className="suggest-cost">代价：{opt.cost}</span> : null}
+                          {opt.cost ? <span className="suggest-cost">{__t("代价：{0}", [opt.cost])}</span> : null}
                         </button>
-                        <button className="suggest-send" type="button" disabled={busy || sceneDone} onClick={() => sendSuggestion(opt)} aria-label={"直接发送：" + opt.text}>发送</button>
+                        <button className="suggest-send" type="button" disabled={busy || sceneDone} onClick={() => sendSuggestion(opt)} aria-label={__t("直接发送：") + opt.text}>{__t("发送")}</button>
                       </li>
                     ))}
                   </ul>
@@ -1087,47 +1105,47 @@ export function App() {
             ) : null}
 
             <div className="composer-wrap">
-              <form className="composer" onSubmit={(e) => { e.preventDefault(); submitInput(); }} aria-label="导演台">
-                <div className="speaker-row" role="group" aria-label="本轮输入">
-                  <span className="label">{composerIsMonologue ? "本轮心声" : "本轮说者"}</span>
+              <form className="composer" onSubmit={(e) => { e.preventDefault(); submitInput(); }} aria-label={__t("导演台")}>
+                <div className="speaker-row" role="group" aria-label={__t("本轮输入")}>
+                  <span className="label">{composerIsMonologue ? __t("本轮心声") : __t("本轮说者")}</span>
                   {composerIsMonologue
-                    ? <span className="label mono-label">我 · {myCharacter?.name}（仅你可见）</span>
+                    ? <span className="label mono-label">{__t("我 · {0}（仅你可见）", [myCharacter?.name])}</span>
                     : speakerOptions.map(opt => (
                       <button key={opt.id} className={"chip-btn" + (opt.mine ? " mine" : "")} type="button" aria-pressed={speaker === opt.id} onClick={() => { setComposerMode("act"); setSpeaker(opt.id); }}>{opt.label}</button>
                     ))}
-                  {!composerIsMonologue && playerId && !playerInCast ? <span className="label" title="可在右栏「活状态」的人物表里把 ta 召回 / 加入本场">我的角色「{characterMap.get(playerId)?.name || playerId}」未在本场</span> : null}
-                  {myCharacter ? <button className={"chip-btn mono-toggle" + (composerIsMonologue ? " mono-on" : "")} type="button" aria-pressed={composerIsMonologue} aria-label={composerIsMonologue ? "切换到行动 / 对白模式" : "切换到心声 / 内心独白模式"} onClick={toggleComposerMode}>{composerIsMonologue ? "返回行动 / 对白" : "心声 / 独白"}</button> : null}
+                  {!composerIsMonologue && playerId && !playerInCast ? <span className="label" title={__t("可在右栏「活状态」的人物表里把 ta 召回 / 加入本场")}>{__t("我的角色「{0}」未在本场", [characterMap.get(playerId)?.name || playerId])}</span> : null}
+                  {myCharacter ? <button className={"chip-btn mono-toggle" + (composerIsMonologue ? " mono-on" : "")} type="button" aria-pressed={composerIsMonologue} aria-label={composerIsMonologue ? __t("切换到行动 / 对白模式") : __t("切换到心声 / 内心独白模式")} onClick={toggleComposerMode}>{composerIsMonologue ? __t("返回行动 / 对白") : __t("心声 / 独白")}</button> : null}
                 </div>
-                <label className="sr-only" htmlFor="composerInput">本轮输入</label>
+                <label className="sr-only" htmlFor="composerInput">{__t("本轮输入")}</label>
                 <textarea id="composerInput" ref={inputRef} rows={2} disabled={sceneDone} value={input} onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitInput(); } }}
-                  placeholder={sceneDone ? (composerIsMonologue ? "本场已结束，不能再记录心声" : "本场已结束，不能再发送回合") : composerIsMonologue ? "写下「" + (myCharacter?.name || "你") + "」的心里话（仅你可见，不会出现在舞台正文，不影响状态）……（Ctrl + Enter 保存）" : playerId && speaker === playerId ? "以 " + (characterMap.get(speaker)?.name || "我的角色") + " 的身份说话或行动……（Ctrl + Enter 发送）" : "写一句导演指令，或让角色开口……（Ctrl + Enter 发送）"}></textarea>
+                  placeholder={sceneDone ? (composerIsMonologue ? __t("本场已结束，不能再记录心声") : __t("本场已结束，不能再发送回合")) : composerIsMonologue ? __t("写下「") + (myCharacter?.name || __t("你")) + __t("」的心里话（仅你可见，不会出现在舞台正文，不影响状态）……（Ctrl + Enter 保存）") : playerId && speaker === playerId ? __t("以 ") + (characterMap.get(speaker)?.name || __t("我的角色")) + __t(" 的身份说话或行动……（Ctrl + Enter 发送）") : __t("写一句导演指令，或让角色开口……（Ctrl + Enter 发送）")}></textarea>
                 <div className="composer-foot">
                   <div className="quick-actions">
-                    <button className="quick" type="button" aria-label="快捷指令：让某人开口" onClick={() => { const names = onstage.map(c => c.name); if (!names.length) { showToast("本场没有在场角色"); return; } quickSpeakerRef.current = (quickSpeakerRef.current + 1) % names.length; const nm = names[quickSpeakerRef.current]!; setComposerMode("act"); setSpeaker("director"); setInput("让" + nm + "开口：就当前的情境说一句自然的话。"); if (inputRef.current) inputRef.current.focus(); showToast("已填入：让 " + nm + " 开口"); }}><Icon name="users" sm />让某人开口</button>
-                    {QUICK_DIRECTIONS.map(q => <button key={q.id} className="quick" type="button" aria-label={"快捷指令：" + q.label} onClick={() => { setComposerMode("act"); setInput(q.text); if (inputRef.current) inputRef.current.focus(); }}><Icon name={q.icon} sm />{q.label}</button>)}
-                    <button className="quick" type="button" onClick={() => { if (!latestTurn) { showToast("没有可重生成的回合"); return; } if ((latestTurn.stateResult?.status || "ok") === "replaced") { showToast("该回合已被替换"); return; } setRegenTurnId(latestTurn.id); }}><Icon name="refresh" sm />重生成上回合</button>
-                    <button className="quick" type="button" onClick={() => setDrawer({ kind: "inspector" })}><Icon name="layers" sm />上下文</button>
+                    <button className="quick" type="button" aria-label={__t("快捷指令：让某人开口")} onClick={() => { const names = onstage.map(c => c.name); if (!names.length) { showToast(__t("本场没有在场角色")); return; } quickSpeakerRef.current = (quickSpeakerRef.current + 1) % names.length; const nm = names[quickSpeakerRef.current]!; setComposerMode("act"); setSpeaker("director"); setInput(__t("让") + nm + __t("开口：就当前的情境说一句自然的话。")); if (inputRef.current) inputRef.current.focus(); showToast(__t("已填入：让 ") + nm + __t(" 开口")); }}><Icon name="users" sm />{__t("让某人开口")}</button>
+                    {QUICK_DIRECTIONS.map(q => <button key={q.id} className="quick" type="button" aria-label={__t("快捷指令：") + __t(q.label)} onClick={() => { setComposerMode("act"); setInput(__t(q.text)); if (inputRef.current) inputRef.current.focus(); }}><Icon name={q.icon} sm />{__t(q.label)}</button>)}
+                    <button className="quick" type="button" onClick={() => { if (!latestTurn) { showToast(__t("没有可重生成的回合")); return; } if ((latestTurn.stateResult?.status || "ok") === "replaced") { showToast(__t("该回合已被替换")); return; } setRegenTurnId(latestTurn.id); }}><Icon name="refresh" sm />{__t("重生成上回合")}</button>
+                    <button className="quick" type="button" onClick={() => setDrawer({ kind: "inspector" })}><Icon name="layers" sm />{__t("上下文")}</button>
                   </div>
                   <span className="spacer"></span>
-                  <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label={composerIsMonologue ? "保存心声（仅你可见）" : "发送本轮输入"}><Icon name="arrow-up" /></button>
+                  <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label={composerIsMonologue ? __t("保存心声（仅你可见）") : __t("发送本轮输入")}><Icon name="arrow-up" /></button>
                 </div>
               </form>
-              <div className="composer-hint"><span>回合 {String(sceneTurns.length).padStart(2, "0")} · {sceneDone ? "本场已结束" : "本场进行中"}</span><span>注入上限 {budget.total || 3500} token · Ctrl + Enter 发送{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={"行动建议" + (suggestionsOn ? "已开启，点击关闭" : "已关闭，点击开启")}>行动建议：{suggestionsOn ? "开" : "关"}</button></> : null} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label="连续自动演出">自动演出</button></span></div>
+              <div className="composer-hint"><span>{__t("回合 {0}· {1}", [String(sceneTurns.length).padStart(2, "0"), sceneDone ? __t("本场已结束") : __t("本场进行中")])}</span><span>{__t("注入上限")} {budget.total || 3500} {__t("token · Ctrl + Enter 发送")}{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={__t("行动建议") + (suggestionsOn ? __t("已开启，点击关闭") : __t("已关闭，点击开启"))}>{__t("行动建议：{0}", [suggestionsOn ? __t("开") : __t("关")])}</button></> : null} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label={__t("连续自动演出")}>{__t("自动演出")}</button></span></div>
             </div>
           </section>
 
-          <aside className="rail" id="rail" aria-label="剧本资料面板">
+          <aside className="rail" id="rail" aria-label={__t("剧本资料面板")}>
             <div className="rail-head">
-              <div className="rail-title">活状态<span className="rail-live"><span className="dot ok"></span>实时</span></div>
-              <button className="iconbtn side-close" type="button" aria-label="收起活状态面板" style={{ width: 32, height: 32 }} onClick={closeRail}><Icon name="x" sm /></button>
+              <div className="rail-title">{__t("活状态")}<span className="rail-live"><span className="dot ok"></span>{__t("实时")}</span></div>
+              <button className="iconbtn side-close" type="button" aria-label={__t("收起活状态面板")} style={{ width: 32, height: 32 }} onClick={closeRail}><Icon name="x" sm /></button>
             </div>
             <div className={"rail-view-banner" + (isPlayerView ? " player" : "")} role="note">
-              {isPlayerView ? "我的视角 · " + (myCharacter?.name || "我的角色") + "：仅显示 ta 已知的事实与可见的关系变化；线索备注、他人档案与计划中人物已隐藏。" : "导演视角 · 全知：显示全部事实、线索备注、人物档案与状态变化。"}
+              {isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我的角色")) + __t("：仅显示 ta 已知的事实与可见的关系变化；线索备注、他人档案与计划中人物已隐藏。") : __t("导演视角 · 全知：显示全部事实、线索备注、人物档案与状态变化。")}
             </div>
-            <div className="rail-tabs" role="tablist" aria-label="剧本资料分段">
+            <div className="rail-tabs" role="tablist" aria-label={__t("剧本资料分段")}>
               {(["roles", "lore", "threads", "inner"] as const).filter(t => t !== "inner" || (isPlayerView && !!myCharacter)).map(t => {
-                const label = t === "roles" ? "角色" : t === "lore" ? "设定" : t === "inner" ? "心声" : "线索与事实";
+                const label = t === "roles" ? __t("角色") : t === "lore" ? __t("设定") : t === "inner" ? __t("心声") : __t("线索与事实");
                 const count = t === "roles" ? (isPlayerView ? onstage.length + othersForView.length : characters.length) : t === "lore" ? lore.length : t === "inner" ? monologues.length : threadsForView.length + factsForView.length;
                 return (
                   <button key={t} className="rail-tab" type="button" role="tab" id={"tab-" + t} aria-controls={"panel-" + t} aria-selected={railTab === t} tabIndex={railTab === t ? 0 : -1} onClick={() => setRailTab(t)} onKeyDown={(e) => onTabKeyDown(e, t)}>{label} <span className="n">{count}</span></button>
@@ -1136,98 +1154,98 @@ export function App() {
             </div>
             <div className="rail-body">
               <section className="rail-panel" role="tabpanel" id="panel-roles" aria-labelledby="tab-roles" hidden={railTab !== "roles"}>
-                <div className="rail-label"><span>在场角色</span><span style={{ display: "flex", gap: "6px", alignItems: "center" }}><span>{onstage.length} 人</span><button className="mini gold" type="button" onClick={() => setShowAddChar(true)}>＋ 新增</button></span></div>
+                <div className="rail-label"><span>{__t("在场角色")}</span><span style={{ display: "flex", gap: "6px", alignItems: "center" }}><span>{__t("{0}人", [onstage.length])}</span><button className="mini gold" type="button" onClick={() => setShowAddChar(true)}>{__t("＋ 新增")}</button></span></div>
                 {onstage.map(c => {
                   const st = c.state; const statusKey = st?.aliveStatus || "alive"; const statusCls = ALIVE_CLASS[statusKey] || "ok";
-                  const locName = locationMap.get(st?.locationId || "") || "未知";
+                  const locName = locationMap.get(st?.locationId || "") || __t("未知");
                   const isMine = playerId === c.id;
                   const masked = isPlayerView && !isMine;
-                  const rels = relationshipsForView(st?.relationships || [], isPlayerView, isMine, playerId).map(r => (r.target === playerId ? "对你" : (characterMap.get(r.target)?.name || r.target)) + " · " + r.stance + " · 信任 " + (r.trust > 0 ? "+" : "") + r.trust);
+                  const rels = relationshipsForView(st?.relationships || [], isPlayerView, isMine, playerId).map(r => (r.target === playerId ? __t("对你") : (characterMap.get(r.target)?.name || r.target)) + " · " + r.stance + __t(" · 信任 ") + (r.trust > 0 ? "+" : "") + r.trust);
                   const knows = (st?.knows || []).map(id => factMap.get(id) || id);
                   return (
                     <div className="char-card" key={c.id}>
                       <div className="char-top"><span className={"char-avatar" + (c.tier === "lead" ? " gold" : "")} aria-hidden="true">{c.avatar ? <img src={c.avatar} alt="" /> : c.name.slice(0, 1)}</span>
-                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{masked ? "在场" : <>{String((c.profile as Record<string, unknown>).role || "角色")} · <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span></>}{isMine ? <span className="mine-tag">我的角色</span> : null}</div></div>
-                        <span className={"char-status " + statusCls}><span className={"dot " + statusCls}></span>{ALIVE_LABEL[statusKey] || statusKey}</span></div>
+                        <div className="char-name-wrap"><div className="char-name">{c.name}</div><div className="char-role">{masked ? __t("在场") : <>{String((c.profile as Record<string, unknown>).role || __t("角色"))} · <span className={"tier-tag " + c.tier}>{__t(TIER_LABEL[c.tier])}</span></>}{isMine ? <span className="mine-tag">{__t("我的角色")}</span> : null}</div></div>
+                        <span className={"char-status " + statusCls}><span className={"dot " + statusCls}></span>{__t(ALIVE_LABEL[statusKey] || statusKey)}</span></div>
                       <div className="char-fields">
-                        <div className="char-field"><span className="k">地点</span><span className="v">{locName}</span></div>
-                        {st?.mood ? <div className="char-field"><span className="k">情绪</span><span className="v">{st.mood}</span></div> : null}
-                        {!masked && st && st.goals.length ? <div className="char-field"><span className="k">目标</span><span className="v">{st.goals.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
-                        {!masked && st && st.conditions.length ? <div className="char-field"><span className="k">状况</span><span className="v">{st.conditions.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
-                        {!masked && st && st.inventory.length ? <div className="char-field"><span className="k">携带</span><span className="v">{st.inventory.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
-                        {rels.length ? <div className="char-field"><span className="k">关系</span><span className="v">{rels.join("；")}</span></div> : null}
-                        {!masked && knows.length ? <div className="char-field"><span className="k">已知</span><span className="v">{knows.join("；")}</span></div> : null}
+                        <div className="char-field"><span className="k">{__t("地点")}</span><span className="v">{locName}</span></div>
+                        {st?.mood ? <div className="char-field"><span className="k">{__t("情绪")}</span><span className="v">{st.mood}</span></div> : null}
+                        {!masked && st && st.goals.length ? <div className="char-field"><span className="k">{__t("目标")}</span><span className="v">{st.goals.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {!masked && st && st.conditions.length ? <div className="char-field"><span className="k">{__t("状况")}</span><span className="v">{st.conditions.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {!masked && st && st.inventory.length ? <div className="char-field"><span className="k">{__t("携带")}</span><span className="v">{st.inventory.map(g => <span className="chip-inline" key={g}>{g}</span>)}</span></div> : null}
+                        {rels.length ? <div className="char-field"><span className="k">{__t("关系")}</span><span className="v">{rels.join("；")}</span></div> : null}
+                        {!masked && knows.length ? <div className="char-field"><span className="k">{__t("已知")}</span><span className="v">{knows.join("；")}</span></div> : null}
                       </div>
                       <div className="char-foot">
                         {playerId === c.id
-                          ? <button type="button" onClick={() => void setMyCharacter(null)}>取消我的角色</button>
-                          : <button type="button" onClick={() => void setMyCharacter(c)}>设为我的角色</button>}
-                        {c.tier !== "lead" ? <button type="button" onClick={() => void promote(c)}><Icon name="arrow-up" sm />{NEXT_TIER_SHORT[c.tier]}</button> : null}
+                          ? <button type="button" onClick={() => void setMyCharacter(null)}>{__t("取消我的角色")}</button>
+                          : <button type="button" onClick={() => void setMyCharacter(c)}>{__t("设为我的角色")}</button>}
+                        {c.tier !== "lead" ? <button type="button" onClick={() => void promote(c)}><Icon name="arrow-up" sm />{__t(NEXT_TIER_SHORT[c.tier])}</button> : null}
                       </div>
                     </div>
                   );
                 })}
-                {onstage.length === 0 ? <div className="rail-empty">本场没有登记在场角色。</div> : null}
-                <div className="rail-label" style={{ marginTop: 14 }}><span>其他人物</span><span>{othersForView.length}</span></div>
+                {onstage.length === 0 ? <div className="rail-empty">{__t("本场没有登记在场角色。")}</div> : null}
+                <div className="rail-label" style={{ marginTop: 14 }}><span>{__t("其他人物")}</span><span>{othersForView.length}</span></div>
                 {othersForView.map(c => {
                   const masked = isPlayerView && c.id !== playerId;
-                  const lifeLabel = c.lifecycle === "archived" ? "已归档" : c.lifecycle === "planned" ? "计划中" : "未在场"; const lifeCls = c.lifecycle === "active" ? "info" : "plain";
+                  const lifeLabel = c.lifecycle === "archived" ? __t("已归档") : c.lifecycle === "planned" ? __t("计划中") : __t("未在场"); const lifeCls = c.lifecycle === "active" ? "info" : "plain";
                   return (
                     <div className="person-row" key={c.id}>
-                      <div className="person-info"><div className="person-name">{c.name} {!masked ? <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span> : null}{playerId === c.id ? <span className="mine-tag">我的角色</span> : null}{!masked ? <span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span> : null}</div>{!masked ? <div className="person-desc">{String((c.profile as Record<string, unknown>).role || "角色")}{c.purpose ? " · " + c.purpose : ""}</div> : null}</div>
+                      <div className="person-info"><div className="person-name">{c.name} {!masked ? <span className={"tier-tag " + c.tier}>{TIER_LABEL[c.tier]}</span> : null}{playerId === c.id ? <span className="mine-tag">{__t("我的角色")}</span> : null}{!masked ? <span className={"pill " + lifeCls} style={{ fontSize: 10, padding: "1px 6px" }}>{lifeLabel}</span> : null}</div>{!masked ? <div className="person-desc">{String((c.profile as Record<string, unknown>).role || __t("角色"))}{c.purpose ? " · " + c.purpose : ""}</div> : null}</div>
                       <div className="person-actions">
-                        {playerId === c.id ? <button className="mini" type="button" onClick={() => void setMyCharacter(null)}>取消我的角色</button> : <button className="mini gold" type="button" onClick={() => void setMyCharacter(c)}>设为我的角色</button>}
-                        <button className="mini" type="button" onClick={() => void recall(c)}>召回</button>
-                        {NEXT_TIER[c.tier] ? <button className="mini gold" type="button" onClick={() => void promote(c)}>提升</button> : null}
+                        {playerId === c.id ? <button className="mini" type="button" onClick={() => void setMyCharacter(null)}>{__t("取消我的角色")}</button> : <button className="mini gold" type="button" onClick={() => void setMyCharacter(c)}>{__t("设为我的角色")}</button>}
+                        <button className="mini" type="button" onClick={() => void recall(c)}>{__t("召回")}</button>
+                        {NEXT_TIER[c.tier] ? <button className="mini gold" type="button" onClick={() => void promote(c)}>{__t("提升")}</button> : null}
                       </div>
                     </div>
                   );
                 })}
-                {othersForView.length === 0 ? <div className="rail-empty">没有其他人物。</div> : null}
-                <div className="ensemble-note"><b>群像（非角色）</b>：{scene && scene.ensemble.length ? scene.ensemble.join("；") : "本场暂无群像登记"}。不建角色卡、不占角色状态卡预算；被点名互动时才具名化为场次人物。</div>
-                <div className="rail-label" style={{ marginTop: 12 }}><span>人物确认处</span><span>场末</span></div>
-                <div className="ensemble-note"><b>场末确认条</b>：本场新具名人物（场次人物）→ 模型建议提升为章节人物 / 保持并自动归档；用户点「提升」或「归档」确认。任意人物也可在上方列表随时召回或直接提升。</div>
+                {othersForView.length === 0 ? <div className="rail-empty">{__t("没有其他人物。")}</div> : null}
+                <div className="ensemble-note"><b>{__t("群像（非角色）")}</b>{__t("：{0}。不建角色卡、不占角色状态卡预算；被点名互动时才具名化为场次人物。", [scene && scene.ensemble.length ? scene.ensemble.join("；") : __t("本场暂无群像登记")])}</div>
+                <div className="rail-label" style={{ marginTop: 12 }}><span>{__t("人物确认处")}</span><span>{__t("场末")}</span></div>
+                <div className="ensemble-note"><b>{__t("场末确认条")}</b>{__t("：本场新具名人物（场次人物）→ 模型建议提升为章节人物 / 保持并自动归档；用户点「提升」或「归档」确认。任意人物也可在上方列表随时召回或直接提升。")}</div>
               </section>
               <section className="rail-panel" role="tabpanel" id="panel-lore" aria-labelledby="tab-lore" hidden={railTab !== "lore"}>
-                <div className="rail-label"><span>剧本设定</span><span>{lore.length} 条</span></div>
-                <div className="lore-note">设定是剧本的静态资料，默认不常驻；只有按场次检索命中的条目才注入，并受 lore {budget.lore || 500} token 上限约束。</div>
+                <div className="rail-label"><span>{__t("剧本设定")}</span><span>{__t("{0}条", [lore.length])}</span></div>
+                <div className="lore-note">{__t("设定是剧本的静态资料，默认不常驻；只有按场次检索命中的条目才注入，并受 lore {0}token 上限约束。", [budget.lore || 500])}</div>
                 {lore.map(l => (
                   <article className="lore-item" key={l.id}>
-                    <div className="lore-head"><span className="lore-title">{l.title}</span><span className={"pill " + (l.constant ? "info" : "plain")}>{l.constant ? "常驻" : "按需检索"}</span></div>
+                    <div className="lore-head"><span className="lore-title">{l.title}</span><span className={"pill " + (l.constant ? "info" : "plain")}>{l.constant ? __t("常驻") : __t("按需检索")}</span></div>
                     <p className="lore-text">{l.content}</p>
-                    <div className="lore-meta">关键词：{l.keys.length ? l.keys.join(" · ") : "（无）"}{l.constant ? "｜constant · 每轮必带" : ""}</div>
+                    <div className="lore-meta">{__t("关键词：{0}{1}", [l.keys.length ? l.keys.join(" · ") : __t("（无）"), l.constant ? __t("｜constant · 每轮必带") : ""])}</div>
                   </article>
                 ))}
-                {lore.length === 0 ? <div className="rail-empty">尚无设定条目。</div> : null}
+                {lore.length === 0 ? <div className="rail-empty">{__t("尚无设定条目。")}</div> : null}
               </section>
               <section className="rail-panel" role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={railTab !== "threads"}>
-                {isPlayerView ? <div className="rail-view-note">我的视角 · 仅显示「{myCharacter?.name || "你的角色"}」已知的事实；线索备注已隐藏。</div> : null}
-                <div className="rail-label"><span>未结线索</span><span>{threads.filter(t => t.status === "open" || t.status === "advanced").length}</span></div>
+                {isPlayerView ? <div className="rail-view-note">{__t("我的视角 · 仅显示「{0}」已知的事实；线索备注已隐藏。", [myCharacter?.name || __t("你的角色")])}</div> : null}
+                <div className="rail-label"><span>{__t("未结线索")}</span><span>{threads.filter(t => t.status === "open" || t.status === "advanced").length}</span></div>
                 {threads.filter(t => t.status === "open" || t.status === "advanced").map(t => (
-                  <div className="thread-item" key={t.id}><span className={"dot " + (t.status === "open" ? "gold" : "info")} style={{ marginTop: 6 }}></span><div><div className="thread-title">{t.title}</div>{!isPlayerView && t.note ? <div className="thread-note">{t.note}</div> : null}</div><span className={"pill " + (t.status === "open" ? "gold" : "info")}>{t.status === "open" ? "进行中" : "已推进"}</span></div>
+                  <div className="thread-item" key={t.id}><span className={"dot " + (t.status === "open" ? "gold" : "info")} style={{ marginTop: 6 }}></span><div><div className="thread-title">{t.title}</div>{!isPlayerView && t.note ? <div className="thread-note">{t.note}</div> : null}</div><span className={"pill " + (t.status === "open" ? "gold" : "info")}>{t.status === "open" ? __t("进行中") : __t("已推进")}</span></div>
                 ))}
-                {threads.filter(t => t.status === "open" || t.status === "advanced").length === 0 ? <div className="rail-empty">暂无未结线索。</div> : null}
-                <div className="rail-label" style={{ marginTop: 14 }}><span>关键事实</span><span>{factsForView.length}</span></div>
-                {factsForView.map(f => <div className="fact-item" key={f.id}><span className="fact-text">{f.content}</span>{!isPlayerView ? <span className="fact-know">知：{f.knownBy.map(id => characterMap.get(id)?.name || id).join("、") || "—"}</span> : null}</div>)}
-                {factsForView.length === 0 ? <div className="rail-empty">{isPlayerView ? "我的角色还没有已知的事实。" : "暂无事实。"}</div> : null}
+                {threads.filter(t => t.status === "open" || t.status === "advanced").length === 0 ? <div className="rail-empty">{__t("暂无未结线索。")}</div> : null}
+                <div className="rail-label" style={{ marginTop: 14 }}><span>{__t("关键事实")}</span><span>{factsForView.length}</span></div>
+                {factsForView.map(f => <div className="fact-item" key={f.id}><span className="fact-text">{f.content}</span>{!isPlayerView ? <span className="fact-know">{__t("知：{0}", [f.knownBy.map(id => characterMap.get(id)?.name || id).join("、") || "—"])}</span> : null}</div>)}
+                {factsForView.length === 0 ? <div className="rail-empty">{isPlayerView ? __t("我的角色还没有已知的事实。") : __t("暂无事实。")}</div> : null}
               </section>
               {isPlayerView && myCharacter ? (
                 <section className="rail-panel" role="tabpanel" id="panel-inner" aria-labelledby="tab-inner" hidden={railTab !== "inner"}>
-                  <div className="rail-view-note">只保存在本机、仅当前「我的角色」可见（{myCharacter.name}）；不进入舞台正文，也不改变状态与事件。</div>
-                  <div className="rail-label"><span>你的心声</span><span>{monologues.length} 条</span></div>
-                  {monologues.length === 0 ? <div className="rail-empty">还没有记录心声。在输入区切到「心声 / 独白」写下只对自己说的话。</div> : monologues.map(m => (
+                  <div className="rail-view-note">{__t("只保存在本机、仅当前「我的角色」可见（{0}）；不进入舞台正文，也不改变状态与事件。", [myCharacter.name])}</div>
+                  <div className="rail-label"><span>{__t("你的心声")}</span><span>{__t("{0}条", [monologues.length])}</span></div>
+                  {monologues.length === 0 ? <div className="rail-empty">{__t("还没有记录心声。在输入区切到「心声 / 独白」写下只对自己说的话。")}</div> : monologues.map(m => (
                     <div className="mono-item" key={m.id}>
                       <div className="mono-meta"><span>{scenes.find(s => s.id === m.sceneId)?.title || m.sceneId}</span><span>{m.createdAt ? new Date(m.createdAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : ""}</span></div>
                       <div className="mono-text">{m.text}</div>
-                      <div className="mono-actions"><button className="mini" type="button" onClick={() => void deleteMonologue(m.id)} aria-label="删除这条心声">删除</button></div>
+                      <div className="mono-actions"><button className="mini" type="button" onClick={() => void deleteMonologue(m.id)} aria-label={__t("删除这条心声")}>{__t("删除")}</button></div>
                     </div>
                   ))}
                 </section>
               ) : null}
             </div>
             <div className="rail-foot">
-              <button className="btn sm ghost block" type="button" onClick={() => setDrawer({ kind: "inspector" })} style={{ justifyContent: "flex-start" }}><Icon name="eye" sm />上下文检查器</button>
-              <p className="sidebar-note" style={{ padding: "6px 4px 0", margin: 0 }}>状态由场记提取并经代码校验；你的操作会记为事件，同样可撤销。</p>
+              <button className="btn sm ghost block" type="button" onClick={() => setDrawer({ kind: "inspector" })} style={{ justifyContent: "flex-start" }}><Icon name="eye" sm />{__t("上下文检查器")}</button>
+              <p className="sidebar-note" style={{ padding: "6px 4px 0", margin: 0 }}>{__t("状态由场记提取并经代码校验；你的操作会记为事件，同样可撤销。")}</p>
             </div>
           </aside>
         </div>
@@ -1238,52 +1256,52 @@ export function App() {
 
       <aside className={"drawer" + (drawer?.kind === "diff" ? " open" : "")} id="drawer-diff" role="dialog" aria-modal="true" aria-labelledby="diffTitle" aria-hidden={drawer?.kind === "diff" ? "false" : "true"}>
         <header className="drawer-head">
-          <div><h2 className="drawer-title" id="diffTitle">本轮状态变化</h2>
-            <p className="drawer-sub">{diffTurnObj ? "回合 " + String(diffTurnObj.index + 1).padStart(2, "0") + " · 事件 #" + diffSeq + " · " + (diffStatus === "ok" ? "模型来源 · 证据片段已通过校验" : diffStatus) : "尚未选择回合"}</p></div>
-          <button className="iconbtn" type="button" data-close-drawer aria-label="关闭状态变化面板" onClick={() => setDrawer(null)}><Icon name="x" /></button>
+          <div><h2 className="drawer-title" id="diffTitle">{__t("本轮状态变化")}</h2>
+            <p className="drawer-sub">{diffTurnObj ? __t("回合 ") + String(diffTurnObj.index + 1).padStart(2, "0") + __t(" · 事件 #") + diffSeq + " · " + (diffStatus === "ok" ? __t("模型来源 · 证据片段已通过校验") : diffStatus) : __t("尚未选择回合")}</p></div>
+          <button className="iconbtn" type="button" data-close-drawer aria-label={__t("关闭状态变化面板")} onClick={() => setDrawer(null)}><Icon name="x" /></button>
         </header>
         <div className="drawer-body">
           <div className="drawer-sec">
-            <h3>场记提取 · {diffItems.length} 条操作{isPlayerView ? "（我的视角）" : ""}</h3>
-            {isPlayerView ? <div className="insp-note" style={{ marginBottom: "8px" }}>我的视角 · 仅显示与你相关或你已知的状态变化；其他人的状态、线索备注与未公开事实已隐藏。</div> : null}
-            {diffItems.length === 0 ? <div className="rail-empty">{isPlayerView ? "本回合没有与你相关或你已知的状态变化。" : "本回合没有状态变化。"}</div> : diffRows.map(({ item: d, index: i }) => {
+            <h3>{__t("场记提取 · {0}条操作{1}", [diffItems.length, isPlayerView ? __t("（我的视角）") : ""])}</h3>
+            {isPlayerView ? <div className="insp-note" style={{ marginBottom: "8px" }}>{__t("我的视角 · 仅显示与你相关或你已知的状态变化；其他人的状态、线索备注与未公开事实已隐藏。")}</div> : null}
+            {diffItems.length === 0 ? <div className="rail-empty">{isPlayerView ? __t("本回合没有与你相关或你已知的状态变化。") : __t("本回合没有状态变化。")}</div> : diffRows.map(({ item: d, index: i }) => {
               const key = diffSeq + ":" + i; const undone = !!undoneOps[key];
               const rel = relationshipDiffParts(d, playerId, id => characterMap.get(id)?.name || id);
               const actorIsMe = !!playerId && d.characterId === playerId;
-              const who = actorIsMe ? "你" : (d.characterId ? (characterMap.get(d.characterId)?.name || d.characterId) : "场记");
+              const who = actorIsMe ? __t("你") : (d.characterId ? (characterMap.get(d.characterId)?.name || d.characterId) : __t("场记"));
               return (
                 <div className={"diff-item" + (undone ? " undone" : "")} key={key}>
                   <div className="diff-main">
-                    <div className="diff-line"><span className="who">{rel ? rel.who : who}</span><span>{rel ? rel.label : (KIND_LABEL[d.kind] || d.kind)}</span><span className="diff-before">{rel ? rel.beforeTrust : fmtSide(d.kind, d.before)}</span><span className="diff-arrow" aria-hidden="true">→</span><span className="diff-after">{rel ? rel.afterTrust : fmtSide(d.kind, d.after)}</span></div>
+                    <div className="diff-line"><span className="who">{rel ? rel.who : who}</span><span>{rel ? rel.label : (__t(KIND_LABEL[d.kind] || d.kind))}</span><span className="diff-before">{rel ? rel.beforeTrust : fmtSide(d.kind, d.before)}</span><span className="diff-arrow" aria-hidden="true">→</span><span className="diff-after">{rel ? rel.afterTrust : fmtSide(d.kind, d.after)}</span></div>
                     {d.evidence ? <div className="diff-evidence">{d.evidence}</div> : null}
-                    <div className="diff-seq">事件 #{d.seq} · 操作 {i + 1}/{diffAll.length} · {d.kind}</div>
+                    <div className="diff-seq">{__t("事件 #{0}· 操作 {1}/{2}· {3}", [d.seq, i + 1, diffAll.length, d.kind])}</div>
                   </div>
-                  <button className="btn sm danger diff-undo" type="button" aria-pressed={undone} disabled={undone} onClick={() => void undoOp(d.seq, i)}>{undone ? "已撤销" : "撤销"}</button>
+                  <button className="btn sm danger diff-undo" type="button" aria-pressed={undone} disabled={undone} onClick={() => void undoOp(d.seq, i)}>{undone ? __t("已撤销") : __t("撤销")}</button>
                 </div>
               );
             })}
           </div>
-          <div className="insp-note"><b>撤销规则：</b>撤销不会删除历史事件；它会以一条新的 system 事件把对应字段恢复为变化前的值。同一回合的其余操作不受影响。</div>
+          <div className="insp-note"><b>{__t("撤销规则：")}</b>{__t("撤销不会删除历史事件；它会以一条新的 system 事件把对应字段恢复为变化前的值。同一回合的其余操作不受影响。")}</div>
           <div className="diff-actions">
-            <button className="btn sm danger" type="button" disabled={!diffAll.length || allUndone} onClick={() => void undoAll()}>全部撤销</button>
-            <button className="btn sm ghost" type="button" onClick={() => setDrawer(null)}>关闭</button>
+            <button className="btn sm danger" type="button" disabled={!diffAll.length || allUndone} onClick={() => void undoAll()}>{__t("全部撤销")}</button>
+            <button className="btn sm ghost" type="button" onClick={() => setDrawer(null)}>{__t("关闭")}</button>
           </div>
         </div>
       </aside>
 
       <aside className={"drawer wide" + (drawer?.kind === "inspector" ? " open" : "")} id="drawer-inspector" role="dialog" aria-modal="true" aria-labelledby="inspTitle" aria-hidden={drawer?.kind === "inspector" ? "false" : "true"}>
         <header className="drawer-head">
-          <div><h2 className="drawer-title" id="inspTitle">上下文检查器</h2><p className="drawer-sub">{inspectorTurn ? "回合 " + String(inspectorTurn.index + 1).padStart(2, "0") + " · 本轮注入 " + inspTotal + " token" : "尚无回合"}</p></div>
-          <button className="iconbtn" type="button" data-close-drawer aria-label="关闭上下文检查器" onClick={() => setDrawer(null)}><Icon name="x" /></button>
+          <div><h2 className="drawer-title" id="inspTitle">{__t("上下文检查器")}</h2><p className="drawer-sub">{inspectorTurn ? __t("回合 ") + String(inspectorTurn.index + 1).padStart(2, "0") + __t(" · 本轮注入 ") + inspTotal + " token" : __t("尚无回合")}</p></div>
+          <button className="iconbtn" type="button" data-close-drawer aria-label={__t("关闭上下文检查器")} onClick={() => setDrawer(null)}><Icon name="x" /></button>
         </header>
         <div className="drawer-body">
-          {!inspectorTurn ? <div className="rail-empty">还没有回合记录。先在舞台演一轮，检查器会记录每段注入、用量与裁剪。</div> : (
+          {!inspectorTurn ? <div className="rail-empty">{__t("还没有回合记录。先在舞台演一轮，检查器会记录每段注入、用量与裁剪。")}</div> : (
             <>
               <div className="drawer-sec">
-                <div className="insp-summary"><span className="insp-total">{inspTotal}<small>/ {inspTotalCap} token 上限 · {inspPct}%</small></span><span className={"pill " + (inspTotal > inspTotalCap ? "danger" : dropped.length ? "warn" : "ok")}>{inspTotal > inspTotalCap ? "超出预算" : dropped.length ? "预算内 · 有裁剪" : "预算内 · 无裁剪"}</span></div>
+                <div className="insp-summary"><span className="insp-total">{inspTotal}<small>{__t("/ {0}token 上限 · {1}%", [inspTotalCap, inspPct])}</small></span><span className={"pill " + (inspTotal > inspTotalCap ? "danger" : dropped.length ? "warn" : "ok")}>{inspTotal > inspTotalCap ? __t("超出预算") : dropped.length ? __t("预算内 · 有裁剪") : __t("预算内 · 无裁剪")}</span></div>
                 <div className="meter" aria-hidden="true"><i style={{ width: inspPct + "%" }}></i></div>
-                <div className="insp-list" role="table" aria-label="本轮上下文各段落用量">
-                  <div className="insp-row head" role="row"><span role="columnheader">段落</span><span role="columnheader">用量 / 上限</span><span role="columnheader">占比</span><span role="columnheader">说明</span></div>
+                <div className="insp-list" role="table" aria-label={__t("本轮上下文各段落用量")}>
+                  <div className="insp-row head" role="row"><span role="columnheader">{__t("段落")}</span><span role="columnheader">{__t("用量 / 上限")}</span><span role="columnheader">{__t("占比")}</span><span role="columnheader">{__t("说明")}</span></div>
                   {inspRows.map(row => { const tokens = tokenOf(row.key); const pct = Math.min(100, Math.round(tokens / (row.cap || 1) * 100)); return (
                     <div className={"insp-row" + (row.required ? " required" : "")} role="row" key={row.key}>
                       <span className="rk" role="cell">{row.label}</span><span className="rt" role="cell"><b>{tokens}</b> / {row.cap}</span>
@@ -1291,11 +1309,11 @@ export function App() {
                     </div>
                   ); })}
                 </div>
-                <div className="insp-note"><b>裁剪顺序（超预算时）：</b>先砍 设定检索 → 再砍 最近原文里最旧的（至少保留最近 3 条）→ 再砍 摘要。必带 1–4 段永不裁剪。{dropped.length ? " 本轮裁剪记录见下方。" : " 当前未触发裁剪，dropped 为空。"}</div>
+                <div className="insp-note"><b>{__t("裁剪顺序（超预算时）：")}</b>{__t("先砍 设定检索 → 再砍 最近原文里最旧的（至少保留最近 3 条）→ 再砍 摘要。必带 1–4 段永不裁剪。{0}", [dropped.length ? __t(" 本轮裁剪记录见下方。") : __t(" 当前未触发裁剪，dropped 为空。")])}</div>
               </div>
               <div className="drawer-sec">
-                <details className="prompt-preview"><summary>查看本轮实际注入文本（系统部分）</summary><pre className="prompt-box">{inspManifest?.systemText || "（本轮未记录系统提示文本）"}</pre></details>
-                <details className="prompt-preview"><summary>被裁掉的段落（dropped · {dropped.length}）</summary><pre className="prompt-box">{dropped.length ? dropped.map(d => d.what + "：" + d.reason + (d.tokens ? "（" + d.tokens + " token）" : "")).join("\n") : "（无）本轮未触发任何裁剪。"}</pre></details>
+                <details className="prompt-preview"><summary>{__t("查看本轮实际注入文本（系统部分）")}</summary><pre className="prompt-box">{inspManifest?.systemText || __t("（本轮未记录系统提示文本）")}</pre></details>
+                <details className="prompt-preview"><summary>{__t("被裁掉的段落（dropped · {0}）", [dropped.length])}</summary><pre className="prompt-box">{dropped.length ? dropped.map(d => d.what + "：" + d.reason + (d.tokens ? "（" + d.tokens + " token）" : "")).join("\n") : __t("（无）本轮未触发任何裁剪。")}</pre></details>
               </div>
             </>
           )}
@@ -1304,8 +1322,8 @@ export function App() {
 
       <aside className={"drawer" + (drawer?.kind === "events" ? " open" : "")} id="drawer-events" role="dialog" aria-modal="true" aria-labelledby="eventsTitle" aria-hidden={drawer?.kind === "events" ? "false" : "true"}>
         <header className="drawer-head">
-          <div><h2 className="drawer-title" id="eventsTitle">事件日志</h2><p className="drawer-sub">只追加的事件流 · model / user / system · 新事件在上</p></div>
-          <button className="iconbtn" type="button" data-close-drawer aria-label="关闭事件日志" onClick={() => setDrawer(null)}><Icon name="x" /></button>
+          <div><h2 className="drawer-title" id="eventsTitle">{__t("事件日志")}</h2><p className="drawer-sub">{__t("只追加的事件流 · model / user / system · 新事件在上")}</p></div>
+          <button className="iconbtn" type="button" data-close-drawer aria-label={__t("关闭事件日志")} onClick={() => setDrawer(null)}><Icon name="x" /></button>
         </header>
         <div className="drawer-body"><EventsPanel scriptId={scriptId} /></div>
       </aside>
@@ -1315,8 +1333,8 @@ export function App() {
       {autoRunOpen && scene ? <AutoRunModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} isPlayerView={isPlayerView} onClose={() => setAutoRunOpen(false)} onChanged={async () => { await loadSnapshot(scriptId); }} /> : null}
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
-      {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError("本轮未通过校验：" + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}
-      {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} /> : null}
+      {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); if (res.status === "state-rejected" && res.errors) setError(__t("本轮未通过校验：") + res.errors.map(e => e.message).join("；")); }} showToast={showToast} /> : null; })() : null}
+      {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} /> : null}
       {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
     </>

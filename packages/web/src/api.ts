@@ -1,4 +1,5 @@
 // API 客户端：同源 /api（Vite dev 走 proxy，生产由 server 托管）。
+import { t as __t } from "./i18n.ts";
 import type { ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UserPersona, WrapHintResult } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
@@ -106,12 +107,12 @@ export async function postTurnStream(id: string, body: { sceneId: string; speake
       for (const line of frame.split("\n")) { if (line.startsWith("event: ")) event = line.slice(7).trim(); else if (line.startsWith("data: ")) dataLine += line.slice(6); }
       if (!dataLine) continue;
       let payload: any; try { payload = JSON.parse(dataLine); } catch { continue; }
-      if (event === "status") onStatus(payload.message || "处理中…");
+      if (event === "status") onStatus(payload.message || __t("处理中…"));
       else if (event === "stage-preview") onStagePreview?.(payload.preview || "");
       else if (event === "result") result = payload as RunTurnResult;
     }
   }
-  if (!result) throw new ApiError("服务器未返回结果", 500);
+  if (!result) throw new ApiError(__t("服务器未返回结果"), 500);
   return result;
 }
 
@@ -121,7 +122,7 @@ export async function postAutoRun(id: string, body: { sceneId: string; maxTurns:
   if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/auto-run", { method: "POST", headers, body: JSON.stringify(body) });
   if (!res.ok) { let msg = "HTTP " + res.status; try { const j = await res.json(); msg = j.error || msg; } catch { /* ignore */ } throw new ApiError(msg, res.status); }
-  if (!res.body) throw new ApiError("自动演出没有返回事件流", 500);
+  if (!res.body) throw new ApiError(__t("自动演出没有返回事件流"), 500);
   const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
   for (;;) {
     const chunk = await reader.read(); if (chunk.done) break;
@@ -142,7 +143,7 @@ export async function postAutoRun(id: string, body: { sceneId: string; maxTurns:
 export async function downloadScriptPackage(id: string, title: string, includePersona = false): Promise<void> {
   const headers: Record<string, string> = {}; if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/export" + (includePersona ? "?includePersona=1" : ""), { headers });
-  if (!res.ok) throw new ApiError("导出失败 HTTP " + res.status, res.status);
+  if (!res.ok) throw new ApiError(__t("导出失败 HTTP ") + res.status, res.status);
   const blob = await res.blob(); const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = (title || "script") + ".lspkg";
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -152,7 +153,7 @@ export async function downloadScriptPackage(id: string, title: string, includePe
 export async function downloadAdventure(id: string, title: string, format: "md" | "html"): Promise<void> {
   const headers: Record<string, string> = {}; if (activeBranchId) headers["X-Branch-Id"] = activeBranchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/adventure?format=" + format, { headers });
-  if (!res.ok) throw new ApiError("导出冒险书失败 HTTP " + res.status, res.status);
+  if (!res.ok) throw new ApiError(__t("导出冒险书失败 HTTP ") + res.status, res.status);
   const blob = await res.blob(); const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = (title || "script") + "-adventure." + format;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);

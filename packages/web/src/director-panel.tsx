@@ -1,11 +1,12 @@
 // M3-A 动态章节导演：草案（未确认不入章场 / 回合 / 事件）——生成、重抽、编辑、确认落库、废弃。
+import { t as __t } from "./i18n.ts";
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import type { ChapterDraftPayload, ChapterSnapshot, DirectorDraft, SceneDraftPayload, ScriptSnapshot } from "./types.ts";
 
 function draftTitle(d: DirectorDraft): string {
   const p = d.payload as { title?: string };
-  return p && typeof p.title === "string" && p.title ? p.title : "（无标题）";
+  return p && typeof p.title === "string" && p.title ? p.title : __t("（无标题）");
 }
 
 export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptId: string; snap: ScriptSnapshot; onReload: () => Promise<void> | void; showToast: (m: string) => void }) {
@@ -23,7 +24,7 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
       const list = r.drafts || [];
       setDrafts(list);
       setSelectedId(prev => (preferId && list.some(d => d.id === preferId)) ? preferId : (prev && list.some(d => d.id === prev) ? prev : (list[0]?.id || "")));
-    } catch (e) { showToast("加载草案失败：" + (e as Error).message); }
+    } catch (e) { showToast(__t("加载草案失败：") + (e as Error).message); }
   }
   useEffect(() => { void loadDrafts(); /* eslint-disable-next-line */ }, [scriptId]);
   useEffect(() => {
@@ -45,21 +46,21 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
   async function run(label: string, fn: () => Promise<void>) {
     if (busy) return;
     setBusy(label);
-    try { await fn(); } catch (e) { showToast("操作失败：" + (e as Error).message); }
+    try { await fn(); } catch (e) { showToast(__t("操作失败：") + (e as Error).message); }
     finally { setBusy(""); }
   }
   async function generateScene() {
     await run("gen-scene", async () => {
       const r = await api.generateSceneDraft(scriptId);
       await loadDrafts(r.draft.id);
-      showToast("已生成下一场草案；确认后才创建场次（不污染现有章场 / 事件）");
+      showToast(__t("已生成下一场草案；确认后才创建场次（不污染现有章场 / 事件）"));
     });
   }
   async function generateChapter() {
     await run("gen-chapter", async () => {
       const r = await api.generateChapterDraft(scriptId);
       await loadDrafts(r.draft.id);
-      showToast("已生成下一章草案；确认后才创建章节");
+      showToast(__t("已生成下一章草案；确认后才创建章节"));
     });
   }
   async function saveSelected() {
@@ -69,13 +70,13 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
       await run("save", async () => {
         const r = await api.updateDirectorDraft(scriptId, selected.id, payload);
         await loadDrafts(r.draft.id);
-        showToast("草案已保存并标记为已编辑；重抽不会覆盖它");
+        showToast(__t("草案已保存并标记为已编辑；重抽不会覆盖它"));
       });
     } else if (selected.kind === "chapter" && chapterForm) {
       await run("save", async () => {
         const r = await api.updateDirectorDraft(scriptId, selected.id, chapterForm);
         await loadDrafts(r.draft.id);
-        showToast("草案已保存并标记为已编辑；重抽不会覆盖它");
+        showToast(__t("草案已保存并标记为已编辑；重抽不会覆盖它"));
       });
     }
   }
@@ -86,8 +87,8 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
         const r = await api.confirmDirectorDraft(scriptId, selected.id);
         await onReload();
         await loadDrafts();
-        showToast(r.scene ? ("已确认并创建场次：" + r.scene.title + "（来源：草案生成）") : ("已确认并创建章节：" + ((r.chapter as ChapterSnapshot | undefined)?.title || "") + "（来源：草案生成）"));
-      } catch (e) { showToast("确认失败：" + (e as Error).message); }
+        showToast(r.scene ? (__t("已确认并创建场次：") + r.scene.title + __t("（来源：草案生成）")) : (__t("已确认并创建章节：") + ((r.chapter as ChapterSnapshot | undefined)?.title || "") + __t("（来源：草案生成）")));
+      } catch (e) { showToast(__t("确认失败：") + (e as Error).message); }
     });
   }
   async function discardSelected() {
@@ -95,7 +96,7 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
     await run("discard", async () => {
       await api.discardDirectorDraft(scriptId, selected.id);
       await loadDrafts();
-      showToast("已废弃草案（未创建任何章 / 场）");
+      showToast(__t("已废弃草案（未创建任何章 / 场）"));
     });
   }
 
@@ -104,69 +105,69 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
   const hasChapterDraft = drafts.some(d => d.kind === "chapter");
   return (
     <div className="director-panel">
-      <div className="director-intro">动态章节导演：本场收尾建议在舞台场头；这里生成下一场 / 下一章草案。草案只存在 <code>director_drafts</code> 表，不会写回合 / 事件 / 章场；只有「确认落库」才创建章 / 场并标记来源 <code>generated</code>（草案生成）。已编辑的草案在重抽时保留、另存新草案；可废弃或切换后确认旧草案。</div>
+      <div className="director-intro">{__t("动态章节导演：本场收尾建议在舞台场头；这里生成下一场 / 下一章草案。草案只存在")}<code>director_drafts</code> {__t("表，不会写回合 / 事件 / 章场；只有「确认落库」才创建章 / 场并标记来源")}<code>generated</code>{__t("（草案生成）。已编辑的草案在重抽时保留、另存新草案；可废弃或切换后确认旧草案。")}</div>
       <div className="director-actions">
-        <button className="btn sm" type="button" disabled={!!busy || !sceneCanGenerate} title={!sceneCanGenerate ? "需要先结束至少一场（草案以最近已结束的场次为基准）" : "基于最近已结束的场次与 M2 摘要 / 事实 / 线索 / 人物状态"} onClick={() => void generateScene()}>{busy === "gen-scene" ? "生成中…" : hasSceneDraft ? "重抽下一场草案" : "生成下一场草案"}</button>
-        <button className="btn sm" type="button" disabled={!!busy} title="基于当前进度生成下一章的标题 / 目标 / 梗概" onClick={() => void generateChapter()}>{busy === "gen-chapter" ? "生成中…" : hasChapterDraft ? "重抽下一章草案" : "生成下一章草案"}</button>
-        <span className="director-hint">{sceneCanGenerate ? "下一场草案以最近已结束的场次为基准；不会改动现有章场" : "先结束一场后，才能生成下一场草案"}</span>
+        <button className="btn sm" type="button" disabled={!!busy || !sceneCanGenerate} title={!sceneCanGenerate ? __t("需要先结束至少一场（草案以最近已结束的场次为基准）") : __t("基于最近已结束的场次与 M2 摘要 / 事实 / 线索 / 人物状态")} onClick={() => void generateScene()}>{busy === "gen-scene" ? __t("生成中…") : hasSceneDraft ? __t("重抽下一场草案") : __t("生成下一场草案")}</button>
+        <button className="btn sm" type="button" disabled={!!busy} title={__t("基于当前进度生成下一章的标题 / 目标 / 梗概")} onClick={() => void generateChapter()}>{busy === "gen-chapter" ? __t("生成中…") : hasChapterDraft ? __t("重抽下一章草案") : __t("生成下一章草案")}</button>
+        <span className="director-hint">{sceneCanGenerate ? __t("下一场草案以最近已结束的场次为基准；不会改动现有章场") : __t("先结束一场后，才能生成下一场草案")}</span>
       </div>
-      {drafts.length === 0 ? <p className="director-empty">还没有草案。点上面的按钮生成；草案只有确认后才会落库。</p> : (
-        <div className="draft-list" role="listbox" aria-label="待确认草案">
+      {drafts.length === 0 ? <p className="director-empty">{__t("还没有草案。点上面的按钮生成；草案只有确认后才会落库。")}</p> : (
+        <div className="draft-list" role="listbox" aria-label={__t("待确认草案")}>
           {drafts.map(d => (
             <button key={d.id} type="button" role="option" aria-selected={selected?.id === d.id} className={"draft-item" + (selected?.id === d.id ? " active" : "")} onClick={() => setSelectedId(d.id)}>
-              <span className="draft-kind">{d.kind === "scene" ? "下一场" : "下一章"}</span>
+              <span className="draft-kind">{d.kind === "scene" ? __t("下一场") : __t("下一章")}</span>
               <span className="draft-title">{draftTitle(d)}</span>
-              <span className="draft-badge">{d.edited ? "已编辑" : "AI 草案"}</span>
+              <span className="draft-badge">{d.edited ? __t("已编辑") : __t("AI 草案")}</span>
             </button>
           ))}
         </div>
       )}
       {selected && selected.kind === "scene" && sceneForm ? (
         <div className="manage-row draft-form" data-draft-kind="scene">
-          <div className="draft-form-head"><strong>下一场草案</strong><span className="lore-meta">{selected.edited ? "已编辑（重抽会另存新草案，不会覆盖）" : "AI 草案（未编辑）"}{selected.source && selected.source.baseSceneId ? " · 基准场次：" + String(selected.source.baseSceneId) : ""}</span></div>
+          <div className="draft-form-head"><strong>{__t("下一场草案")}</strong><span className="lore-meta">{selected.edited ? __t("已编辑（重抽会另存新草案，不会覆盖）") : __t("AI 草案（未编辑）")}{selected.source && selected.source.baseSceneId ? __t(" · 基准场次：") + String(selected.source.baseSceneId) : ""}</span></div>
           <div className="manage-fields">
-            <label>场次标题<input value={sceneForm.title} onChange={e => patchScene({ title: e.target.value })} aria-label="草案场次标题" /></label>
-            <label>所属章<select value={sceneForm.chapterId} onChange={e => patchScene({ chapterId: e.target.value })} aria-label="草案所属章">
-              {sceneForm.chapterId && !snap.chapters.some(ch => ch.id === sceneForm.chapterId) ? <option value={sceneForm.chapterId}>已失效引用：{sceneForm.chapterId}（请重选）</option> : null}
-              {snap.chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}{ch.origin === "generated" ? "（草案生成）" : ""}{ch.state === "done" ? "（已结束；确认后重开）" : ""}</option>)}
+            <label>{__t("场次标题")}<input value={sceneForm.title} onChange={e => patchScene({ title: e.target.value })} aria-label={__t("草案场次标题")} /></label>
+            <label>{__t("所属章")}<select value={sceneForm.chapterId} onChange={e => patchScene({ chapterId: e.target.value })} aria-label={__t("草案所属章")}>
+              {sceneForm.chapterId && !snap.chapters.some(ch => ch.id === sceneForm.chapterId) ? <option value={sceneForm.chapterId}>{__t("已失效引用：{0}（请重选）", [sceneForm.chapterId])}</option> : null}
+              {snap.chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}{ch.origin === "generated" ? __t("（草案生成）") : ""}{ch.state === "done" ? __t("（已结束；确认后重开）") : ""}</option>)}
             </select></label>
-            <label>地点<select value={sceneForm.locationId} onChange={e => patchScene({ locationId: e.target.value })} aria-label="草案地点">
-              <option value="">（未指定地点）</option>
-              {sceneForm.locationId && !snap.locations.some(l => l.id === sceneForm.locationId) ? <option value={sceneForm.locationId}>已失效引用：{sceneForm.locationId}（请重选）</option> : null}
+            <label>{__t("地点")}<select value={sceneForm.locationId} onChange={e => patchScene({ locationId: e.target.value })} aria-label={__t("草案地点")}>
+              <option value="">{__t("（未指定地点）")}</option>
+              {sceneForm.locationId && !snap.locations.some(l => l.id === sceneForm.locationId) ? <option value={sceneForm.locationId}>{__t("已失效引用：{0}（请重选）", [sceneForm.locationId])}</option> : null}
               {snap.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select></label>
-            <label>时间<input value={sceneForm.time} onChange={e => patchScene({ time: e.target.value })} aria-label="草案时间" /></label>
-            <label>氛围<input value={sceneForm.mood} onChange={e => patchScene({ mood: e.target.value })} aria-label="草案氛围" /></label>
-            <label>目的<input value={sceneForm.goal} onChange={e => patchScene({ goal: e.target.value })} aria-label="草案目的" /></label>
-            <label>入场条件<input value={sceneForm.entryCondition} onChange={e => patchScene({ entryCondition: e.target.value })} aria-label="草案入场条件" /></label>
-            <label>出场条件<input value={sceneForm.exitCondition} onChange={e => patchScene({ exitCondition: e.target.value })} aria-label="草案出场条件" /></label>
-            <div className="mf-full"><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>初始在场角色（只能引用剧本已有角色）</span>
+            <label>{__t("时间")}<input value={sceneForm.time} onChange={e => patchScene({ time: e.target.value })} aria-label={__t("草案时间")} /></label>
+            <label>{__t("氛围")}<input value={sceneForm.mood} onChange={e => patchScene({ mood: e.target.value })} aria-label={__t("草案氛围")} /></label>
+            <label>{__t("目的")}<input value={sceneForm.goal} onChange={e => patchScene({ goal: e.target.value })} aria-label={__t("草案目的")} /></label>
+            <label>{__t("入场条件")}<input value={sceneForm.entryCondition} onChange={e => patchScene({ entryCondition: e.target.value })} aria-label={__t("草案入场条件")} /></label>
+            <label>{__t("出场条件")}<input value={sceneForm.exitCondition} onChange={e => patchScene({ exitCondition: e.target.value })} aria-label={__t("草案出场条件")} /></label>
+            <div className="mf-full"><span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>{__t("初始在场角色（只能引用剧本已有角色）")}</span>
               <div className="cast-checks">{snap.characters.map(c => <label key={c.id}><input type="checkbox" checked={sceneForm.cast.includes(c.id)} onChange={() => toggleCast(c.id)} />{c.name}</label>)}</div>
             </div>
-            <label className="mf-full">群像（非角色，每行一条）<textarea value={ensembleText} onChange={e => setEnsembleText(e.target.value)} aria-label="草案群像"></textarea></label>
+            <label className="mf-full">{__t("群像（非角色，每行一条）")}<textarea value={ensembleText} onChange={e => setEnsembleText(e.target.value)} aria-label={__t("草案群像")}></textarea></label>
           </div>
           <div className="draft-form-actions">
-            <button className="btn sm primary" type="button" disabled={!!busy} onClick={() => void saveSelected()}>{busy === "save" ? "保存中…" : "保存草案修改"}</button>
-            <button className="btn sm" type="button" disabled={!!busy} onClick={() => void confirmSelected()}>{busy === "confirm" ? "确认中…" : "确认落库为下一场"}</button>
-            <button className="btn sm danger" type="button" disabled={!!busy} onClick={() => void discardSelected()}>{busy === "discard" ? "废弃中…" : "废弃草案"}</button>
+            <button className="btn sm primary" type="button" disabled={!!busy} onClick={() => void saveSelected()}>{busy === "save" ? __t("保存中…") : __t("保存草案修改")}</button>
+            <button className="btn sm" type="button" disabled={!!busy} onClick={() => void confirmSelected()}>{busy === "confirm" ? __t("确认中…") : __t("确认落库为下一场")}</button>
+            <button className="btn sm danger" type="button" disabled={!!busy} onClick={() => void discardSelected()}>{busy === "discard" ? __t("废弃中…") : __t("废弃草案")}</button>
           </div>
-          <p className="director-hint">确认后会创建新场次（origin = generated）；若所属章已结束会重新打开；现有场次 / 回合 / 事件不会被修改。废弃不会创建任何东西。</p>
+          <p className="director-hint">{__t("确认后会创建新场次（origin = generated）；若所属章已结束会重新打开；现有场次 / 回合 / 事件不会被修改。废弃不会创建任何东西。")}</p>
         </div>
       ) : null}
       {selected && selected.kind === "chapter" && chapterForm ? (
         <div className="manage-row draft-form" data-draft-kind="chapter">
-          <div className="draft-form-head"><strong>下一章草案</strong><span className="lore-meta">{selected.edited ? "已编辑（重抽会另存新草案，不会覆盖）" : "AI 草案（未编辑）"}{selected.source && selected.source.baseChapterId ? " · 基准章：" + String(selected.source.baseChapterId) : ""}</span></div>
+          <div className="draft-form-head"><strong>{__t("下一章草案")}</strong><span className="lore-meta">{selected.edited ? __t("已编辑（重抽会另存新草案，不会覆盖）") : __t("AI 草案（未编辑）")}{selected.source && selected.source.baseChapterId ? __t(" · 基准章：") + String(selected.source.baseChapterId) : ""}</span></div>
           <div className="manage-fields">
-            <label className="mf-full">章标题<input value={chapterForm.title} onChange={e => setChapterForm(f => f ? { ...f, title: e.target.value } : f)} aria-label="草案章标题" /></label>
-            <label>目标<input value={chapterForm.goal} onChange={e => setChapterForm(f => f ? { ...f, goal: e.target.value } : f)} aria-label="草案章目标" /></label>
-            <label className="mf-full">梗概<textarea value={chapterForm.synopsis} onChange={e => setChapterForm(f => f ? { ...f, synopsis: e.target.value } : f)} aria-label="草案章梗概"></textarea></label>
+            <label className="mf-full">{__t("章标题")}<input value={chapterForm.title} onChange={e => setChapterForm(f => f ? { ...f, title: e.target.value } : f)} aria-label={__t("草案章标题")} /></label>
+            <label>{__t("目标")}<input value={chapterForm.goal} onChange={e => setChapterForm(f => f ? { ...f, goal: e.target.value } : f)} aria-label={__t("草案章目标")} /></label>
+            <label className="mf-full">{__t("梗概")}<textarea value={chapterForm.synopsis} onChange={e => setChapterForm(f => f ? { ...f, synopsis: e.target.value } : f)} aria-label={__t("草案章梗概")}></textarea></label>
           </div>
           <div className="draft-form-actions">
-            <button className="btn sm primary" type="button" disabled={!!busy} onClick={() => void saveSelected()}>{busy === "save" ? "保存中…" : "保存草案修改"}</button>
-            <button className="btn sm" type="button" disabled={!!busy} onClick={() => void confirmSelected()}>{busy === "confirm" ? "确认中…" : "确认落库为下一章"}</button>
-            <button className="btn sm danger" type="button" disabled={!!busy} onClick={() => void discardSelected()}>{busy === "discard" ? "废弃中…" : "废弃草案"}</button>
+            <button className="btn sm primary" type="button" disabled={!!busy} onClick={() => void saveSelected()}>{busy === "save" ? __t("保存中…") : __t("保存草案修改")}</button>
+            <button className="btn sm" type="button" disabled={!!busy} onClick={() => void confirmSelected()}>{busy === "confirm" ? __t("确认中…") : __t("确认落库为下一章")}</button>
+            <button className="btn sm danger" type="button" disabled={!!busy} onClick={() => void discardSelected()}>{busy === "discard" ? __t("废弃中…") : __t("废弃草案")}</button>
           </div>
-          <p className="director-hint">确认后会追加新章（origin = generated）；不会改动现有章 / 场 / 回合 / 事件。废弃不会创建任何东西。</p>
+          <p className="director-hint">{__t("确认后会追加新章（origin = generated）；不会改动现有章 / 场 / 回合 / 事件。废弃不会创建任何东西。")}</p>
         </div>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
 // M3 建议 1：我的视角 / 导演视角的纯过滤逻辑（前端体验层软锁；不改快照 / 检查器 / 事件与事实真源）。
 import type { CharacterSnapshot, FactSnapshot, ScriptMeta, StateDiff, ThreadSnapshot } from "./types.ts";
+import { t as __t } from "./i18n.ts";
 
 export type ViewMode = "player" | "director";
 
@@ -79,10 +80,10 @@ export function relationshipDiffParts(item: StateDiff, playerId: string, nameOf:
   if (!b && !a) return null;
   const actorIsMe = !!playerId && item.characterId === playerId;
   const targetIsMe = !!playerId && item.targetId === playerId;
-  const who = actorIsMe ? "你" : (item.characterId ? nameOf(item.characterId) : "场记");
-  const targetLabel = targetIsMe ? "你" : (item.targetId ? nameOf(item.targetId) : "—");
+  const who = actorIsMe ? __t("你") : (item.characterId ? nameOf(item.characterId) : __t("场记"));
+  const targetLabel = targetIsMe ? __t("你") : (item.targetId ? nameOf(item.targetId) : "—");
   const beforeStance = b ? b.stance : "—"; const afterStance = a ? a.stance : "—";
-  return { who, targetLabel, label: "对" + targetLabel + "的信任（" + beforeStance + " → " + afterStance + "）", beforeTrust: formatTrust(b ? b.trust : null), afterTrust: formatTrust(a ? a.trust : null), beforeStance, afterStance };
+  return { who, targetLabel, label: __t("对{0}的信任（{1} → {2}）", [targetLabel, beforeStance, afterStance]), beforeTrust: formatTrust(b ? b.trust : null), afterTrust: formatTrust(a ? a.trust : null), beforeStance, afterStance };
 }
 
 /** 关系过滤：我的视角下，我的角色卡保留全部关系；其他角色卡只显示指向我的关系。 */

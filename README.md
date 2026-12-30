@@ -16,7 +16,14 @@
 
 > 版本策略（2026-12-30）：**1.0 之前允许一切破坏性变更**，不承诺旧库 / 旧剧本包 / 旧 API 兼容；升级后若本地库无法读取，删除 `data/` 重新种子即可；1.0 后再谈兼容与迁移。
 
-## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；下一项：M4 剧本工坊 + 防技术型剧透后置项（产品稳定后再评估）+ 原有后置
+## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；追加：**UI 国际化（中文 / English）已完成**（见下方「UI 语言」）；下一项：M4 剧本工坊 + 防技术型剧透后置项（产品稳定后再评估）+ 原有后置
+
+## UI 语言（中文 / English）
+
+- 切换：首页 / 舞台顶栏语言按钮（`EN` ↔ `中`）或「模型与网关 → 界面语言」下拉可即时切换；`document.documentElement.lang`、`document.title`（`幕间 · Living Stage` / `Living Stage · Interactive Narrative`）同步，选择存 `localStorage["lsp-lang"]`（默认中文）。
+- 词表：`packages/web/src/i18n-en.ts`（1000 条，msgid = 中文原文 → English）；完整对照见 [docs/i18n-glossary.md](docs/i18n-glossary.md)。运行时 `packages/web/src/i18n.ts` 提供 `__t(msgid, vars?)`（中文直接返回原文并按占位符插值；英文查表，缺失回退中文；数组 vars 替换 `{0}`，对象 vars 替换 `{name}`）。
+- 覆盖：界面标签 / 按钮 / 弹层 / toast / aria-label、前端生成的快捷指令与演出模板文案、导入解析错误文案；**不翻译**用户数据（剧本 / 角色 / 场次 / 设定内容）、AI 生成正文、后端 API 返回的错误消息。品牌 `幕` / `幕间` 保留；语言名 `中文` / `English` 固定显示。
+- 截图与记录：`design/prototype/shots/i18n-en-home-1440.png`、`i18n-en-stage-1440.png`、`i18n-en-editor-1440.png`、`i18n-en-settings-1440.png`、`i18n-zh-stage-1440.png`；测试 `tests/m3-i18n.test.mts`；设计见 [DESIGN.md §20](docs/DESIGN.md)。
 
 M0 用假 LLM 适配器跑通核心 loop；M1 已把它接到真实界面与本机 Magpie 网关：
 
@@ -98,11 +105,11 @@ npm run audit:source -- <SillyTavern 仓库路径>   # 来源重合审计（只�
 ```
 packages/engine/src/    types.ts state.ts validate.ts context.ts index.ts
 packages/server/src/    db.ts repo.ts llm.ts engine.ts settings.ts persona.ts demo.ts server.ts index.ts package.ts adventure.ts turn-edit.ts summaries.ts director.ts cards.ts strict.ts review.ts
-packages/web/src/       main.tsx App.tsx manage.tsx director-panel.tsx card-files.ts polish.ts api.ts view.ts atmosphere.ts ambient.ts types.ts sprite.ts styles.css（React + Vite）
+packages/web/src/       main.tsx App.tsx manage.tsx director-panel.tsx card-files.ts polish.ts i18n.ts i18n-en.ts api.ts view.ts atmosphere.ts ambient.ts types.ts sprite.ts styles.css（React + Vite）
 packages/web/           index.html vite.config.ts dist/（构建产物，不入库）
 design/prototype/        M1 UI 原型（index.html）与截图（shots/）
 design-system/           ui-ux-pro-max 生成的设计系统
-docs/                   设计文档 DESIGN.md、audit/ 审计记录（含 m3-review-20261230.md）；scripts/m3-review.mts 人工评审脚本
+docs/                   设计文档 DESIGN.md、UI 词表 i18n-glossary.md、audit/ 审计记录（含 m3-review-20261230.md）；scripts/m3-review.mts 人工评审脚本
 ROADMAP.md              路线图（M1–M4 与验收）
 AGENTS.md               项目规矩（版权红线 / 技术约束 / 验证命令）
 scripts/audit-source.mts  来源重合审计
