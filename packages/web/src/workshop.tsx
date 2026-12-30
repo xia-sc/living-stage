@@ -5,7 +5,7 @@ import { t as __t, type Lang } from "./i18n.ts";
 import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError, useApi } from "./api.ts";
 import type {
   WorkshopDraft, WorkshopSeed, WorkshopPublicDraft, WorkshopCastDraft, WorkshopSection, WorkshopValidationResult,
-  WorkshopPublishResult, WorkshopChecks,
+  WorkshopPublishResult, WorkshopChecks, WorkshopChapterDraft, WorkshopSceneDraft, WorkshopBeat, WorkshopArcStage,
 } from "./types.ts";
 
 const DRAFTS_KEY = "lsp-workshop-drafts";
@@ -37,7 +37,39 @@ const RANDOM_IDEAS = [
 const SECTION_LABEL: Record<WorkshopSection, string> = { public: "公开引子", cast: "人物", scene: "第一场", hidden: "隐藏真相", all: "整张故事卡" };
 const TIER_OPTIONS = ["lead", "recurring", "arc"] as const;
 const THREAD_STATUS = ["open", "advanced", "resolved", "abandoned"] as const;
-const REVEAL_STAGES = ["hook", "mid", "twist"] as const;
+const REVEAL_STAGES = ["hook", "mid", "twist", "resolution"] as const;
+const BEATS: readonly WorkshopBeat[] = ["hook", "setup", "turn", "climax", "resolution"];
+const ARC_STAGES: readonly WorkshopArcStage[] = ["setup", "rising", "turn", "climax", "resolution"];
+function beatLabel(b: string): string { return b === "hook" ? __t("钩子") : b === "setup" ? __t("铺垫") : b === "turn" ? __t("转折") : b === "climax" ? __t("高潮") : __t("收束"); }
+function arcStageLabel(s: string): string { return s === "setup" ? __t("起势") : s === "rising" ? __t("升级") : s === "turn" ? __t("转折") : s === "climax" ? __t("高潮") : __t("收束"); }
+function firstSceneOf(p: WorkshopPublicDraft): WorkshopSceneDraft | null { return p.chapters?.[0]?.scenes?.[0] ?? null; }
+function allSceneCount(p: WorkshopPublicDraft): number { return (p.chapters || []).reduce((n, ch) => n + (ch.scenes?.length || 0), 0); }
+function isArcLength(l: string | undefined): boolean { return l === "two_chapter_arc"; }
+function migrateSavedDraft(raw: any): WorkshopDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.version === 2 && raw.draftId && raw.public && Array.isArray(raw.public.chapters) && raw.public.chapters.length && raw.hidden) {
+    const length = raw.seed?.length === "two_chapter_arc" ? "two_chapter_arc" : "one_chapter_one_scene";
+    return { ...raw, seed: { ...raw.seed, length } } as WorkshopDraft;
+  }
+  if (raw.version === 1 && raw.draftId && raw.public && raw.public.openingScene && raw.hidden) {
+    const p = raw.public; const os = p.openingScene;
+    const cast = (Array.isArray(p.cast) ? p.cast : []).map((c: any) => ({ ...c }));
+    const scene: WorkshopSceneDraft = {
+      ref: "s1", title: os.title || "第一场", locationRef: os.locationRef || p.locations?.[0]?.ref || "",
+      time: os.time || "", mood: os.mood || "", beat: "hook", goal: os.goal || "", entryCondition: os.entryCondition || "", exitCondition: os.exitCondition || "",
+      onstageRefs: Array.isArray(os.onstageRefs) ? os.onstageRefs : [], ensemble: Array.isArray(os.ensemble) ? os.ensemble : [],
+    };
+    const chapters: WorkshopChapterDraft[] = [{ ref: "ch1", title: "第一章", goal: scene.goal, synopsis: "", arcStage: "setup", scenes: [scene] }];
+    const pub = { ...p, cast, chapters } as Record<string, unknown>; delete pub.openingScene;
+    for (const c of cast) c.onstage = scene.onstageRefs.includes(c.ref);
+    return {
+      version: 2, draftId: raw.draftId,
+      seed: { ...raw.seed, length: "one_chapter_one_scene" },
+      public: pub as unknown as WorkshopPublicDraft, hidden: raw.hidden,
+    } as WorkshopDraft;
+  }
+  return null;
+}
 
 interface SavedVersion { draft: WorkshopDraft; baseline: WorkshopDraft }
 interface SavedEntry { draft: WorkshopDraft; baseline: WorkshopDraft; previous: SavedVersion[]; myCharacterRef: string; mode: "immersive" | "director"; updatedAt: string }
@@ -48,7 +80,20 @@ function loadSaved(): SavedEntry[] {
   try {
     const raw = localStorage.getItem(DRAFTS_KEY); if (!raw) return [];
     const arr = JSON.parse(raw); if (!Array.isArray(arr)) return [];
-    return arr.filter((x: any) => x && x.draft && typeof x.draft.draftId === "string" && x.draft.public && x.draft.hidden).slice(0, MAX_SAVED) as SavedEntry[];
+    const out: SavedEntry[] = [];
+    for (const x of arr) {
+      if (!x || typeof x !== "object") continue;
+      const draft = migrateSavedDraft(x.draft); if (!draft) continue;
+      const baseline = migrateSavedDraft(x.baseline) || clone(draft);
+      const previous: SavedVersion[] = [];
+      if (Array.isArray(x.previous)) for (const pv of x.previous.slice(0, MAX_PREVIOUS)) {
+        if (!pv) continue; const pd = migrateSavedDraft(pv.draft); const pb = migrateSavedDraft(pv.baseline);
+        if (pd) previous.push({ draft: pd, baseline: pb || clone(pd) });
+      }
+      out.push({ draft, baseline, previous, myCharacterRef: typeof x.myCharacterRef === "string" ? x.myCharacterRef : "", mode: x.mode === "immersive" ? "immersive" : "director", updatedAt: typeof x.updatedAt === "string" ? x.updatedAt : new Date().toISOString() });
+      if (out.length >= MAX_SAVED) break;
+    }
+    return out;
   } catch { return []; }
 }
 function writeSaved(list: SavedEntry[]): void { try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(list.slice(0, MAX_SAVED))); } catch { /* ignore quota */ } }
@@ -73,11 +118,22 @@ function computeLocks(cur: WorkshopDraft, base: WorkshopDraft): string[] {
   }
   if (!sameJson(p.cast, bp.cast)) {
     p.cast.forEach((c, i) => {
-      const bc = bp.cast[i]; if (!bc) return;
+      const bc = bp.cast[i]; if (!bc) { out.push("public.cast." + i); return; }
       for (const k of ["name", "role", "publicBio", "personality", "speechStyle", "tier", "initialLocationRef", "mood", "goals", "inventory"] as const) if (!sameJson(c[k], bc[k])) out.push("public.cast." + i + "." + k);
     });
   }
-  for (const k of ["title", "locationRef", "time", "mood", "goal", "entryCondition", "exitCondition", "onstageRefs", "ensemble"] as const) if (!sameJson(p.openingScene[k], bp.openingScene[k])) out.push("public.openingScene." + k);
+  const chs = p.chapters || []; const bchs = bp.chapters || [];
+  if (chs.length !== bchs.length) out.push("public.chapters");
+  chs.forEach((ch, i) => {
+    const bch = bchs[i]; if (!bch) { out.push("public.chapters." + i); return; }
+    for (const k of ["title", "goal", "synopsis", "arcStage"] as const) if (!sameJson(ch[k], bch[k])) out.push("public.chapters." + i + "." + k);
+    const scs = ch.scenes || []; const bscs = bch.scenes || [];
+    if (scs.length !== bscs.length) out.push("public.chapters." + i + ".scenes");
+    scs.forEach((sc, j) => {
+      const bsc = bscs[j]; if (!bsc) { out.push("public.chapters." + i + ".scenes." + j); return; }
+      for (const k of ["title", "locationRef", "time", "mood", "goal", "entryCondition", "exitCondition", "beat", "onstageRefs", "ensemble"] as const) if (!sameJson(sc[k], bsc[k])) out.push("public.chapters." + i + ".scenes." + j + "." + k);
+    });
+  });
   const h = cur.hidden; const bh = base.hidden;
   for (const key of ["facts", "threads", "secrets"] as const) {
     if (!sameJson(h[key], bh[key])) {
@@ -86,6 +142,7 @@ function computeLocks(cur: WorkshopDraft, base: WorkshopDraft): string[] {
     }
   }
   if (!sameJson(h.revealPlan, bh.revealPlan)) h.revealPlan.forEach((r, i) => { if (!sameJson(r, bh.revealPlan[i])) out.push("hidden.revealPlan." + i); });
+  if (!sameJson(h.ending, bh.ending)) out.push("hidden.ending");
   return out;
 }
 function getPath(obj: unknown, path: string): unknown {
@@ -243,27 +300,87 @@ function CastEditor({ draft, mutate }: SecProps) {
   );
 }
 
-function SceneEditor({ draft, mutate }: SecProps) {
-  const p = draft.public; const s = p.openingScene;
-  const setS = (fn: (s: WorkshopPublicDraft["openingScene"]) => void) => mutate(d => fn(d.public.openingScene));
+function SceneFields({ draft, mutate, ci, si, showBeat }: { draft: WorkshopDraft; mutate: Mutate; ci: number; si: number; showBeat: boolean }) {
+  const p = draft.public; const s = p.chapters[ci]?.scenes[si];
+  if (!s) return null;
+  const setS = (fn: (s: WorkshopSceneDraft) => void) => mutate(d => { const item = d.public.chapters[ci]?.scenes[si]; if (item) fn(item); });
   return (
-    <section className="ws-card">
-      <div className="ws-card-head"><h2>{__t("第一场")}</h2><span className="ws-badge">{__t("第一章 · 第一场")}</span></div>
+    <>
       <div className="ws-grid2">
         <TInput label={__t("场名")} value={s.title} maxLength={40} onChange={v => setS(x => { x.title = v; })} />
         <label className="ws-field"><span>{__t("地点")}</span><select value={s.locationRef} onChange={(e) => setS(x => { x.locationRef = e.target.value; })}>{p.locations.map(l => <option key={l.ref} value={l.ref}>{l.name}</option>)}</select></label>
       </div>
-      <div className="ws-grid3">
-        <TInput label={__t("时间")} value={s.time} maxLength={60} onChange={v => setS(x => { x.time = v; })} />
-        <TInput label={__t("氛围")} value={s.mood} maxLength={60} onChange={v => setS(x => { x.mood = v; })} />
-        <TInput label={__t("群像（逗号分隔）")} value={s.ensemble.join("，")} onChange={v => setS(x => { x.ensemble = v.split(/[,，]/).map(t => t.trim()).filter(Boolean).slice(0, 6); })} />
-      </div>
+      {showBeat ? (
+        <div className="ws-grid3">
+          <label className="ws-field"><span>{__t("结构节拍")}</span><select value={s.beat} onChange={(e) => setS(x => { x.beat = e.target.value as WorkshopBeat; })}>{BEATS.map(b => <option key={b} value={b}>{beatLabel(b)}</option>)}</select></label>
+          <TInput label={__t("时间")} value={s.time} maxLength={60} onChange={v => setS(x => { x.time = v; })} />
+          <TInput label={__t("氛围")} value={s.mood} maxLength={60} onChange={v => setS(x => { x.mood = v; })} />
+        </div>
+      ) : (
+        <div className="ws-grid3">
+          <TInput label={__t("时间")} value={s.time} maxLength={60} onChange={v => setS(x => { x.time = v; })} />
+          <TInput label={__t("氛围")} value={s.mood} maxLength={60} onChange={v => setS(x => { x.mood = v; })} />
+          <TInput label={__t("群像（逗号分隔）")} value={s.ensemble.join("，")} onChange={v => setS(x => { x.ensemble = v.split(/[,，]/).map(t => t.trim()).filter(Boolean).slice(0, 6); })} />
+        </div>
+      )}
+      {showBeat ? <TInput label={__t("群像（逗号分隔）")} value={s.ensemble.join("，")} onChange={v => setS(x => { x.ensemble = v.split(/[,，]/).map(t => t.trim()).filter(Boolean).slice(0, 6); })} /> : null}
       <TInput label={__t("本场目的")} value={s.goal} maxLength={200} onChange={v => setS(x => { x.goal = v; })} />
       <div className="ws-grid2">
         <TInput label={__t("进入条件")} value={s.entryCondition} maxLength={200} onChange={v => setS(x => { x.entryCondition = v; })} />
         <TInput label={__t("退出条件")} value={s.exitCondition} maxLength={200} onChange={v => setS(x => { x.exitCondition = v; })} />
       </div>
       <RefChips label={__t("初始在场人物")} cast={p.cast} value={s.onstageRefs} onChange={next => setS(x => { x.onstageRefs = next; })} />
+    </>
+  );
+}
+function SceneEditor({ draft, mutate }: SecProps) {
+  const p = draft.public;
+  const isArc = isArcLength(draft.seed.length);
+  const addScene = (ci: number) => mutate(d => {
+    const ch = d.public.chapters[ci]; if (!ch || ch.scenes.length >= 3) return;
+    const used = new Set(d.public.chapters.flatMap(c => c.scenes.map(s => s.ref)));
+    let n = used.size + 1; let ref = "s" + n; while (used.has(ref)) { n++; ref = "s" + n; }
+    ch.scenes.push({ ref, title: __t("新场次"), locationRef: d.public.locations[0]?.ref || "", time: "", mood: "", beat: "turn", goal: "", entryCondition: "", exitCondition: "", onstageRefs: d.public.cast[0] ? [d.public.cast[0].ref] : [], ensemble: [] });
+  });
+  const removeScene = (ci: number, si: number) => mutate(d => {
+    const ch = d.public.chapters[ci]; if (!ch || ch.scenes.length <= 2) return;
+    const removed = ch.scenes[si]; if (!removed) return;
+    ch.scenes.splice(si, 1);
+    for (const r of d.hidden.revealPlan) if (r.sceneRef === removed.ref) delete r.sceneRef;
+  });
+  if (!isArc) {
+    return (
+      <section className="ws-card">
+        <div className="ws-card-head"><h2>{__t("第一场")}</h2><span className="ws-badge">{__t("第一章 · 第一场")}</span></div>
+        <SceneFields draft={draft} mutate={mutate} ci={0} si={0} showBeat={false} />
+      </section>
+    );
+  }
+  return (
+    <section className="ws-card">
+      <div className="ws-card-head"><h2>{__t("章节与场次")}</h2><span className="ws-badge">{__t("{0} 章 · {1} 场", [p.chapters.length, allSceneCount(p)])}</span></div>
+      <p className="ws-hint">{__t("两章完整弧光：每章 2–3 场；章标题 / 目标 / 公开梗概与场次字段都对玩家可见，不要写入隐藏真相或反转。")}</p>
+      {p.chapters.map((ch, ci) => (
+        <div className="ws-chapter-card" key={ch.ref}>
+          <div className="ws-chapter-head"><strong>{__t("第 {0} 章", [ci + 1])}</strong><span className="ws-badge plain">{ch.ref}</span></div>
+          <div className="ws-grid2">
+            <TInput label={__t("章标题")} value={ch.title} maxLength={40} onChange={v => mutate(d => { const item = d.public.chapters[ci]; if (item) item.title = v; })} />
+            <label className="ws-field"><span>{__t("结构角色")}</span><select value={ch.arcStage} onChange={(e) => mutate(d => { const item = d.public.chapters[ci]; if (item) item.arcStage = e.target.value as WorkshopArcStage; })}>{ARC_STAGES.map(st => <option key={st} value={st}>{arcStageLabel(st)}</option>)}</select></label>
+          </div>
+          <TInput label={__t("章目标（公开向）")} value={ch.goal} maxLength={200} onChange={v => mutate(d => { const item = d.public.chapters[ci]; if (item) item.goal = v; })} />
+          <TInput label={__t("公开梗概（不写反转与真相）")} value={ch.synopsis} maxLength={400} textarea rows={2} onChange={v => mutate(d => { const item = d.public.chapters[ci]; if (item) item.synopsis = v; })} />
+          {ch.scenes.map((sc, si) => (
+            <div className="ws-subcard ws-scene-card" key={sc.ref}>
+              <div className="ws-subhead ws-scene-head">
+                <span>{__t("第 {0} 场 · {1}", [si + 1, sc.ref])}</span>
+                {ch.scenes.length > 2 ? <button className="btn sm ghost" type="button" onClick={() => removeScene(ci, si)}>{__t("删除场次")}</button> : null}
+              </div>
+              <SceneFields draft={draft} mutate={mutate} ci={ci} si={si} showBeat={true} />
+            </div>
+          ))}
+          {ch.scenes.length < 3 ? <div className="ws-actions"><button className="btn sm ghost" type="button" onClick={() => addScene(ci)}>{__t("添加场次")}</button></div> : null}
+        </div>
+      ))}
     </section>
   );
 }
@@ -334,13 +451,32 @@ function HiddenEditor({ draft, mutate, toggleLock }: SecProps & { toggleLock: (p
           </div>
           <div className="ws-subcard">
             <div className="ws-subhead">{__t("揭晓节奏（{0}）", [h.revealPlan.length])}</div>
-            {h.revealPlan.map((r, i) => (
-              <div className="ws-grid3" key={i}>
-                <label className="ws-field"><span>{__t("阶段")}</span><select value={r.stage} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.stage = e.target.value; })}>{REVEAL_STAGES.map(s => <option key={s} value={s}>{__t(s === "hook" ? "钩子" : s === "mid" ? "中段" : "反转")}</option>)}</select></label>
-                <TInput label={__t("节奏内容")} value={r.text} maxLength={200} onChange={v => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.text = v; })} />
-              </div>
-            ))}
+            {h.revealPlan.map((r, i) => {
+              const isArc = isArcLength(draft.seed.length);
+              const chapterRefs = p.chapters.map(c => c.ref);
+              const sceneRefs = isArc ? p.chapters.flatMap(c => c.scenes.map(s => s.ref)) : [];
+              return (
+                <div className={"ws-grid3" + (isArc ? " ws-reveal-arc" : "")} key={i}>
+                  <label className="ws-field"><span>{__t("阶段")}</span><select value={r.stage} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.stage = e.target.value; })}>{REVEAL_STAGES.map(s => <option key={s} value={s}>{__t(s === "hook" ? "钩子" : s === "mid" ? "中段" : s === "twist" ? "反转" : "收束")}</option>)}</select></label>
+                  <TInput label={__t("节奏内容")} value={r.text} maxLength={200} onChange={v => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.text = v; })} />
+                  {isArc ? (
+                    <>
+                      <label className="ws-field"><span>{__t("所属章（可选）")}</span><select value={r.chapterRef || ""} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (!item) return; if (e.target.value) item.chapterRef = e.target.value; else delete item.chapterRef; })}><option value="">{__t("（不指定）")}</option>{chapterRefs.map(ref => <option key={ref} value={ref}>{ref}</option>)}</select></label>
+                      <label className="ws-field"><span>{__t("所属场（可选）")}</span><select value={r.sceneRef || ""} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (!item) return; if (e.target.value) item.sceneRef = e.target.value; else delete item.sceneRef; })}><option value="">{__t("（不指定）")}</option>{sceneRefs.map(ref => <option key={ref} value={ref}>{ref}</option>)}</select></label>
+                    </>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
+          {isArcLength(draft.seed.length) ? (
+            <div className="ws-subcard">
+              <div className="ws-subhead">{__t("终局真相（hidden ending）")}</div>
+              <TInput label={__t("终局真相（仅作者 / 导演可见）")} value={h.ending?.text || ""} maxLength={600} textarea rows={3} onChange={v => mutate(d => { if (!d.hidden.ending) d.hidden.ending = { text: "" }; d.hidden.ending.text = v; })} />
+              <TInput label={__t("玩家可感知的收束目标（可选）")} value={h.ending?.goal || ""} maxLength={200} onChange={v => mutate(d => { if (!d.hidden.ending) d.hidden.ending = { text: "" }; if (v) d.hidden.ending.goal = v; else delete d.hidden.ending.goal; })} />
+              <p className="ws-hint">{__t("终局真相不会进入公开引子或游玩提示词；请确保关键真相也写入隐藏事实 / 线索备注，否则主演出可能不知道结局。")}</p>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>
@@ -402,7 +538,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
   const [leaveOpen, setLeaveOpen] = useState(false);
 
   const myChar = useMemo(() => draft ? draft.public.cast.find(c => c.ref === myCharacterRef) || null : null, [draft, myCharacterRef]);
-  const playables = useMemo(() => draft ? draft.public.cast.filter(c => c.playable) : [], [draft]);
+  const playables = useMemo(() => draft ? draft.public.cast.filter(c => c.playable && (firstSceneOf(draft.public)?.onstageRefs.includes(c.ref) ?? false)) : [], [draft]);
   const effectiveMode: "immersive" | "director" = myCharacterRef ? mode : "director";
   const locks = useMemo(() => (draft && baseline ? computeLocks(draft, baseline) : []), [draft, baseline]);
 
@@ -489,10 +625,11 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     const g = GENRES[Math.floor(Math.random() * GENRES.length)] || "";
     const t = TONES[Math.floor(Math.random() * TONES.length)] || "";
     const langNext: "zh" | "en" = seed.language;
-    setSeed({ idea, genres: [g], tones: [t], length: "one_chapter_one_scene", rating: seed.rating, language: langNext });
+    setSeed({ idea, genres: [g], tones: [t], length: seed.length, rating: seed.rating, language: langNext });
   }
   function resetDraftForUser(d: WorkshopDraft) {
-    const first = d.public.cast.find(c => c.playable) || null;
+    const fs = firstSceneOf(d.public);
+    const first = d.public.cast.find(c => c.playable && fs?.onstageRefs.includes(c.ref)) || null;
     setMyCharacterRef(first ? first.ref : "");
     setMode(first ? "immersive" : "director");
   }
@@ -529,8 +666,10 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
       for (const p of useLocks) { const v = getPath(baseline, p); if (v !== undefined) setPath(nb, p, clone(v)); }
       setPrevious(prev => [{ draft: prevDraft, baseline: prevBaseline }, ...prev].slice(0, MAX_PREVIOUS));
       setDraft(r.draft); setBaseline(nb); setWarnings(r.warnings || []); setLockedExtra([]);
-      setNotice(__t("已重抽：{0}（保留已编辑字段 {1} 处）", [__t(SECTION_LABEL[section]), useLocks.length]));
-      if (myCharacterRef && !r.draft.public.cast.some(c => c.ref === myCharacterRef && c.playable)) { setMyCharacterRef(""); setMode("director"); }
+      const secLabel = section === "scene" && isArcLength(r.draft.seed.length) ? __t("章节与场次") : __t(SECTION_LABEL[section]);
+      setNotice(__t("已重抽：{0}（保留已编辑字段 {1} 处）", [secLabel, useLocks.length]));
+      const fsAfter = firstSceneOf(r.draft.public);
+      if (myCharacterRef && !r.draft.public.cast.some(c => c.ref === myCharacterRef && c.playable && fsAfter?.onstageRefs.includes(c.ref))) { setMyCharacterRef(""); setMode("director"); }
     } catch (e) { setErrorText(__t("重抽失败：") + (e as Error).message); }
     finally { setRedrawing(null); }
   }
@@ -538,6 +677,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     const v = previous[0]; if (!v || !draft) return;
     setPrevious(prev => prev.slice(1));
     setDraft(clone(v.draft)); setBaseline(clone(v.baseline)); setLockedExtra([]);
+    const fs = firstSceneOf(v.draft.public);
+    if (myCharacterRef && !v.draft.public.cast.some(c => c.ref === myCharacterRef && c.playable && fs?.onstageRefs.includes(c.ref))) { setMyCharacterRef(""); setMode("director"); }
     setNotice(__t("已恢复上一版。"));
   }
   function toggleLock(path: string) {
@@ -545,8 +686,12 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
     setNotice(locks.includes(path) || lockedExtra.includes(path) ? "" : __t("已锁定此项（重抽时保留）"));
   }
   function restoreSaved(entry: SavedEntry) {
+    const fs = firstSceneOf(entry.draft.public);
+    const keep = entry.myCharacterRef && entry.draft.public.cast.some(c => c.ref === entry.myCharacterRef && c.playable && fs?.onstageRefs.includes(c.ref));
     setDraft(clone(entry.draft)); setBaseline(clone(entry.baseline)); setPrevious(entry.previous ? clone(entry.previous) : []);
-    setMyCharacterRef(entry.myCharacterRef || ""); setMode(entry.mode === "immersive" ? "immersive" : "director");
+    setSeed(clone(entry.draft.seed));
+    if (keep) { setMyCharacterRef(entry.myCharacterRef); setMode(entry.mode === "immersive" ? "immersive" : "director"); }
+    else { setMyCharacterRef(""); setMode("director"); }
     setWarnings([]); setErrorText(""); setNotice(""); setStep(2);
   }
   function deleteSaved(draftId: string) {
@@ -590,26 +735,44 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
   }
 
   const checks: WorkshopChecks | null = validation ? validation.checks : null;
+  const draftIsArc = !!draft && isArcLength(draft.seed.length);
   const checkRows: { key: keyof WorkshopChecks; label: string }[] = [
     { key: "isolation", label: __t("公开引子与隐藏真相隔离（0 处重叠）") },
     { key: "references", label: __t("人物 / 地点 / 线索引用合法") },
     { key: "scene", label: __t("第一场存在且我的角色初始在场") },
     { key: "cast", label: __t("我的角色与初始视角有效（只有可扮演人物能被选）") },
     { key: "knowledge", label: __t("初始知识边界正确（玩家初始 knows 不含隐藏事实）") },
+    ...(draftIsArc ? [{ key: "arc" as const, label: __t("两章完整弧光结构（2 章、每章 2–3 场、终章收束与终局真相）") }] : []),
   ];
-  const effectivePhaseIdx = drawing ? (drawing.phase === "understand" ? 0 : drawing.phase === "premise" ? 1 : drawing.phase === "cast" || drawing.phase === "scene" ? 2 : 3) : 0;
-  const phaseLabels = [__t("读灵感种子"), __t("写公开引子与人物公开简介"), __t("搭第一场"), __t("分离隐藏真相")];
-  const phaseDescs = [
-    __t("理解你的题材、基调、分级与输出语言。"),
-    __t("写标题、一句话前提、公开介绍、文风与 3–5 位人物的公开简介。"),
-    __t("安排第一场的地点、时间、氛围、目的与初始在场人物。"),
-    __t("生成隐藏事实、线索真相、人物秘密与揭晓节奏，并校验不泄露到公开引子。"),
-  ];
+  const drawIsArc = isArcLength(seed.length);
+  const effectivePhaseIdx = drawing
+    ? (drawIsArc
+      ? (drawing.phase === "understand" ? 0 : drawing.phase === "premise" || drawing.phase === "cast" ? 1 : drawing.phase === "scenes" || drawing.phase === "scene" ? 2 : drawing.phase === "truth" ? 3 : 4)
+      : (drawing.phase === "understand" ? 0 : drawing.phase === "premise" ? 1 : drawing.phase === "cast" || drawing.phase === "scene" ? 2 : 3))
+    : 0;
+  const phaseLabels = drawIsArc
+    ? [__t("读灵感种子"), __t("写公开引子与人物公开简介"), __t("搭两章结构与场次"), __t("分离隐藏真相与终局"), __t("校验隔离与弧光")]
+    : [__t("读灵感种子"), __t("写公开引子与人物公开简介"), __t("搭第一场"), __t("分离隐藏真相")];
+  const phaseDescs = drawIsArc
+    ? [
+      __t("理解你的题材、基调、分级与输出语言。"),
+      __t("写标题、一句话前提、公开介绍、文风与 3–5 位人物的公开简介。"),
+      __t("安排两章目标与 4–6 场：每场的地点、时间、氛围、目的与在场人物。"),
+      __t("生成跨章隐藏事实、线索真相、人物秘密、跨章揭晓节奏与终局真相。"),
+      __t("校验公开 / 隐藏隔离、章节场次引用、两章结构与第一场可进入性。"),
+    ]
+    : [
+      __t("理解你的题材、基调、分级与输出语言。"),
+      __t("写标题、一句话前提、公开介绍、文风与 3–5 位人物的公开简介。"),
+      __t("安排第一场的地点、时间、氛围、目的与初始在场人物。"),
+      __t("生成隐藏事实、线索真相、人物秘密与揭晓节奏，并校验不泄露到公开引子。"),
+    ];
   const phaseActivity = !drawing ? "" : drawing.phase === "understand" ? __t("正在整理你的灵感种子…")
     : drawing.phase === "premise" ? __t("正在生成公开引子与人物公开简介（第 1 次调用）…")
-      : drawing.phase === "truth" ? __t("正在分离隐藏真相（第 2 次调用）…")
-        : drawing.phase === "validate" ? __t("正在校验公开引子与隐藏真相的隔离与引用，必要时自动重试一次…")
-          : __t("正在收尾整理草案…");
+      : drawing.phase === "scenes" ? __t("正在搭建两章结构与 4–6 场（第 2 次调用）…")
+        : drawing.phase === "truth" ? (drawIsArc ? __t("正在分离隐藏真相与终局（第 3 次调用）…") : __t("正在分离隐藏真相（第 2 次调用）…"))
+          : drawing.phase === "validate" ? (drawIsArc ? __t("正在校验公开 / 隐藏隔离、章节场次引用与两章结构，必要时自动重试一次…") : __t("正在校验公开引子与隐藏真相的隔离与引用，必要时自动重试一次…"))
+            : __t("正在收尾整理草案…");
   const phaseStateLabel = (i: number) => i < effectivePhaseIdx ? __t("已完成") : i === effectivePhaseIdx ? __t("进行中") : __t("等待中");
   const stepLabels = [__t("灵感种子"), __t("抽卡结果"), __t("我的角色"), __t("草案预览"), __t("进入第一场")];
 
@@ -656,8 +819,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               <div className="ws-chips" role="group" aria-label={__t("篇幅")}>
                 <div className="ws-chips-label">{__t("篇幅")}</div>
                 <div className="ws-chip-row">
-                  <button type="button" className="ws-chip on" aria-pressed="true">{__t("一章一场 · 轻量（MVP）")}</button>
-                  <button type="button" className="ws-chip" disabled>{__t("两章 · 完整弧光（规划中）")}</button>
+                  <button type="button" className={"ws-chip" + (seed.length === "one_chapter_one_scene" ? " on" : "")} aria-pressed={seed.length === "one_chapter_one_scene"} onClick={() => updateSeed(s => { s.length = "one_chapter_one_scene"; })}>{__t("一章一场 · 轻量")}</button>
+                  <button type="button" className={"ws-chip" + (seed.length === "two_chapter_arc" ? " on" : "")} aria-pressed={seed.length === "two_chapter_arc"} onClick={() => updateSeed(s => { s.length = "two_chapter_arc"; })}>{__t("两章 · 完整弧光")}</button>
                 </div>
               </div>
               <div className="ws-grid2">
@@ -689,7 +852,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                 <button className="btn sm ghost" type="button" onClick={onCreateDemo}>{__t("从演示剧本开始")}</button>
                 <button className="btn sm ghost" type="button" onClick={onCreateBlank}>{__t("空白新建")}</button>
               </div>
-              <p className="ws-hint">{__t("一般 10–30 秒，约 1–2 次摘要档位模型调用；取消会保留输入。")}</p>
+              <p className="ws-hint">{drawIsArc ? __t("两章完整弧光：一般 30–60 秒，约 3 次摘要档位模型调用；取消会保留输入。") : __t("一般 10–30 秒，约 1–2 次摘要档位模型调用；取消会保留输入。")}</p>
             </section>
             <aside className="ws-side">
               <div className="ws-card">
@@ -697,8 +860,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                 <ul className="ws-list">
                   <li>{__t("公开引子：标题 / 一句话前提 / 公开介绍 / 标签 / 文风 / 规则")}</li>
                   <li>{__t("人物候选 3–5 位（公开简介；仅部分可扮演）")}</li>
-                  <li>{__t("第一场：地点 / 时间 / 氛围 / 目的 / 在场人物")}</li>
-                  <li>{__t("隐藏真相：隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏")}</li>
+                  <li>{drawIsArc ? __t("两章结构：2 章 × 每章 2–3 场（共 4–6 场）与结构节拍") : __t("第一场：地点 / 时间 / 氛围 / 目的 / 在场人物")}</li>
+                  <li>{drawIsArc ? __t("隐藏真相：跨章隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏 / 终局真相") : __t("隐藏真相：隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏")}</li>
                   <li>{__t("隔离校验：隐藏真相不进入公开引子")}</li>
                 </ul>
                 <p className="ws-hint">{__t("AI 只生成可编辑草案，确认前不写入剧本库，也不动现有剧本。")}</p>
@@ -740,7 +903,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               <div className="ws-actions">
                 <button className="btn sm" type="button" disabled={!!redrawing} onClick={() => void doRedraw("public")}>{redrawing === "public" ? __t("重抽中…") : __t("重抽公开引子")}</button>
                 <button className="btn sm" type="button" disabled={!!redrawing} onClick={() => void doRedraw("cast")}>{redrawing === "cast" ? __t("重抽中…") : __t("重抽人物")}</button>
-                <button className="btn sm" type="button" disabled={!!redrawing} onClick={() => void doRedraw("scene")}>{redrawing === "scene" ? __t("重抽中…") : __t("重抽第一场")}</button>
+                <button className="btn sm" type="button" disabled={!!redrawing} onClick={() => void doRedraw("scene")}>{redrawing === "scene" ? __t("重抽中…") : (draftIsArc ? __t("重抽章节与场次") : __t("重抽第一场"))}</button>
                 <button className="btn sm" type="button" disabled={!!redrawing} onClick={() => void doRedraw("hidden")}>{redrawing === "hidden" ? __t("重抽中…") : __t("重抽隐藏真相")}</button>
                 <button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={() => void doRedraw("all")}>{redrawing === "all" ? __t("重抽中…") : __t("重抽整张")}</button>
               </div>
@@ -768,16 +931,17 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
           <div className="ws-grid-layout">
             <section className="ws-card">
               <h1 className="ws-h1">{__t("这次，你想成为谁？")}</h1>
-              <p className="ws-hint">{__t("本剧本有 {0} 位可扮演人物 · 也可以不设。只有带「可扮演」标记的角色可选；知情 NPC 不可扮演（防选完即剧透）。", [playables.length])}</p>
+              <p className="ws-hint">{__t("本剧本有 {0} 位可扮演人物（且在第一场初始在场）· 也可以不设。只有可扮演人物可选；知情 NPC 不可扮演（防选完即剧透）。", [playables.length])}</p>
+              {playables.length === 0 ? <div className="ws-alert warn" role="status">{__t("第一场没有可扮演人物在场：请返回上一步调整人物或第一场在场人物。")}</div> : null}
               <div className="ws-cast-grid">
-                {draft.public.cast.map(c => {
+                {playables.map(c => {
                   const selected = myCharacterRef === c.ref;
                   return (
-                    <button key={c.ref} type="button" className={"ws-choice-card" + (selected ? " on" : "")} disabled={!c.playable} aria-pressed={selected} onClick={() => chooseCharacter(c.ref)} title={c.playable ? __t("选择为我的角色") : __t("NPC · 不可扮演")}>
+                    <button key={c.ref} type="button" className={"ws-choice-card" + (selected ? " on" : "")} aria-pressed={selected} onClick={() => chooseCharacter(c.ref)} title={__t("选择为我的角色")}>
                       <div className="ws-cast-head">
                         <strong>{c.name}</strong>
                         {selected ? <span className="ws-badge gold">{__t("我的角色")}</span> : null}
-                        <span className={"ws-badge " + (c.playable ? "gold" : "plain")}>{c.playable ? __t("可扮演") : __t("NPC · 不可扮演")}</span>
+                        <span className="ws-badge gold">{__t("可扮演")}</span>
                       </div>
                       <div className="ws-hint">{c.role}</div>
                       <p className="ws-choice-bio">{c.publicBio}</p>
@@ -786,6 +950,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                   );
                 })}
               </div>
+              {draft.public.cast.length > playables.length ? <p className="ws-hint">{__t("其余人物为 NPC · 不可扮演。")}</p> : null}
               <div className="ws-actions">
                 <button className="btn sm ghost" type="button" onClick={() => chooseCharacter("")}>{__t("不设置我的角色（切为导演视角）")}</button>
                 {myCharacterRef ? <button className="btn sm ghost" type="button" onClick={() => chooseCharacter(myCharacterRef)}>{__t("重新选择") + (myChar ? myChar.name : "")}</button> : null}
@@ -848,7 +1013,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                   <div><span>{__t("我的角色")}</span><strong>{myChar ? myChar.name : __t("不设置（导演视角）")}</strong></div>
                   <div><span>{__t("默认视角")}</span><strong>{myCharacterRef && effectiveMode === "immersive" ? __t("我的视角 · {0}", [myChar?.name || ""]) : __t("导演视角（全知）")}</strong></div>
                   <div><span>{__t("剧本类型")}</span><strong>{effectiveMode === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</strong></div>
-                  <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [draft.public.openingScene.title])}</strong></div>
+                  <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [firstSceneOf(draft.public)?.title || "—"])}</strong></div>
+                  <div><span>{__t("章节 / 场次")}</span><strong>{__t("{0} 章 · {1} 场", [draft.public.chapters.length, allSceneCount(draft.public)])}</strong></div>
                   <div><span>{__t("来源")}</span><strong>{__t("AI 工坊（workshop）") + " · " + draft.draftId}</strong></div>
                 </div>
                 <button className="btn primary" type="button" disabled={publishing || validating || !!redrawing || !validation || !validation.ok} onClick={() => { setPublishError(""); setConfirmOpen(true); }}>{__t("创建剧本并进入第一场")}</button>
@@ -861,7 +1027,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               <div className="ws-card">
                 <h3>{__t("这次会写入什么")}</h3>
                 <ul className="ws-list">
-                  <li>{__t("1 本剧本 · 1 章 1 场")}</li>
+                  <li>{__t("1 本剧本 · {0} 章 {1} 场", [draft.public.chapters.length, allSceneCount(draft.public)])}</li>
                   <li>{__t("{0} 位人物 · {1} 个地点 · {2} 条设定", [draft.public.cast.length, draft.public.locations.length, draft.public.starterLore.length])}</li>
                   <li>{__t("{0} 条线索 · {1} 条隐藏事实 · {2} 条公开事实", [draft.hidden.threads.length, draft.hidden.facts.length, draft.public.starterFacts.length])}</li>
                   <li>{__t("公开引子进首页；隐藏真相不进首页与人物公开简介")}</li>
@@ -875,11 +1041,12 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
           <div className="ws-done">
             <div className="ws-badge gold">{__t("创建完成")}</div>
             <h1 className="ws-h1">{__t("《{0}》已经准备好开场", [draft.public.title])}</h1>
-            <p className="ws-hint">{__t("新剧本已创建，默认进入第一场 · {0}。你可以现在入场，也可以先看看剧本。", [draft.public.openingScene.title])}</p>
+            <p className="ws-hint">{__t("新剧本已创建，默认进入第一场 · {0}。你可以现在入场，也可以先看看剧本。", [firstSceneOf(draft.public)?.title || "—"])}</p>
             <div className="ws-done-grid">
               <div><span>{__t("我的角色")}</span><strong>{myChar ? myChar.name : __t("未设置")}</strong></div>
               <div><span>{__t("默认视角")}</span><strong>{myCharacterRef && effectiveMode === "immersive" ? __t("我的视角 · {0}", [myChar?.name || ""]) : __t("导演视角（全知）")}</strong></div>
-              <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [draft.public.openingScene.title])}</strong></div>
+              <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [firstSceneOf(draft.public)?.title || "—"])}</strong></div>
+              <div><span>{__t("章节 / 场次")}</span><strong>{__t("{0} 章 · {1} 场", [draft.public.chapters.length, allSceneCount(draft.public)])}</strong></div>
               <div><span>{__t("当前回合")}</span><strong>{__t("0 · 尚未写回合")}</strong></div>
             </div>
             <div className="ws-card">
@@ -936,7 +1103,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
                 </li>
               ))}
             </ol>
-            <div className="ws-progress" aria-hidden="true"><i style={{ width: Math.min(100, Math.round(((Math.min(effectivePhaseIdx, 3) + 1) / 4) * 100)) + "%" }}></i></div>
+            <div className="ws-progress" aria-hidden="true"><i style={{ width: Math.min(100, Math.round(((Math.min(effectivePhaseIdx, phaseLabels.length - 1) + 1) / phaseLabels.length) * 100)) + "%" }}></i></div>
             <div className="ws-actions">
               <button className="btn sm ghost" type="button" onClick={cancelDraw}>{__t("取消")}</button>
               <button className="btn sm" type="button" onClick={continueInBackground}>{__t("后台继续")}</button>
@@ -961,7 +1128,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
               <div><span>{__t("我的角色")}</span><strong>{myChar ? myChar.name : __t("不设置（导演视角）")}</strong></div>
               <div><span>{__t("默认视角")}</span><strong>{myCharacterRef && effectiveMode === "immersive" ? __t("我的视角 · {0}", [myChar?.name || ""]) : __t("导演视角（全知）")}</strong></div>
               <div><span>{__t("剧本类型")}</span><strong>{effectiveMode === "immersive" ? __t("沉浸剧本") : __t("导演剧本")}</strong></div>
-              <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [draft.public.openingScene.title])}</strong></div>
+              <div><span>{__t("第一场")}</span><strong>{__t("第一章 · {0}", [firstSceneOf(draft.public)?.title || "—"])}</strong></div>
+              <div><span>{__t("章节 / 场次")}</span><strong>{__t("{0} 章 · {1} 场", [draft.public.chapters.length, allSceneCount(draft.public)])}</strong></div>
               <div><span>{__t("来源")}</span><strong>{__t("AI 工坊（workshop）")}</strong></div>
             </div>
             {publishError ? <div className="ws-alert error" role="alert">{publishError}</div> : null}

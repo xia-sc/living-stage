@@ -343,7 +343,7 @@
 
 - **MVP（M4 先做）**：§5 五步 + 抽卡 2 次阶段 / SSE、公开隐藏隔离、编辑与单区 / 整卡重抽保留、我的角色选择与默认我的视角、草案预览与发布事务、本地草稿、i18n、响应式、mock + 真实模型验收。
 - **P1（有反馈后）**：服务端会话 / 跨设备草稿；更精细的局部重抽锁；多套演出模板 / 题材预设；示例灵感库；发布后可一键「让 AI 演开场」；质量评分 / 复用上一季角色。
-- **两章 · 完整弧光（规划稿）**：见 [docs/M4-WORKSHOP-ARC.md](M4-WORKSHOP-ARC.md)（2 章 × 2–3 场、3 次调用、草案 v2 `chapters[]`、hidden ending / revealPlan 映射、增删场次与锁、发布 2 章 N 场，待确认 §12 决策后实施）。
+- **两章 · 完整弧光（已实现 2026-12-30）**：见 [docs/M4-WORKSHOP-ARC.md](M4-WORKSHOP-ARC.md)（2 章 × 2–3 场、3 次调用、草案 v2 `chapters[]`、hidden ending / revealPlan 映射、增删场次与锁、发布 2 章 N 场；真实模型 3 seed 冒烟见 `docs/audit/m4-workshop-arc-20261230.md`）。
 - **P2 / 后置**：多章多场长剧本、更多语言输出、图像 / 配音（仍后置）、按视角过滤与隐藏检查器（产品稳定后再评估，不承诺）、草稿分享、内容审核自动化。
 
 ## 14. 待确认决策（2026-12-30 评审通过，已定稿）
@@ -380,6 +380,7 @@
 - **实现**：`packages/engine/src/workshop.ts`（归一化 / 校验 / 隔离 / playable 兜底 / 公开预览）、`packages/server/src/workshop.ts`（抽卡 / 重抽合并 / 发布事务与幂等）、`packages/server/src/llm.ts`（`performWorkshopPremise? / performWorkshopTruth?` + 提示词 + 脚本化草案）、`packages/server/src/server.ts`（`/api/workshop/draw|redraw|validate|publish`）、`packages/web/src/workshop.tsx` + `styles.css`（五步流程、本地草稿、离开确认、四语言文案 `__t` / `i18n-en.ts` / glossary）、`manage.tsx`（剧本 `tags`、人物 `privateNotes`）、`App.tsx`（第 4 视图 `workshop` 与首页入口）、`types.ts`（`ScriptMeta.source / tags / workshop`）、`repo.ts`（`updateScriptMeta` 合并新字段）、`package.ts`（`SCRIPT_FIELDS` / manifest / 往返保留）。
 - **自动化**：`tests/m4-workshop.test.mts`（7 组：纯函数归一化；校验 / 隔离 / 引用 / playable / 可达性 warning；playable 兜底与预览、提示词；HTTP 抽卡 JSON + SSE + 重试 + 失败不落库 + 适配器缺失 501；重抽单区 + locks 保留 + 隐藏项锁 + 非法草案 400；校验端点 + 发布事务 / 幂等 / 方向校验 / 标签 PATCH；`.lspkg` 往返保留 source / tags / workshop）。`npm test`、`npm run typecheck`、`npm run build:web` 通过。
 - **真实模型实测与修正（2026-12-30）**：对 3 个 seed 直接调用真实模型两阶段生成，实测失败类型为：① 公开事实与隐藏事实同名 ref（已改为按集合命名空间判重 + 发布分集合 id 映射）；② 隐藏备注自然复用公开介绍短句（如「报房价一分不多收」）导致隔离误报（已改为最长连续公共子串 ≥6 字且覆盖隐藏文本 ≥60% 才判泄露；3 个 seed 重测 3/3 通过，约 47–50 秒/次）；③ 模型把地点 ref `l1` 写进 `relatedRefs / knownByRefs`（生成后 `sanitizeWorkshopHiddenRefs` 过滤为仅保留 cast ref，提示词明确 relatedRefs 只能填人物）；④ 公开区引用错误仅重试公开区（`workshopPublicRefErrors`）。另增「生成模型（可选）」输入与接口 `model?` 透传。
+- **追加（2026-12-30）：两章 · 完整弧光已实现**：按 [docs/M4-WORKSHOP-ARC.md](M4-WORKSHOP-ARC.md) 实现 draft v2（`public.chapters[]`、`hidden.ending`、`revealPlan.chapterRef/sceneRef`）、3 次调用（premise → `performWorkshopScenes` → truth）与 5 段进度、章节场次编辑器与增删场次、Step 3 仅 `playable ∩ 第一场 onstage`、发布 2 章 N 场（0 回合 0 事件）与 `workshop.ending/revealPlan` 映射、本地 v1 草稿自动迁移；真实模型 3 seed 冒烟通过（`docs/audit/m4-workshop-arc-20261230.md`，63–76 秒/次）。视图草案 schema 仍为 v2 统一 `chapters[]`。
 - **追加（2026-12-30 新反馈）：{{USER}} 占位符**：Step 1 念头输入与 Step 2 重抽方向下方显示提示（读取 `GET /api/settings/persona` 显示当前档案名字或「尚未填写」）；含 `{{USER}}` 时服务端用 `persona.name` 替换并确保生成可选（`playable`、第一场在场、不知道隐藏真相）角色（含兜底创建 / cast 满 5 替换）；单测覆盖替换、兜底、重抽方向、缺名字 / 过长 400、不含占位符不注入。
 - **追加（2026-12-30 新反馈）**：所有重抽（公开引子 / 人物 / 第一场 / 隐藏真相 / 整张）共用 Step 2 的「重抽方向（可选）」输入框，填写后随 `direction` 传给对应阶段模型作为本次微调写作方向（≤300 字符，校验失败 400），不改变隔离 / 引用 / 数量 / 锁定规则；重抽期间输入与按钮一起禁用。提示词测试与 HTTP 透传测试已覆盖。
 - **边界**：MVP 只做一章一场 + 0 回合 0 事件；不生成封面 / 开场回合；不防技术型读取（体验层软锁）；草稿只在本机 localStorage；真实模型冒烟（固定 3 个 seed + 人工复核）按 §11.2 另开任务执行。

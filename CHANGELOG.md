@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-30 · M4 剧本工坊「两章 · 完整弧光」
+
+- **需求**：启用第 1 步「两章 · 完整弧光」，从一章一场升级为两章 4–6 场的完整故事弧（起势 → 升级 / 反转 → 高潮 → 收束），含跨章隐藏真相与终局。
+- **实现**：草案统一升级 v2：`public.chapters[]`（2 章 × 每章 2–3 场，`arcStage` / `beat` / 地点 / 时间 / 氛围 / 目的 / 进出条件 / 在场 / 群像）、`hidden.ending { text, goal? }`、`revealPlan.chapterRef/sceneRef`、`checks.arc`；两章抽卡 3 次调用（`performWorkshopPremise → 新增 performWorkshopScenes → performWorkshopTruth`，SSE 加 `scenes` 阶段，缺 scenes 适配器 501，轻量仍 2 次）；校验章场数量、终章 resolution、ending 非空与可达性 warning、revealPlan 引用、隔离覆盖章场公开字段与 ending、第一场 ≥1 位 playable；`enforceWorkshopPlayable` 第一场 playable 兜底。重抽 `scene` 在两章模式只调 scenes 并支持章 / 场次字段锁、整场锁、ending 锁（场次数不一致重试后 422）；发布事务写 2 章 N 场（全局 order、全部 open、0 回合 0 事件），`ScriptMeta.workshop` 持久化 `ending` 与映射真实 chapterId/sceneId 的 `revealPlan`，返回 `chapterCount/sceneCount`，幂等与 `.lspkg` 往返保留。前端启用篇幅 chip 与两章 5 段进度 / 成本提示、章节与场次编辑器（增删场次 2–3）、终局与 revealPlan 章场编辑、Step 3 仅展示 `playable` 且第一场在场、Step 4 弧光检查项、完成页章场统计、localStorage v1 草稿自动迁移；`@` i18n 词表与 glossary 同步。新增 `tests/m4-workshop-arc.test.mts` 4 组、更新 `m4-workshop.test.mts` v2；真实模型 3 个 seed 冒烟全部通过（63–76 秒/次，报告 `docs/audit/m4-workshop-arc-20261230.md`）；`npm test`（144 项）/ `typecheck` / `build:web` 与浏览器两章流程验收通过。
+
 ## 2026-12-30 · 工坊支持 `{{USER}}` 占位符：用用户档案名字创建可扮演角色
 
 - **需求**：用户在提示词里写 `{{USER}}` 时，用用户档案（persona）中的名字创建一个可选（可扮演）角色。

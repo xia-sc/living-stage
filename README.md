@@ -9,7 +9,7 @@
 - 设计方案：[docs/DESIGN.md](docs/DESIGN.md)
 - 路线图：[ROADMAP.md](ROADMAP.md)
 - M1 UI 原型（已定稿）：[design/prototype/index.html](design/prototype/index.html)（说明见 [design/prototype/NOTES.md](design/prototype/NOTES.md)，设计系统见 `design-system/living-stage/`）
-- M4 剧本工坊（MVP 已实现）：[docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md)、[design/prototype/m4-workshop.html](design/prototype/m4-workshop.html)（新设计图不覆盖 M1 原型）；「两章 · 完整弧光」规划稿：[docs/M4-WORKSHOP-ARC.md](docs/M4-WORKSHOP-ARC.md)（未实现，待确认决策）
+- M4 剧本工坊（MVP + 「两章 · 完整弧光」已实现）：[docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md)、[docs/M4-WORKSHOP-ARC.md](docs/M4-WORKSHOP-ARC.md)、[design/prototype/m4-workshop.html](design/prototype/m4-workshop.html)（新设计图不覆盖 M1 原型）
 - 项目规矩（含借鉴边界与版权红线）：[AGENTS.md](AGENTS.md)
 - 来源重合审计记录：[docs/audit/2026-12-29-st-overlap.md](docs/audit/2026-12-29-st-overlap.md)（M0 基线；扩展扫描后的最新基线由集成收尾写入 `docs/audit/`）
 - 代码审计与修复记录（2026-12-30）：[docs/audit/2026-12-30-code-audit.md](docs/audit/2026-12-30-code-audit.md)、[CHANGELOG.md](CHANGELOG.md)
@@ -27,7 +27,7 @@
 - **导入包完整性**：`.lspkg` 清单必须覆盖预期文件、未知/未列文件（含 `persona.json`）拒绝；解压前按条目原始大小累计限量，防压缩炸弹。
 - **文档与工程**：`npm run typecheck` 覆盖 `packages`、`tests`、`scripts`；来源审计扩展扫描 ST 的 `public/scripts`、`public/locales`、`public/css`、`public/lib`、`src`、`default`、`tests`（跳过二进制与 >2MB 文件）；`data/` 整目录不入库。
 
-## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；**UI 国际化（中文 / English）已完成**；**M4 剧本工坊 MVP 已完成**（五步流程 / 公开隐藏隔离 / playable 约束 / 本地草稿 / 事务发布，见 [docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md) 与 [docs/audit/m4-workshop-design-review-20261230.md](docs/audit/m4-workshop-design-review-20261230.md)）；剩余后置项：防技术型剧透后置项（产品稳定后再评估）+ 原有后置
+## 当前状态：M1、M2、M3 已全部完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX 角色卡、输出后处理 / 快捷指令 / 演出配置模板 / 主题、严格知识模式、连续自动演出、人工评审 10 轮）；**UI 国际化（中文 / English）已完成**；**M4 剧本工坊 MVP + 「两章 · 完整弧光」已完成**（五步流程 / 公开隐藏隔离 / playable 约束 / 本地草稿 / 事务发布；两章模式 3 次调用、2 章 2–3 场/章、终局真相，见 [docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md)、[docs/M4-WORKSHOP-ARC.md](docs/M4-WORKSHOP-ARC.md)、[docs/audit/m4-workshop-design-review-20261230.md](docs/audit/m4-workshop-design-review-20261230.md) 与 [docs/audit/m4-workshop-arc-20261230.md](docs/audit/m4-workshop-arc-20261230.md)）；剩余后置项：防技术型剧透后置项（产品稳定后再评估）+ 原有后置
 
 ## UI 语言（中文 / English）
 

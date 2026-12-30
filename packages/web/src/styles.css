@@ -826,6 +826,11 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .ws-root input, .ws-root textarea, .ws-root select { width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; }
 .ws-root textarea { resize: vertical; min-height: 54px; line-height: 1.55; }
 .ws-root input:focus-visible, .ws-root textarea:focus-visible, .ws-root select:focus-visible, .ws-root button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.ws-chapter-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
+.ws-chapter-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.ws-scene-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.ws-scene-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-reveal-arc { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ws-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .ws-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .ws-row-2 { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: 10px; }

@@ -1,7 +1,7 @@
 // LLM 适配器接口：主演出（stage）与场记（scribe）两次独立调用；真适配器走 OpenAI 兼容接口，假适配器用于测试。
 import type { CharacterState, Delta, SceneMeta, StageBlock, ScriptMeta } from "../../engine/src/types.ts";
 import type { WorldState } from "../../engine/src/state.ts";
-import type { WorkshopSeed, WorkshopPublicDraft, WorkshopHiddenDraft } from "../../engine/src/workshop.ts";
+import type { WorkshopSeed, WorkshopPublicDraft, WorkshopHiddenDraft, WorkshopChapterDraft } from "../../engine/src/workshop.ts";
 
 export interface StageRequest {
   script: ScriptMeta; scene: SceneMeta; systemText: string; userInput: string; speaker: string;
@@ -58,6 +58,8 @@ export interface WorkshopPremiseRequest { seed: WorkshopSeed; section?: "all" | 
 export interface WorkshopPremiseResponse { data: unknown; raw?: string; usage?: TokenUsage }
 export interface WorkshopTruthRequest { seed: WorkshopSeed; section?: "all" | "hidden"; publicDraft: WorkshopPublicDraft; currentHidden?: WorkshopHiddenDraft; model?: string; direction?: string; userName?: string }
 export interface WorkshopTruthResponse { data: unknown; raw?: string; usage?: TokenUsage }
+export interface WorkshopScenesRequest { seed: WorkshopSeed; publicDraft: WorkshopPublicDraft; currentChapters?: WorkshopChapterDraft[]; model?: string; direction?: string; userName?: string }
+export interface WorkshopScenesResponse { data: unknown; raw?: string; usage?: TokenUsage }
 
 export interface LLMAdapter {
   readonly name: string;
@@ -76,8 +78,10 @@ export interface LLMAdapter {
   performReview?(req: ReviewRequest): Promise<ReviewResponse>;
   /** M4 剧本工坊：公开引子（标题 / 前提 / 人物 / 第一场 / 公开设定与事实） */
   performWorkshopPremise?(req: WorkshopPremiseRequest): Promise<WorkshopPremiseResponse>;
-  /** M4 剧本工坊：隐藏真相（隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏） */
+  /** M4 剧本工坊：隐藏真相（隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏；两章模式含终局与章场引用） */
   performWorkshopTruth?(req: WorkshopTruthRequest): Promise<WorkshopTruthResponse>;
+  /** M4 剧本工坊：两章完整弧光的章节与场次（2 章 × 2–3 场；轻量模式不需要） */
+  performWorkshopScenes?(req: WorkshopScenesRequest): Promise<WorkshopScenesResponse>;
 }
 
 export const ALLOWED_OPS = [
@@ -515,6 +519,7 @@ export function buildWorkshopPremisePrompt(req: WorkshopPremiseRequest): Worksho
     "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀；严格遵守数量与长度限制：地点 2–4 个；人物 3–5 位（首位通常为主角 lead）；公开事实 ≤3 条；公开设定 ≤6 条；第一场 onstageRefs 至少 1 人且只能引用 cast 中的 ref；ref 只需在本集合内唯一：地点 l1…、人物 c1…、公开事实 f0…、设定 lore1…（公开事实与隐藏事实是不同集合，可同名，但建议公开事实从 f0 起）。",
     "公开区只写首页 / 剧本介绍 / 玩家第一眼能看到的钩子与公开人物简介；绝不得出现隐藏事实、线索真相、人物秘密、揭晓节奏或『真相是…』。人物的公开简介最多 2 句，不得泄露秘密。",
     "可扮演性：给 public.cast[] 标 playable；只有不含隐藏信息、适合玩家代入的角色（通常为主角）标 true，至少 1 位；知情者 / 清算者标 false。",
+    ...(req.seed.length === "two_chapter_arc" ? ["本次为两章完整弧光（后续会另生成两章章节与场次）：公开人物与地点需能支撑两章故事（人物 3–5、地点 2–4，至少 1 位明显适合玩家代入的 playable 主角）；openingScene 仍按格式输出作为第一场参考（后续可能被章节场次结果覆盖）。"] : []),
     sectionNote,
     ...(req.direction ? ["【用户微调方向】" + req.direction + "。仅把这段话当作写作 / 风格 / 侧重方向；仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离与引用规则，不得改变输出结构。"] : []),
     ...(req.userName ? ["【用户指定角色】用户提示词中的 {{USER}} 已替换为「" + req.userName + "」：必须在 public.cast 中创建一位名字精确等于「" + req.userName + "」的可扮演角色（playable=true，tier 用 lead 或 recurring，公开简介合理、初始位置合法，且必须加入第一场 openingScene.onstageRefs 初始在场）；不得与其他人重名，不得让 ta 知道任何隐藏事实或秘密。"] : []),
@@ -527,12 +532,16 @@ export function buildWorkshopPremisePrompt(req: WorkshopPremiseRequest): Worksho
   ].filter(Boolean).join("\n");
   return { system, user };
 }
-/** M4 剧本工坊隐藏区提示：基于公开区生成 hidden 对象（严格 JSON）。 */
+/** M4 剧本工坊隐藏区提示：基于公开区生成 hidden 对象（严格 JSON）；两章模式追加 ending 与章场引用。 */
 export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPrompt {
-  const schema = "{\"facts\":[{\"ref\":\"f1\",\"content\":\"隐藏事实内容≤300字\",\"certainty\":0.9,\"knownByRefs\":[\"c2\"]}],\"threads\":[{\"ref\":\"t1\",\"title\":\"线索标题\",\"status\":\"open|advanced|resolved|abandoned\",\"note\":\"线索真相备注≤300字\",\"relatedRefs\":[\"c1\",\"c2\"]}],\"secrets\":[{\"ref\":\"s1\",\"subjectRef\":\"c2\",\"text\":\"人物秘密≤300字\",\"knownByRefs\":[\"c3\"]}],\"revealPlan\":[{\"stage\":\"hook|mid|twist\",\"text\":\"揭晓节奏≤200字\"}]}";
+  const isArc = req.seed.length === "two_chapter_arc";
+  const schema = isArc
+    ? "{\"facts\":[{\"ref\":\"f1\",\"content\":\"隐藏事实内容≤300字\",\"certainty\":0.9,\"knownByRefs\":[\"c2\"]}],\"threads\":[{\"ref\":\"t1\",\"title\":\"线索标题\",\"status\":\"open|advanced|resolved|abandoned\",\"note\":\"线索真相备注≤300字\",\"relatedRefs\":[\"c1\",\"c2\"]}],\"secrets\":[{\"ref\":\"s1\",\"subjectRef\":\"c2\",\"text\":\"人物秘密≤300字\",\"knownByRefs\":[\"c3\"]}],\"revealPlan\":[{\"stage\":\"hook|mid|twist|resolution\",\"text\":\"揭晓节奏≤200字\",\"chapterRef\":\"ch1\",\"sceneRef\":\"s1\"}],\"ending\":{\"text\":\"终局真相 / 真正结局≤600字\",\"goal\":\"玩家可感知的收束方向≤200字（可选）\"}}"
+    : "{\"facts\":[{\"ref\":\"f1\",\"content\":\"隐藏事实内容≤300字\",\"certainty\":0.9,\"knownByRefs\":[\"c2\"]}],\"threads\":[{\"ref\":\"t1\",\"title\":\"线索标题\",\"status\":\"open|advanced|resolved|abandoned\",\"note\":\"线索真相备注≤300字\",\"relatedRefs\":[\"c1\",\"c2\"]}],\"secrets\":[{\"ref\":\"s1\",\"subjectRef\":\"c2\",\"text\":\"人物秘密≤300字\",\"knownByRefs\":[\"c3\"]}],\"revealPlan\":[{\"stage\":\"hook|mid|twist\",\"text\":\"揭晓节奏≤200字\"}]}";
   const system = [
     "你是互动叙事剧本的工坊编剧：基于给定的公开引子，创作这部原创短篇互动剧本的『隐藏真相』。必须原创，不模仿 / 不引用任何现有作品、角色、IP、真实人物。",
     "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。隐藏事实 1–5 条；线索 ≤4 条；人物秘密 ≤5 条；揭晓节奏 ≤4 条；所有 ref 唯一（f1/f2、t1、s1），人物引用只能用公开区中已有的 cast ref。",
+    ...(isArc ? ["两章完整弧光：hidden.revealPlan 至少 2 条，并用 chapterRef / sceneRef 指向 public.chapters 中已有的 ch1 / ch2 与场次 ref（s1..）；必须输出 hidden.ending.text（终局真相 / 真正结局，≤600 字）与可选 hidden.ending.goal（玩家可感知的收束方向）；终局关键必须同时落入至少一条隐藏事实的 knownByRefs（由某 NPC 知道）或线索 note / 人物秘密中，避免主演出无从得知结局。"] : []),
     "隔离：隐藏区写真相、谁知道什么、线索备注、人物秘密、揭晓节奏；不得与公开区出现同一段未公开文本（公开区已有的人物名 / 地名可以出现）。",
     "知识边界：knownByRefs 只列应当知道该隐藏事实 / 秘密的 NPC（可为空 / 无人知道），且不得包含任何 playable=true 的角色；subjectRef 是秘密关于谁，可以是 playable 角色（但 ta 不知情）；playable 的角色不能知道任何隐藏事实或秘密。尽量让每条隐藏事实至少被一位 NPC 知道，或在线索备注 / 人物秘密 / 揭晓节奏中提到它。",
     "引用规则：knownByRefs、subjectRef、relatedRefs 只能填人物 cast 的 ref（c1、c2…），绝不能填地点 ref（l1…）或设定 ref；relatedRefs 表示关联人物不是地点。",
@@ -550,6 +559,55 @@ export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPro
     "【输出 JSON 结构】" + schema,
   ].filter(Boolean).join("\n");
   return { system, user };
+}
+/** M4 剧本工坊两章完整弧光：章节与场次提示（严格 JSON，2 章 × 2–3 场）。 */
+export function buildWorkshopScenesPrompt(req: WorkshopScenesRequest): WorkshopPrompt {
+  const pub = req.publicDraft;
+  const castList = pub.cast.map(c => c.ref + "=" + c.name + (c.playable ? "（playable）" : "") + "@" + (c.initialLocationRef || "?")).join("；");
+  const locList = pub.locations.map(l => l.ref + "=" + l.name).join("；");
+  const redraw = req.currentChapters
+    ? "本次是局部重抽：请保持与现有草案相同的章节数（2 章）、每章场次数与章节 / 场次 ref（ch1/ch2 与 s1..）；只重新生成场次内容（未锁定的字段），不要改变引用关系。现有草案：\n" + JSON.stringify(req.currentChapters)
+    : "生成完整两章章节与场次。";
+  const schema = "{\"chapters\":[{\"ref\":\"ch1\",\"title\":\"第一章标题≤40字\",\"goal\":\"本章目的≤200字\",\"synopsis\":\"公开向梗概≤400字（不写反转与真相）\",\"arcStage\":\"setup|rising|turn|climax|resolution\",\"scenes\":[{\"ref\":\"s1\",\"title\":\"场名≤40字\",\"locationRef\":\"l1\",\"time\":\"时间\",\"mood\":\"氛围\",\"beat\":\"hook|setup|turn|climax|resolution\",\"goal\":\"本场目的≤200字\",\"entryCondition\":\"\",\"exitCondition\":\"\",\"onstageRefs\":[\"c1\",\"c2\"],\"ensemble\":[\"群像文本\"]}]}]}";
+  const system = [
+    "你是互动叙事剧本的工坊编剧：基于给定的公开引子，为一部两章完整弧光的原创短篇互动剧本生成『章节与场次』结构。必须原创，不模仿 / 不引用任何现有作品、角色、IP、真实人物。",
+    "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀；结构为 {\"chapters\":[...]}。必须恰好 2 章（ch1 / ch2），每章 2–3 场，总场次 4–6；场次 ref 全局唯一（s1..sN），章节 ref 固定 ch1 / ch2。",
+    "两章弧光：第一章起势 / 引入冲突 / 第一次转折（arcStage 用 setup 或 rising，场次 beat 可用 hook / setup / turn）；第二章升级 / 高潮 / 收束（arcStage 用 climax 或 resolution，最后一场 beat 必须是 resolution，可有一场 climax 在它之前）。每一章必须有明确目的与公开向梗概。",
+    "引用规则：locationRef 只能填公开区已有地点 ref（" + locList + "）；onstageRefs / ensemble 中的人物只能使用已有 cast ref（" + castList + "）；每场 onstageRefs 至少 1 人；第一场 must 包含至少 1 位 playable 角色" + (req.userName ? "，且必须包含用户指定角色「" + req.userName + "」" : "") + "；不得编造不存在的 ref。",
+    "公开向：章标题 / 目标 / 公开梗概与场次各字段都会对玩家可见，只写钩子与收束方向，不得出现隐藏真相、反转、终局答案或「真相是…」。",
+    redraw,
+    ...(req.direction ? ["【用户微调方向】" + req.direction + "。仅把这段话当作写作 / 节奏 / 侧重方向；仍必须严格遵守上面的 JSON 格式、数量、长度、公开 / 隐藏隔离与引用规则，不得改变输出结构。"] : []),
+    ...(req.userName ? ["【用户指定角色】「" + req.userName + "」是用户指定的可扮演角色（playable=true）：第一场与至少一场后续场次应合理安排 ta 的在场，至少第一场 onstageRefs 必须包含 ta。"] : []),
+    langLine(req.seed),
+  ].join("\n");
+  const user = [
+    seedLine(req.seed),
+    "【公开区基底】\n" + JSON.stringify({ title: pub.title, premise: pub.premise, intro: pub.intro, locations: pub.locations.map(l => ({ ref: l.ref, name: l.name, description: l.description })), cast: pub.cast.map(c => ({ ref: c.ref, name: c.name, role: c.role, publicBio: c.publicBio, playable: c.playable, initialLocationRef: c.initialLocationRef })), openingScene: pub.chapters?.[0]?.scenes?.[0] }),
+    "【输出 JSON 结构】" + schema,
+  ].join("\n");
+  return { system, user };
+}
+/** M4 剧本工坊可选的章节 / 场次脚本化数据（两章模式测试与演示用）。 */
+export function scriptedWorkshopChaptersData(): Record<string, unknown> {
+  return {
+    chapters: [
+      {
+        ref: "ch1", title: "第一章 · 退潮", goal: "确认钟声来源并找到账簿线索", synopsis: "退潮时分，沈砚来到钟楼，守钟人白禾守在门前；三声钟响之后，柜台钥匙出现在众人眼前。", arcStage: "setup",
+        scenes: [
+          { ref: "s1", title: "潮汐钟楼", locationRef: "l1", time: "退潮时分", mood: "潮冷", beat: "hook", goal: "与守钟人交谈并确认钟声异样", entryCondition: "", exitCondition: "取得进入钟楼中层的许可", onstageRefs: ["c1", "c2"], ensemble: ["码头船工"] },
+          { ref: "s2", title: "钟楼中层", locationRef: "l1", time: "入夜", mood: "压抑", beat: "turn", goal: "搜查零件柜并找到失踪账簿的线索", entryCondition: "从白禾处得到钥匙", exitCondition: "账簿下落指向码头账房", onstageRefs: ["c1", "c2"], ensemble: [] },
+        ],
+      },
+      {
+        ref: "ch2", title: "第二章 · 潮落", goal: "在码头账房对质并揭开地契真相", synopsis: "线索把沈砚引向码头账房；账簿与地契拼出旧案全貌，退潮的钟声终于有了答案。", arcStage: "resolution",
+        scenes: [
+          { ref: "s3", title: "码头账房", locationRef: "l2", time: "深夜", mood: "紧绷", beat: "turn", goal: "向陆晚舟核对旧账与地契", entryCondition: "带着账簿线索抵达账房", exitCondition: "陆晚舟承认地契存在", onstageRefs: ["c1", "c3"], ensemble: [] },
+          { ref: "s4", title: "账房对峙", locationRef: "l2", time: "深夜", mood: "激烈", beat: "climax", goal: "在账房对峙中揭开地契归属", entryCondition: "陆晚舟承认地契存在", exitCondition: "真相摆上桌面", onstageRefs: ["c1", "c3"], ensemble: [] },
+          { ref: "s5", title: "潮落后的清晨", locationRef: "l1", time: "清晨", mood: "平静", beat: "resolution", goal: "决定如何公开真相并收束旧案", entryCondition: "地契真相已经揭开", exitCondition: "旧案尘埃落定", onstageRefs: ["c1", "c2"], ensemble: ["码头船工"] },
+        ],
+      },
+    ],
+  };
 }
 /** OpenAI 适配器：单次调用 + 90s 超时；JSON 解析失败抛错由上层重试 / 422。 */
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
@@ -649,6 +707,20 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
         return { data, raw: result.content, usage: result.usage };
       } finally { clearTimeout(timer); }
     },
+    async performWorkshopScenes(req) {
+      const prompt = buildWorkshopScenesPrompt(req);
+      const model = req.model || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 90000);
+      try {
+        const result = await callChat(cfg, model, [
+          { role: "system", content: prompt.system },
+          { role: "user", content: prompt.user },
+        ], 0.7, ctrl.signal);
+        const data = parseDirectorJson(result.content);
+        if (!data) throw new Error("剧本工坊章节场次输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+        return { data, raw: result.content, usage: result.usage };
+      } finally { clearTimeout(timer); }
+    },
     async performScribe(req) {
       const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
       const factList = Object.entries(req.state.facts).map(([id, f]) => id + "=" + f.content).join("；") || "（暂无）";
@@ -709,8 +781,8 @@ export function scriptedWorkshopPremiseData(): Record<string, unknown> {
     starterFacts: [{ ref: "f0", content: "潮水退去后钟楼会响三声", certainty: 0.9 }],
   };
 }
-export function scriptedWorkshopHiddenData(): Record<string, unknown> {
-  return {
+export function scriptedWorkshopHiddenData(arc = false): Record<string, unknown> {
+  const base: Record<string, unknown> = {
     facts: [
       { ref: "f1", content: "账簿被藏在钟楼中层的零件柜里", certainty: 0.9, knownByRefs: ["c2"] },
       { ref: "f2", content: "钟楼地基下埋着前朝的地契", certainty: 0.8, knownByRefs: ["c3"] },
@@ -727,6 +799,16 @@ export function scriptedWorkshopHiddenData(): Record<string, unknown> {
       { stage: "twist", text: "地契上的签名指向陆家" },
     ],
   };
+  if (arc) {
+    base.revealPlan = [
+      { stage: "hook", text: "退潮时钟声比平日多响了一下", chapterRef: "ch1", sceneRef: "s1" },
+      { stage: "mid", text: "无灯船靠岸与零件柜里的旧纸", chapterRef: "ch1", sceneRef: "s2" },
+      { stage: "twist", text: "地契上的签名指向陆家", chapterRef: "ch2", sceneRef: "s4" },
+      { stage: "resolution", text: "码头账房的对质揭开旧案全貌", chapterRef: "ch2", sceneRef: "s4" },
+    ];
+    base.ending = { text: "钟楼地基下埋着前朝的地契，陆家想借退潮钟声掩盖旧案。", goal: "让账簿与地契真相公之于众，结束旧案。" };
+  }
+  return base;
 }
 
 export interface ScriptedResponse { blocks?: StageBlock[]; operations?: unknown[]; failStage?: string; failScribe?: string; summary?: string; failSummary?: string }
@@ -760,6 +842,7 @@ export function scriptedAdapter(dir: ScriptDir): LLMAdapter {
       return { options: [{ text: "（脚本化）观察周围的动静", cost: "可能错过别处的线索" }, { text: "（脚本化）追问身边的人", cost: "可能暴露你的意图" }] };
     },
     async performWorkshopPremise() { return { data: scriptedWorkshopPremiseData() }; },
-    async performWorkshopTruth() { return { data: scriptedWorkshopHiddenData() }; },
+    async performWorkshopTruth(req) { return { data: scriptedWorkshopHiddenData(req.seed.length === "two_chapter_arc") }; },
+    async performWorkshopScenes() { return { data: scriptedWorkshopChaptersData() }; },
   };
 }

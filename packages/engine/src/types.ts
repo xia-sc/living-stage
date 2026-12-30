@@ -40,7 +40,7 @@ export interface SummaryMeta {
 
 /** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
 export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
-export interface WorkshopMeta { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean }
+export interface WorkshopMeta { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean; ending?: { text: string; goal?: string }; revealPlan?: { stage: string; text: string; chapterId?: string; sceneId?: string }[] }
 export interface ScriptMeta {
   id: string; title: string; premise: string; intro?: string;
   /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string;

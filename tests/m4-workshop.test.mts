@@ -9,7 +9,7 @@ import {
 import type { LLMAdapter, WorkshopPremiseRequest, WorkshopTruthRequest } from "../packages/server/src/llm.ts";
 import {
   normalizeWorkshopSeed, normalizePublicDraft, normalizeHiddenDraft, validateWorkshopDraft, detectPublicLeak, enforceWorkshopPlayable,
-  buildWorkshopPublicPreview, cloneWorkshopDraft, sanitizeWorkshopHiddenRefs, workshopPublicRefErrors, type WorkshopDraft, type WorkshopSeed,
+  buildWorkshopPublicPreview, cloneWorkshopDraft, sanitizeWorkshopHiddenRefs, workshopPublicRefErrors, firstSceneOf, type WorkshopDraft, type WorkshopSeed,
 } from "../packages/engine/src/workshop.ts";
 import type { Server } from "node:http";
 
@@ -19,7 +19,7 @@ function seedOf(over?: Partial<WorkshopSeed>): WorkshopSeed {
 function fixtureDraft(draftId = "wd-test-1"): WorkshopDraft {
   const pub = normalizePublicDraft(scriptedWorkshopPremiseData())!;
   const hidden = normalizeHiddenDraft(scriptedWorkshopHiddenData())!;
-  return enforceWorkshopPlayable({ version: 1, draftId, seed: seedOf(), public: pub, hidden });
+  return enforceWorkshopPlayable({ version: 2, draftId, seed: seedOf(), public: pub, hidden });
 }
 const premiseCalls: WorkshopPremiseRequest[] = [];
 const truthCalls: WorkshopTruthRequest[] = [];
@@ -65,7 +65,7 @@ test("M4 ① 纯函数：seed / 公开区 / 隐藏区归一化与长度截断、
   assert.equal(normalizeWorkshopSeed({ rating: "adult" }), null); assert.equal(normalizeWorkshopSeed({ genres: [1] }), null); assert.equal(normalizeWorkshopSeed("x"), null);
   const pubRaw = scriptedWorkshopPremiseData() as any;
   const pub = normalizePublicDraft(pubRaw)!;
-  assert.equal(pub.cast.length, 3); assert.equal(pub.openingScene.locationRef, "l1");
+  assert.equal(pub.cast.length, 3); assert.equal(firstSceneOf(pub)!.locationRef, "l1"); assert.equal(pub.chapters.length, 1); assert.equal(pub.chapters[0]!.scenes.length, 1);
   assert.equal(normalizePublicDraft({ ...pubRaw, cast: pubRaw.cast.slice(0, 2) }), null, "人物 3–5 位");
   assert.equal(normalizePublicDraft({ ...pubRaw, locations: pubRaw.locations.slice(0, 1) }), null, "地点 2–4 个");
   const longTitle = normalizePublicDraft({ ...pubRaw, title: "题".repeat(80), cast: [{ ...pubRaw.cast[0], name: "名".repeat(30) }, ...pubRaw.cast.slice(1)] })!;
@@ -113,7 +113,7 @@ test("M4 ② 校验与隔离：引用 / 数量 / 长度 / playable 约束；人�
   shared2.hidden.secrets[0]!.text = "柳三娘捧红布包来，嘴上说退，心里是想赎，要讨回的是当年当掉的一对嫁妆银镯。她是南门第三户的体面人，丢不起当过的脸。";
   assert.equal(detectPublicLeak(shared2), false);
   // 引用非法
-  const badRef = cloneWorkshopDraft(d); badRef.public.openingScene.onstageRefs.push("c9");
+  const badRef = cloneWorkshopDraft(d); firstSceneOf(badRef.public)!.onstageRefs.push("c9");
   const br = validateWorkshopDraft(badRef, {});
   assert.equal(br.ok, false); assert.equal(br.checks.references, false);
   // playable：不得知情
@@ -136,8 +136,8 @@ test("M4 ② 校验与隔离：引用 / 数量 / 长度 / playable 约束；人�
   assert.deepEqual(cleaned.threads[0]!.relatedRefs, ["c1"]);
   assert.deepEqual(cleaned.facts[0]!.knownByRefs, ["c2"]);
   const badPub = cloneWorkshopDraft(fixtureDraft());
-  badPub.public.openingScene.locationRef = "l9";
-  assert.ok(workshopPublicRefErrors(badPub.public).some(e => e.includes("第一场地点")));
+  firstSceneOf(badPub.public)!.locationRef = "l9";
+  assert.ok(workshopPublicRefErrors(badPub.public).some(e => e.includes("地点引用了不存在的地点")));
   badPub.public.cast[0]!.initialLocationRef = "l9";
   assert.ok(workshopPublicRefErrors(badPub.public).some(e => e.includes("初始位置")));
   // 可达性 warning（非阻断）：无人知道且未被提及
@@ -172,7 +172,7 @@ test("M4 ③ playable 确定性兜底与公开预览", () => {
   const preview = buildWorkshopPublicPreview(d);
   const text = JSON.stringify(preview);
   assert.ok(!text.includes(d.hidden.facts[0]!.content) && !("hidden" in preview));
-  assert.deepEqual(Object.keys(preview).sort(), ["cast", "intro", "locations", "narratorTone", "openingScene", "premise", "rules", "starterFacts", "starterLore", "style", "tags", "title"].sort());
+  assert.deepEqual(Object.keys(preview).sort(), ["cast", "chapters", "intro", "locations", "narratorTone", "premise", "rules", "starterFacts", "starterLore", "style", "tags", "title"].sort());
   // 提示词：公开 / 隐藏分离、原创、语言、局部重抽 ref 稳定
   const seed = seedOf({ language: "en" });
   const pp = buildWorkshopPremisePrompt({ seed, currentPublic: d.public, section: "cast" });
@@ -304,7 +304,7 @@ test("M4 ⑥ 校验端点 + 发布事务：1 章 1 场、knows / privateNotes / 
   const draft = fixtureDraft("wd-publish-1");
   const val = await call("POST", "/api/workshop/validate", { draft, myCharacterRef: "c1", mode: "immersive" });
   assert.equal(val.status, 200, val.text); assert.equal(val.json.ok, true); assert.equal(val.json.publicLeak, false);
-  assert.deepEqual(val.json.checks, { isolation: true, references: true, scene: true, cast: true, knowledge: true });
+  assert.deepEqual(val.json.checks, { isolation: true, references: true, scene: true, cast: true, knowledge: true, arc: true });
   const badVal = await call("POST", "/api/workshop/validate", { draft, myCharacterRef: "c2", mode: "immersive" });
   assert.equal(badVal.json.ok, false); assert.equal(badVal.json.checks.cast, false);
   const before = repo.listScripts().length;
@@ -378,7 +378,7 @@ test("M4 ⑦ .lspkg 往返保留 source / tags / workshop；0 回合导入后可
   const files = unzipSync(bytes);
   const scriptJson = JSON.parse(strFromU8(files["script.json"]!));
   assert.equal(scriptJson.source, "workshop"); assert.deepEqual(scriptJson.tags, ["海港", "悬疑"]);
-  assert.equal(scriptJson.workshop.draftId, "wd-pkg-1"); assert.equal(scriptJson.workshop.draftVersion, 1);
+  assert.equal(scriptJson.workshop.draftId, "wd-pkg-1"); assert.equal(scriptJson.workshop.draftVersion, 2);
   const manifest = JSON.parse(strFromU8(files["manifest.json"]!));
   assert.equal(manifest.source, "workshop");
   const impRes = await fetch(base + "/api/scripts/import/package", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: Buffer.from(bytes) });
@@ -443,7 +443,7 @@ test("M4 ⑨ {{USER}} 占位符：使用用户档案名字替换提示词并创�
   assert.ok(r.json.draft.seed.idea.includes("阿澈"));
   const userChar = r.json.draft.public.cast.find((c: any) => c.name === "阿澈");
   assert.ok(userChar, "兜底创建用户角色"); assert.equal(userChar.playable, true);
-  assert.ok(r.json.draft.public.openingScene.onstageRefs.includes(userChar.ref), "用户角色第一场初始在场");
+  assert.ok(firstSceneOf(r.json.draft.public)!.onstageRefs.includes(userChar.ref), "用户角色第一场初始在场");
   assert.ok(r.json.draft.public.cast.length <= 5);
   assert.ok(!r.json.draft.hidden.facts.some((f: any) => f.knownByRefs.includes(userChar.ref)), "用户角色不持有隐藏事实");
   assert.ok(!r.json.draft.hidden.secrets.some((s: any) => s.knownByRefs.includes(userChar.ref)), "用户角色不知晓秘密");
@@ -461,7 +461,7 @@ test("M4 ⑨ {{USER}} 占位符：使用用户档案名字替换提示词并创�
   assert.equal(rd.status, 200, rd.text);
   assert.equal(premiseCalls[0]!.userName, "阿澈"); assert.ok((premiseCalls[0]!.direction || "").includes("阿澈") && !(premiseCalls[0]!.direction || "").includes("{{USER}}"));
   const rdChar = rd.json.draft.public.cast.find((c: any) => c.name === "阿澈");
-  assert.ok(rdChar && rdChar.playable === true && rd.json.draft.public.openingScene.onstageRefs.includes(rdChar.ref));
+  assert.ok(rdChar && rdChar.playable === true && firstSceneOf(rd.json.draft.public)!.onstageRefs.includes(rdChar.ref));
   const rdHidden = await call("POST", "/api/workshop/redraw", { draft: rd.json.draft, section: "hidden", locks: [], direction: "让 {{USER}} 更显眼" });
   assert.equal(rdHidden.status, 200, rdHidden.text);
   assert.ok((truthCalls[truthCalls.length - 1]!.direction || "").includes("阿澈") && truthCalls[truthCalls.length - 1]!.userName === "阿澈");

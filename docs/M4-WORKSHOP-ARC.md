@@ -1,7 +1,7 @@
 # M4 剧本工坊 ·「两章 · 完整弧光」规划稿
 
-> 状态：**规划已确认（2026-12-30），待实现**。对应原型第 1 步灰置的「两章 · 完整弧光（规划中）」chip。
-> 依赖：M4 剧本工坊 MVP（`docs/M4-WORKSHOP.md`，已实现）+ M2 摘要 / 动态章节导演（M3-A）。§12 十项决策已由产品 owner 确认（按本稿建议执行）。
+> 状态：**已实现（2026-12-30）**。对应第 1 步「两章 · 完整弧光」chip（已启用）。
+> 依赖：M4 剧本工坊 MVP（`docs/M4-WORKSHOP.md`，已实现）+ M2 摘要 / 动态章节导演（M3-A）。§12 十项决策已由产品 owner 确认（按本稿建议执行）。实现记录见 §14。
 
 ## 1. 一句话与边界
 
@@ -248,3 +248,14 @@ MVP 的 `public.openingScene` 单场结构升级为章节数组。草案 `versio
 | 本地草稿 v1 不兼容 | 一次性 v1→v2 转换；解析失败提示并丢弃；不要求服务端兼容旧版本 |
 | 成本 / 等待加倍导致流失 | 仅用户主动选两章才 3 次调用；进度 5 段 + 阶段说明 + 可取消 / 后台继续；轻量默认不变 |
 | 范围蔓延 | 本期严格限定两章 / 4–6 场 / 无正文；三章、多结局、自动演出不纳入 |
+
+## 14. 实现记录与验收（2026-12-30）
+
+- **实现**：
+  - `packages/engine/src/workshop.ts`：draft v2（`version: 2`、`seed.length: one_chapter_one_scene | two_chapter_arc`、`public.chapters[]`、`hidden.ending`、`revealPlan.chapterRef/sceneRef`、`checks.arc`）；`normalizeChaptersDraft`（2 章 × 每章 2–3 场、ref 规范 `ch1/ch2` 与 `s1..s6`）、`normalizePublicDraft`（兼容 premise 的 openingScene 包装与 chapters）、`firstSceneOf`、两章校验（章场数量、beat / arcStage、ending、revealPlan 引用、隔离覆盖章节 / 场次公开字段与 ending、第一场 ≥1 位 playable、ending 可达性 warning）、`enforceWorkshopPlayable` 第一场 playable 兜底。
+  - `packages/server/src/llm.ts`：`performWorkshopScenes?`、`buildWorkshopScenesPrompt`、两章版 `buildWorkshopTruthPrompt`（ending + 章场引用）、premise 两章提示、`scriptedWorkshopChaptersData` / `scriptedWorkshopHiddenData(arc)`。
+  - `packages/server/src/workshop.ts`：`drawWorkshopDraft` 两章 3 阶段（`premise → scenes → truth`，阶段重试、场景结构错误重试 scenes）、`redrawWorkshopDraft`（两章 scene 重抽只调 scenes；章节 / 场次字段锁、整场锁、hidden ending 锁；场次数不一致 422）、`publishWorkshopDraft`（2 章 N 场、全局 order、`ScriptMeta.workshop.ending / revealPlan` 映射真实 chapterId / sceneId、返回 `chapterCount / sceneCount`、幂等、`.lspkg` 往返保留）。
+  - `packages/web/src/workshop.tsx` / `styles.css`：第 1 步篇幅 chip 可选与成本提示；两章 5 段进度与动态状态行；章节与场次编辑器（章标题 / 目标 / 梗概 / 结构角色，场次 beat / 增删 2–3 场）；隐藏区终局真相与 revealPlan 章场选择；Step 3 仅展示 `playable` 且第一场在场角色；Step 4 弧光检查项与章场计数；完成页章场统计；本地草稿 v1→v2 自动迁移；全部新增文案 `__t` / `i18n-en.ts` / `docs/i18n-glossary.md`。
+- **测试**：新增 `tests/m4-workshop-arc.test.mts` 4 组；更新 `tests/m4-workshop.test.mts` 为 v2 并保持通过；全量 `npm test`（144 项）、`npm run typecheck`、`npm run build:web` 通过。
+- **真实模型冒烟**：3 个 seed（海港悬疑 / 山野志怪 / 民国奇谭，中文）全部通过，63–76 秒/次、0 异常、无 warnings；记录见 `docs/audit/m4-workshop-arc-20261230.md`。
+- **浏览器验收**：scripted 模式走通两章：选篇幅 → 抽卡 → Step 2 显示 2 章 5 场、隐藏区默认折叠 / 二次确认后可见 ending → Step 3 候选 → Step 4 6 项检查全通过 → 发布 → 完成页显示 2 章 5 场；控制台 0 错误。

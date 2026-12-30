@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1297 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1343 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1307,3 +1307,49 @@
 | 1297 | 提示：在念头里写 {{USER}} 会使用用户档案中的名字「{0}」创建一个可扮演角色。 | Tip: writing {{USER}} in the idea uses the name "{0}" from your user profile to create a playable character. |
 | 1298 | 提示：在念头里写 {{USER}} 会使用用户档案中的名字创建一个可扮演角色（尚未在用户档案填写名字）。 | Tip: writing {{USER}} in the idea uses the name from your user profile to create a playable character (no name is set in your user profile yet). |
 | 1299 | 重抽方向里也可以写 {{USER}}：会替换为用户档案中的名字，并在重抽公开引子 / 人物 / 场次时确保创建一个可扮演角色。 | You can also write {{USER}} in the redraw direction: it is replaced with the name from your user profile, and redrawing the public premise / characters / scene ensures a playable character is created. |
+| 1300 | 铺垫 | Setup |
+| 1301 | 转折 | Turn |
+| 1302 | 高潮 | Climax |
+| 1303 | 收束 | Resolution |
+| 1304 | 起势 | Setup |
+| 1305 | 升级 | Rising |
+| 1306 | 结构节拍 | Story beat |
+| 1307 | 新场次 | New scene |
+| 1308 | 章节与场次 | Chapters & scenes |
+| 1309 | {0} 章 · {1} 场 | {0} chapter(s) · {1} scene(s) |
+| 1310 | 两章完整弧光：每章 2–3 场；章标题 / 目标 / 公开梗概与场次字段都对玩家可见，不要写入隐藏真相或反转。 | Two-chapter full arc: 2–3 scenes per chapter; chapter titles / goals / public synopses and scene fields are visible to players — do not include hidden truth or twists. |
+| 1311 | 第 {0} 章 | Chapter {0} |
+| 1312 | 结构角色 | Arc stage |
+| 1313 | 章目标（公开向） | Chapter goal (public-facing) |
+| 1314 | 公开梗概（不写反转与真相） | Public synopsis (no twists or truth) |
+| 1315 | 第 {0} 场 · {1} | Scene {0} · {1} |
+| 1316 | 删除场次 | Remove scene |
+| 1317 | 添加场次 | Add scene |
+| 1318 | 所属章（可选） | Chapter (optional) |
+| 1319 | （不指定） | (Unspecified) |
+| 1320 | 所属场（可选） | Scene (optional) |
+| 1321 | 终局真相（hidden ending） | Hidden ending |
+| 1322 | 终局真相（仅作者 / 导演可见） | Hidden ending (author / director only) |
+| 1323 | 玩家可感知的收束目标（可选） | Player-facing ending goal (optional) |
+| 1324 | 终局真相不会进入公开引子或游玩提示词；请确保关键真相也写入隐藏事实 / 线索备注，否则主演出可能不知道结局。 | The hidden ending never enters the public premise or play prompts; make sure the key truth is also written into hidden facts / thread notes, or the stage model may not know the ending. |
+| 1325 | 两章完整弧光结构（2 章、每章 2–3 场、终章收束与终局真相） | Two-chapter full arc structure (2 chapters, 2–3 scenes each, resolution and hidden ending) |
+| 1326 | 搭两章结构与场次 | Build two-chapter structure and scenes |
+| 1327 | 分离隐藏真相与终局 | Separate hidden truth and ending |
+| 1328 | 校验隔离与弧光 | Validate isolation and arc |
+| 1329 | 安排两章目标与 4–6 场：每场的地点、时间、氛围、目的与在场人物。 | Plan two chapter goals and 4–6 scenes: location, time, mood, goal, and present characters for each. |
+| 1330 | 生成跨章隐藏事实、线索真相、人物秘密、跨章揭晓节奏与终局真相。 | Generate cross-chapter hidden facts, thread truths, character secrets, reveal plan, and the hidden ending. |
+| 1331 | 校验公开 / 隐藏隔离、章节场次引用、两章结构与第一场可进入性。 | Check public/hidden isolation, chapter/scene references, two-chapter structure, and opening-scene accessibility. |
+| 1332 | 正在搭建两章结构与 4–6 场（第 2 次调用）… | Building two-chapter structure and 4–6 scenes (call 2)… |
+| 1333 | 正在分离隐藏真相与终局（第 3 次调用）… | Separating hidden truth and ending (call 3)… |
+| 1334 | 正在校验公开 / 隐藏隔离、章节场次引用与两章结构，必要时自动重试一次… | Checking public/hidden isolation, chapter/scene references, and two-chapter structure; retrying automatically once if needed… |
+| 1335 | 一章一场 · 轻量 | One chapter, one scene · Light |
+| 1336 | 两章 · 完整弧光 | Two chapters · Full arc |
+| 1337 | 两章完整弧光：一般 30–60 秒，约 3 次摘要档位模型调用；取消会保留输入。 | Two-chapter full arc: usually 30–60 seconds, about 3 summary-tier model calls; cancelling keeps your input. |
+| 1338 | 两章结构：2 章 × 每章 2–3 场（共 4–6 场）与结构节拍 | Two-chapter structure: 2 chapters × 2–3 scenes each (4–6 total) with story beats |
+| 1339 | 隐藏真相：跨章隐藏事实 / 线索备注 / 人物秘密 / 揭晓节奏 / 终局真相 | Hidden truth: cross-chapter hidden facts / thread notes / character secrets / reveal plan / hidden ending |
+| 1340 | 重抽章节与场次 | Redraw chapters & scenes |
+| 1341 | 本剧本有 {0} 位可扮演人物（且在第一场初始在场）· 也可以不设。只有可扮演人物可选；知情 NPC 不可扮演（防选完即剧透）。 | This script has {0} playable character(s) present in the opening scene · you may also choose none. Only playable characters can be chosen; informed NPCs are not playable (prevents spoilers on selection). |
+| 1342 | 第一场没有可扮演人物在场：请返回上一步调整人物或第一场在场人物。 | No playable character is present in the opening scene: go back and adjust the characters or opening scene cast. |
+| 1343 | 其余人物为 NPC · 不可扮演。 | Other characters are NPCs · not playable. |
+| 1344 | 章节 / 场次 | Chapters / scenes |
+| 1345 | 1 本剧本 · {0} 章 {1} 场 | 1 script · {0} chapter(s) {1} scene(s) |
