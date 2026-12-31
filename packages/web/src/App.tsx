@@ -72,6 +72,74 @@ function Toast({ message }: { message: string }) {
   return <div ref={ref} className={"toast" + (message ? " show" : "")} role="status" aria-live="polite" popover="manual">{message}</div>;
 }
 
+function ModelCombo({ value, options, onChange, ariaLabel, disabled, placeholder }: {
+  value: string; options: string[]; onChange: (v: string) => void; ariaLabel: string; disabled?: boolean; placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [active, setActive] = useState(-1);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? options.filter(o => o.toLowerCase().includes(q)) : options;
+  }, [filter, options]);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+  function openMenu() {
+    if (disabled) return;
+    setFilter("");
+    setOpen(true);
+    setActive(Math.max(0, options.indexOf(value)));
+  }
+  function choose(v: string) {
+    onChange(v);
+    setFilter("");
+    setOpen(false);
+    inputRef.current?.blur();
+  }
+  function onKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (disabled) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); if (!open) { openMenu(); return; } setActive(i => Math.min(shown.length - 1, i + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (!open) { openMenu(); return; } setActive(i => Math.max(0, i - 1)); }
+    else if (e.key === "Enter") { if (open && active >= 0 && shown[active]) { e.preventDefault(); choose(shown[active]!); } else if (open) setOpen(false); }
+    else if (e.key === "Escape") { if (open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }
+    else if (e.key === "Tab") setOpen(false);
+  }
+  return (
+    <div className="combo" ref={rootRef}>
+      <div className="combo-field">
+        <input ref={inputRef} className="input combo-input" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" aria-label={ariaLabel}
+          value={value} disabled={disabled} placeholder={placeholder} spellCheck={false} autoComplete="off"
+          onChange={(e) => { onChange(e.target.value); setFilter(e.target.value); setOpen(true); setActive(-1); }}
+          onClick={() => { if (!open) openMenu(); }}
+          onFocus={() => { if (!open) openMenu(); }}
+          onKeyDown={onKeyDown} />
+        <button className="combo-toggle" type="button" tabIndex={-1} aria-label={__t("展开模型列表")} disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => { if (open) setOpen(false); else openMenu(); }}><Icon name="chev" sm /></button>
+      </div>
+      {open ? (
+        <div className="combo-menu" role="listbox" id={listId}>
+          {shown.length ? shown.map((m, i) => (
+            <button key={m} type="button" role="option" aria-selected={m === value} title={m}
+              className={"combo-opt" + (i === active ? " active" : "") + (m === value ? " selected" : "")}
+              onMouseEnter={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(m)}>
+              <span className="combo-opt-name">{m}</span>
+              {m === value ? <Icon name="check" sm /> : null}
+            </button>
+          )) : <div className="combo-empty">{__t("没有匹配的模型；直接输入即可使用自定义模型")}</div>}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function BrandMark() {
   // 应用图标 D「双幕」：金色幕布 + 四角星 + 脚灯（与 public/favicon.svg 同步）
   return (
@@ -283,6 +351,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   }
   const allModelsFor = (providerId: string, cur: string) => suggestedModels([
     cur, assignments.stage.model, assignments.scribe.model, assignments.summary.model,
+    ...(testResults[providerId]?.models || []).slice(0, 50),
     ...(providers.find(p => p.id === providerId)?.defaultModels || []),
   ]);
   async function save() {
@@ -317,6 +386,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       const apiKey = providerKeys[p.id]?.trim();
       const r = await api.testModel({ providerId: p.id, protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) });
       setTestResults(prev => ({ ...prev, [p.id]: r }));
+      if (r.ok && r.models.length) updateProvider(p.id, { defaultModels: r.models.slice(0, 50) });
     } catch (e) {
       setTestResults(prev => ({ ...prev, [p.id]: { ok: false, latencyMs: 0, models: [], message: (e as Error).message } }));
     } finally { setTestingProvider(""); }
@@ -420,8 +490,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                 <select className="input" aria-label={__t("任务供应商")} value={assignments[task].providerId} onChange={e => setTier(task, { providerId: e.target.value })}>
                   {providers.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
                 </select>
-                <input className="input" list={"models-" + task} aria-label={__t("任务模型")} value={assignments[task].model} onChange={e => setTier(task, { model: e.target.value })} />
-                <datalist id={"models-" + task}>{allModelsFor(assignments[task].providerId, assignments[task].model).map(m => <option key={m} value={m} />)}</datalist>
+                <ModelCombo value={assignments[task].model} options={allModelsFor(assignments[task].providerId, assignments[task].model)} ariaLabel={__t("任务模型")} onChange={(v) => setTier(task, { model: v })} />
               </div>
             ))}
             <div className="tier-row model-assign">
@@ -430,10 +499,10 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                 <option value="">{__t("跟随摘要")}</option>
                 {providers.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
               </select>
-              <input className="input" list="models-workshop" aria-label={__t("工坊模型")} disabled={!assignments.workshop} value={assignments.workshop?.model || ""} onChange={e => setAssignments(prev => prev.workshop ? { ...prev, workshop: { ...prev.workshop, model: e.target.value } } : prev)} />
-              <datalist id="models-workshop">{assignments.workshop ? allModelsFor(assignments.workshop.providerId, assignments.workshop.model).map(m => <option key={m} value={m} />) : null}</datalist>
+              <ModelCombo value={assignments.workshop?.model || ""} options={assignments.workshop ? allModelsFor(assignments.workshop.providerId, assignments.workshop.model) : []} ariaLabel={__t("工坊模型")} disabled={!assignments.workshop} placeholder={assignments.workshop ? undefined : __t("跟随摘要")} onChange={(v) => setAssignments(prev => prev.workshop ? { ...prev, workshop: { ...prev.workshop, model: v } } : prev)} />
             </div>
             <div className="help">{__t("AI 剧本工坊 Step 1 的「生成模型（可选）」是本次调用的模型覆盖；留空时使用这里的工坊档位（未指定则跟随摘要）。")}</div>
+            <div className="help">{__t("摘要档位同时用于场末 / 章末摘要、前情压缩、行动建议、收尾建议、导演草案与评审；工坊未单独指定时也跟随摘要。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>

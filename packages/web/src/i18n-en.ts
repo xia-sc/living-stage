@@ -1441,4 +1441,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "当前 Skill 版本：v{0}；更新后请重启 Agent 会话；旧草案无需迁移。": "Current Skill version: v{0}; restart Agent sessions after updating; existing drafts need no migration.",
   "检测到旧版 Skill（{0} 个客户端）": "Outdated Skill detected ({0} clients)",
   "最新版本 v{0}。请点上方「安装 / 更新 Skill 与 MCP 配置」，或在幕间仓库运行 npm run author:install -- --skills-only，然后重启 Agent 会话。旧草案无需迁移；新版新增可选开场 opening 字段，详见 skills/living-stage-author/CHANGELOG.md。": "Latest version v{0}. Click 'Install / update Skill and MCP config' above, or run npm run author:install -- --skills-only in the Living Stage repo, then restart Agent sessions. Existing drafts need no migration; the new version adds an optional opening field (see skills/living-stage-author/CHANGELOG.md).",
+  "展开模型列表": "Expand model list",
+  "没有匹配的模型；直接输入即可使用自定义模型": "No matching models; type any name to use a custom model",
+  "摘要档位同时用于场末 / 章末摘要、前情压缩、行动建议、收尾建议、导演草案与评审；工坊未单独指定时也跟随摘要。": "The summary tier is used for scene/chapter summaries, scene-memory compression, suggestions, wrap hints, director drafts and review; workshop falls back to it when not assigned separately.",
 };
