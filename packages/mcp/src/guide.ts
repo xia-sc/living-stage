@@ -61,6 +61,6 @@ export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent
 - 图片资产 data URL 不合法 / 超过 2MB 会直接报错；草案 JSON 含图片后请求体上限 32MB。
 - opening 的 dialogue.characterRef 必须存在且在第一场 cast 中，不能是 playerCharacterRef；不合法的开场块会被直接拒绝。
 - 建议先用 living_stage_validate_draft 看 errors / warnings 与 preview（preview 会显示开场），修完再导入。
-- 更新已有导入剧本（living_stage_update_imported_script）与删除导入剧本（living_stage_delete_imported_script）是破坏性操作：必须先把影响告诉用户、获得明确同意后传 confirm: true；仅能操作由 Authoring Draft 导入且尚无回合 / 事件 / 额外分支的剧本。
+- 更新已有导入剧本（living_stage_update_imported_script）与删除导入剧本（living_stage_delete_imported_script）是破坏性操作：必须先把影响告诉用户、获得明确同意后传 confirm: true；仅能操作由 Authoring Draft 导入且尚无**真实游玩回合** / 事件 / 额外分支的剧本。opening 生成的作者开场回合会自动随新草案重建，不算真实游玩回合，不会阻塞更新；用 living_stage_get_script 的 canUpdateImportedScript / realTurnsCount / authoredOpeningTurns / eventsCount / branchesCount 判断。
 推荐内容尺度：1–3 章、每章 2–4 场、3–6 位人物、2–4 个地点、4–8 条事实（至少 1 条受限事实）、2–4 条线索，并为第一场写 2–6 块 opening 开场。
 `;

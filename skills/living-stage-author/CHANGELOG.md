@@ -2,6 +2,11 @@
 
 版本号写在 `SKILL.md` frontmatter 的 `version` 字段；幕间安装器会对比本机客户端已安装版本并在设置 → 外部 Agent 提示「需更新」。
 
+## 1.1.1 — 2026-12-31
+
+- 修正更新限制说明：作者开场回合（`opening` 导入的第一回合）不算真实游玩回合，**不会阻塞** `living_stage_update_imported_script`；只有真实回合 / 事件 / 额外分支才拒绝更新。`living_stage_get_script` 新增 `canUpdateImportedScript` / `realTurnsCount` / `authoredOpeningTurns` / `branchesCount` 方便 Agent 判断。
+- 无 schema / 起草兼容变更；迁移：无需任何操作，更新 Skill 后重启 Agent 会话即可。
+
 ## 1.1.0 — 2026-12-31
 
 - 新增 Authoring Draft v1 顶层可选 `opening[]`：为第一场写作者开场（`narration` / `action` / `dialogue`，≤12 块、每块 ≤2000 字）；对白 `characterRef` 必须在第一场 `cast` 且不能是 `playerCharacterRef`。

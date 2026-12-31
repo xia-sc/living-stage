@@ -1,4 +1,4 @@
-// 外部 Agent Authoring Draft 导入：纯校验由 engine 负责；这里做幂等查重、一次性事务落库与增量更新 / 删除（无回合 / 事件）。
+// 外部 Agent Authoring Draft 导入：纯校验由 engine 负责；这里做幂等查重、一次性事务落库与增量更新 / 删除（无真实游玩回合 / 事件）。
 import { parseAuthoringDraft, materializeAuthoringDraft, AUTHORING_VERSION, type AuthoringDraft } from "../../engine/src/authoring.ts";
 import { buildContext, budgetForTotal, retrieveLore } from "../../engine/src/context.ts";
 import { validateStageBlocks } from "../../engine/src/validate.ts";
@@ -106,7 +106,7 @@ export function importAuthoringDraft(repo: Repo, rawDraft: unknown): { status: n
   };
 }
 
-/** 用新草案整体更新一个 Authoring 导入剧本（仅允许尚无回合 / 事件 / 额外分支的剧本；同 ref 保留原内部 id）。 */
+/** 用新草案整体更新一个 Authoring 导入剧本（仅允许尚无真实游玩回合 / 事件 / 额外分支的剧本；作者开场回合随草案重建；同 ref 保留原内部 id）。 */
 export function updateAuthoringDraft(repo: Repo, scriptIdRaw: unknown, rawDraft: unknown): { status: number; result: AuthoringImportResult } {
   if (typeof scriptIdRaw !== "string" || !scriptIdRaw.trim()) throw new AuthoringImportError(400, "需要 scriptId");
   const scriptId = scriptIdRaw.trim();
@@ -123,7 +123,7 @@ export function updateAuthoringDraft(repo: Repo, scriptIdRaw: unknown, rawDraft:
   const hasRealTurns = existingTurns.some(t => !isAuthoredOpeningTurn(t));
   const eventsN = Number((repo.db.prepare("SELECT COUNT(*) AS n FROM events WHERE script_id = ?").get(scriptId) as { n?: number } | undefined)?.n || 0);
   const branchesN = repo.listBranches(scriptId).length;
-  if (hasRealTurns || eventsN > 0 || branchesN > 1) throw new AuthoringImportError(409, "该剧本已有回合 / 事件 / 分支，不能整体更新；请用新 draftId 导入新剧本");
+  if (hasRealTurns || eventsN > 0 || branchesN > 1) throw new AuthoringImportError(409, "该剧本已有真实游玩回合 / 事件 / 分支，不能整体更新；请用新 draftId 导入新剧本");
   const oldRefs: AuthoringRefMap = existingScript.authoring.refs || {};
   const usedIds = new Set<string>();
   const now = new Date().toISOString();

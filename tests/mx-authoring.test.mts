@@ -59,7 +59,9 @@ test("Authoring Draft ① 示例草案可校验并生成预览；Skill 文件存
   assert.equal(parseSkillVersion(skill), AUTHORING_SKILL_VERSION, "SKILL.md frontmatter 应带正确版本号");
   assert.ok(skill.includes("## 版本与升级") && skill.includes("CHANGELOG.md"), "SKILL.md 应说明版本与升级方法");
   assert.ok(AUTHORING_GUIDE.includes("Skill v" + AUTHORING_SKILL_VERSION), "MCP guide 应带 Skill 版本号");
-  assert.ok(readFileSync("skills/living-stage-author/CHANGELOG.md", "utf8").includes("## 1.1.0"));
+  const skillChangelog = readFileSync("skills/living-stage-author/CHANGELOG.md", "utf8");
+  assert.ok(skillChangelog.includes("## 1.1.1") && skillChangelog.includes("## 1.1.0"));
+  assert.ok(skill.includes("不算真实游玩回合") && AUTHORING_GUIDE.includes("不算真实游玩回合"), "Skill 与 MCP guide 都应说明作者开场不阻塞更新");
 });
 
 test("Authoring Draft ② 校验错误清晰：未知字段 / 引用缺失 / 重复 ref / cast 为空 / 沉浸必须我的角色在第一场", () => {

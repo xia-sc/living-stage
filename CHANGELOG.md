@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 澄清「作者开场不阻塞导入剧本更新」
+
+- 问题：Agent 误以为 opening 落成第一回合后就无法整体更新 → 实际后端（`updateAuthoringDraft` + `isAuthoredOpeningTurn`）已允许仅含作者开场回合的剧本整体更新并重建开场，只是 Skill / MCP guide 仍有旧文案「尚无回合 / 事件 / 额外分支」→ 统一改为「尚无**真实游玩回合** / 事件 / 额外分支；作者开场回合不算真实回合、随草案重建」；同步 `SKILL.md`、`guide.ts`、`tools.ts`、`authoring-draft.md`、`docs/AUTHORING*.md`、服务端错误文案。
+- `living_stage_get_script` 新增 `authoredOpeningTurns` / `realTurnsCount` / `branchesCount` / `canUpdateImportedScript` / `updateBlockedReason`，Agent 无需自行猜测回合计数；Skill 版本升至 **1.1.1**（无 schema 变更），CHANGELOG 记录迁移说明；测试同步（MCP ③ 验证仅作者开场可更新、有事故事件后不可更新）。
+
 ## 2026-12-31 · 修复 Toast 提醒被设置弹层遮挡
 
 - 现象：在设置弹层里安装 Skill / 保存等操作后，底部 Toast（如「安装成功」）被弹层底部盖住一半 → 根因：Toast 是普通 fixed 元素，原生 `<dialog>` 位于浏览器 top layer，始终盖住普通层 → 修法：Toast 改为 `popover="manual"` 按需 `showPopover()` 进入 top layer（不支持 Popover API 的旧浏览器保持原 fixed 行为），并调整 `.toast` 的 popover 默认 inset / margin 样式；首页 / 工坊两处 Toast 统一用 `<Toast>` 组件。

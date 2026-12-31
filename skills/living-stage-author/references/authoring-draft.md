@@ -1,6 +1,6 @@
 # 幕间 Authoring Draft v1 — 字段参考
 
-Authoring Draft 是一个 JSON 对象，描述一本尚未导入的幕间剧本。它在导入前不写库；校验通过后由幕间一次性事务创建剧本（0 回合、0 事件、1 条主线分支）。
+Authoring Draft 是一个 JSON 对象，描述一本尚未导入的幕间剧本。它在导入前不写库；校验通过后由幕间一次性事务创建剧本（无 `opening` 时 0 回合、有 `opening` 时 1 个作者开场回合；0 事件、1 条主线分支）。
 
 - 所有 `ref` 是**草案内部引用名**：`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`，在各集合内唯一；不同集合可以同名。导入时自动映射成内部 id。
 - 所有对象都**拒绝未知字段**，拼写错误会在校验时报出 `路径: 未知字段（允许：…）`。
@@ -190,7 +190,7 @@ Relationship：`{ "targetRef": ref, "stance": "ally" | "friendly" | "neutral" | 
 
 ## 更新与删除已有导入剧本
 
-- `living_stage_update_imported_script` / CLI `update <scriptId> <draft.json> --confirm`：用新草案**整体替换**一个由 Authoring Draft 导入的剧本（同 `ref` 的实体保留原内部 id，新 ref 新建，草案里省略的实体被移除；保留 `importedAt`，写 `updatedAt` 与 `refs` 映射）。仅允许尚无回合 / 事件 / 额外分支的剧本；否则返回 409，请用新 `draftId` 导入新剧本。
+- `living_stage_update_imported_script` / CLI `update <scriptId> <draft.json> --confirm`：用新草案**整体替换**一个由 Authoring Draft 导入的剧本（同 `ref` 的实体保留原内部 id，新 ref 新建，草案里省略的实体被移除；保留 `importedAt`，写 `updatedAt` 与 `refs` 映射）。仅允许尚无**真实游玩回合** / 事件 / 额外分支的剧本；作者开场回合会随新草案重建，不算真实回合（可用 `living_stage_get_script` 的 `canUpdateImportedScript` 判断）；否则返回 409，请用新 `draftId` 导入新剧本。
 - `living_stage_delete_imported_script` / CLI `delete <scriptId> --confirm`：删除一个由 Authoring Draft 导入的剧本及其全部数据（不可恢复）；非 Authoring 导入的剧本返回 400，由用户在幕间界面删除。
 - 两者都必须先向用户说明并获得明确同意，再传 `confirm: true`（CLI 加 `--confirm`）；未确认时不会发请求 / 不执行。
 
@@ -199,7 +199,7 @@ Relationship：`{ "targetRef": ref, "stance": "ally" | "friendly" | "neutral" | 
 - 不写回合、事件、分支、摘要、心声、状态变更历史（导入后由幕间产生）。
 - 不读取本地图片文件或 http 外链；图片资产只接受内嵌 base64 data URL（≤2MB）或内置背景预设 `preset:<id>`。
 - 不支持工坊的 `seed` / `hidden.revealPlan` / `ending` 字段；需要隐藏真相用 `facts[].knownByRefs`、`profile.privateNotes` 与 `notes` 表达。
-- 更新不支持增量 patch / 保留用户对初始实体的后续编辑器改动：更新会按新草案整体重建内容（仅无回合 / 事件 / 额外分支时可更新）；已有演出的剧本请用新 `draftId` 导入新版本，再在幕间界面里取舍。
+- 更新不支持增量 patch / 保留用户对初始实体的后续编辑器改动：更新会按新草案整体重建内容（仅无真实游玩回合 / 事件 / 额外分支时可更新；作者开场会重建）；已有真实演出的剧本请用新 `draftId` 导入新版本，再在幕间界面里取舍。
 
 ## 最小可用例子
 

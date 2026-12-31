@@ -1,6 +1,6 @@
 ---
 name: living-stage-author
-version: 1.1.0
+version: 1.1.1
 description: "Write complete playable scripts for 幕间 (Living Stage), the local AI interactive-narrative app: design chapters, scenes, characters, hidden truth and knowledge distribution as an Authoring Draft (version 1), validate it, and import it directly into 幕间 via MCP tools or the bundled CLI. Use when the user asks to 给幕间写剧本 / 写一个幕间剧本 / 为幕间创作或导入剧本 / create a Living Stage script / 生成可玩的互动叙事剧本 / 把故事做成幕间剧本。"
 ---
 
@@ -22,7 +22,7 @@ description: "Write complete playable scripts for 幕间 (Living Stage), the loc
 - `living_stage_validate_draft` — 离线校验草案，返回 `ok / errors / warnings / summary / preview`（不写库）
 - `living_stage_preview_draft` — 输出作者侧 Markdown 预览（人物表 / 章场 / 事实知识分布）
 - `living_stage_import_draft` — 校验并事务导入幕间（按 `draftId` 幂等）
-- `living_stage_update_imported_script` — 用新草案整体更新一个 Authoring 导入剧本（同 ref 保留 id；仅无回合 / 事件 / 额外分支时允许）。**破坏性操作：必须先向用户说明并获得明确同意，再传 `confirm: true`**
+- `living_stage_update_imported_script` — 用新草案整体更新一个 Authoring 导入剧本（同 ref 保留 id；仅尚无**真实游玩回合** / 事件 / 额外分支时允许；作者开场回合不算真实回合，会随草案重建）。**破坏性操作：必须先向用户说明并获得明确同意，再传 `confirm: true`**
 - `living_stage_delete_imported_script` — 删除一个 Authoring 导入剧本（不可恢复；仅限 Authoring 导入剧本）。**破坏性操作：必须先向用户说明并获得明确同意，再传 `confirm: true`**
 - `living_stage_health` / `living_stage_list_scripts` / `living_stage_get_script` — 检查服务、核对已有剧本与导入结果
 
@@ -70,7 +70,7 @@ node scripts/living-stage-author.mts guide
 5. **导入并验证**
    - 调 `living_stage_import_draft`（或 CLI `import`）。成功返回 `scriptId`、`firstChapterId`、`firstSceneId`、计数（含 `openingBlocks` 开场块数）、`warnings`；`status: 201, created: true` 表示新建；`status: 200, created: false` 表示同 `draftId` 已存在（幂等命中）。
    - 可选用 `living_stage_list_scripts` / `living_stage_get_script` 核对导入结果。
-   - 若导入后发现要改：**先问用户是否允许更新 / 删除**。只有由 Authoring Draft 导入、且尚无回合 / 事件 / 额外分支的剧本可用 `living_stage_update_imported_script`（或 CLI `update --confirm`）整体更新（同 ref 保留 id，草案里省略的实体会被移除）；删除用 `living_stage_delete_imported_script`（需用户确认，不可恢复）。没有用户明确同意时不要调用更新 / 删除。已有演出的剧本不要删除，改用新 `draftId` 再导入一版并告知用户新旧 `scriptId`，由用户决定保留哪份。
+   - 若导入后发现要改：**先问用户是否允许更新 / 删除**。只有由 Authoring Draft 导入、且尚无**真实游玩回合** / 事件 / 额外分支的剧本可用 `living_stage_update_imported_script`（或 CLI `update --confirm`）整体更新（同 ref 保留 id，草案里省略的实体会被移除）。`opening` 生成的作者开场回合会自动随新草案重建，**不算真实游玩回合，不会阻塞更新**；`living_stage_get_script` 返回 `canUpdateImportedScript` / `realTurnsCount` / `authoredOpeningTurns` / `eventsCount` / `branchesCount` 可直接判断。删除用 `living_stage_delete_imported_script`（需用户确认，不可恢复）。没有用户明确同意时不要调用更新 / 删除。已有真实演出的剧本不要删除，改用新 `draftId` 再导入一版并告知用户新旧 `scriptId`，由用户决定保留哪份。
 
 6. **交付**
    - 告诉用户：标题、模式（导演 / 沉浸）、我的角色（如有）、章场人物计数、导入得到的 `scriptId`、草案文件路径、尚未消除的 warnings。
@@ -79,9 +79,9 @@ node scripts/living-stage-author.mts guide
 
 ## 版本与升级
 
-- 当前 Skill 版本：**1.1.0**（变更与迁移见本目录 `CHANGELOG.md`）。
+- 当前 Skill 版本：**1.1.1**（变更与迁移见本目录 `CHANGELOG.md`）。
 - 如果用户说「Skill 需更新 / 旧版」，或你在幕间「设置 → 外部 Agent」看到某个客户端 Skill 处于「需更新」：让用户点「安装 / 更新 Skill 与 MCP 配置」，或在幕间仓库运行 `npm run author:install -- --skills-only`（可加 `--clients opencode,claude,dsh,magpie`），然后重启 Agent 会话。MCP guide 由幕间服务提供，更新代码后需重启 `npm start`。
-- 迁移：1.0 → 1.1 无破坏性变更。已有草案无需改动即可继续校验 / 导入；新版新增可选第一场 `opening`（作者开场），旧草案没有开场时导入为 0 回合，玩家仍可在界面点「AI 写开场」或自己写第一句；想补开场就加顶层 `opening[]` 并（如需已导入剧本）用 `living_stage_update_imported_script` 更新（须用户确认）。
+- 迁移：1.0 → 1.1 / 1.1.1 无破坏性变更。已有草案无需改动即可继续校验 / 导入；新版新增可选第一场 `opening`（作者开场），旧草案没有开场时导入为 0 回合，玩家仍可在界面点「AI 写开场」或自己写第一句；想补开场就加顶层 `opening[]` 并（如需已导入剧本）用 `living_stage_update_imported_script` 更新（须用户确认；作者开场回合不算真实游玩回合，可更新）。
 
 ## 硬性约束
 

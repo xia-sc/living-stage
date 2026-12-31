@@ -74,10 +74,23 @@ export async function getScriptHttp(scriptId: string, opts: ClientOptions & { br
   const r = await fetchJson("GET", headersPath + branch, undefined, opts);
   const snap = r.data;
   if (!isObj(snap)) return snap;
-  // 返回对写作复核有用的结构；省略庞大的回合 / 事件正文，只留计数。
+  // 返回对写作复核有用的结构；省略庞大的回合 / 事件正文，只留计数与「能否整体更新」判断。
   const turns = Array.isArray(snap.turns) ? snap.turns : [];
   const events = Array.isArray(snap.events) ? snap.events : [];
-  const out: Record<string, unknown> = { ...snap, turnsCount: turns.length, eventsCount: events.length };
+  const branches = Array.isArray(snap.branches) ? snap.branches : [];
+  const authoredOpeningTurns = turns.filter((t) => {
+    if (!isObj(t) || !isObj(t.manifest)) return false;
+    return t.manifest.opening === true && t.manifest.authoredOpening === true;
+  }).length;
+  const realTurnsCount = turns.length - authoredOpeningTurns;
+  const script = isObj(snap.script) ? snap.script : null;
+  const isAuthoringScript = !!(script && isObj(script.authoring));
+  const updateBlockedReason = !isAuthoringScript ? "not-authoring-import" : realTurnsCount > 0 ? "real-turns" : events.length > 0 ? "events" : branches.length > 1 ? "extra-branches" : null;
+  const out: Record<string, unknown> = {
+    ...snap,
+    turnsCount: turns.length, authoredOpeningTurns, realTurnsCount, eventsCount: events.length, branchesCount: branches.length,
+    canUpdateImportedScript: updateBlockedReason === null, updateBlockedReason,
+  };
   delete out.turns; delete out.events;
   return out;
 }

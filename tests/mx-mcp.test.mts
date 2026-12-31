@@ -118,6 +118,9 @@ test("MCP ③ 真实本地服务：health / import / 幂等 / list / get 全部�
   const g = JSON.parse(contentText(got));
   assert.equal(g.script.title, "退潮的钟楼"); assert.equal(g.characters.length, 4); assert.equal(g.scenes.length, 3);
   assert.equal(g.turnsCount, 1); assert.equal(g.eventsCount, 0); assert.equal(g.turns, undefined); assert.equal(g.events, undefined);
+  assert.equal(g.authoredOpeningTurns, 1); assert.equal(g.realTurnsCount, 0); assert.equal(g.branchesCount, 1);
+  assert.equal(g.canUpdateImportedScript, true, "只有作者开场回合时仍可整体更新");
+  assert.equal(g.updateBlockedReason, null);
   assert.equal(g.script.authoring.draftId, draft.draftId);
   // 缺 scriptId
   const noId = await call(6, "living_stage_get_script", {});
@@ -127,6 +130,10 @@ test("MCP ③ 真实本地服务：health / import / 幂等 / list / get 全部�
   const rej = await call(7, "living_stage_import_draft", { draft: bad });
   assert.equal(toolResult(rej).isError, true); assert.ok(contentText(rej).includes("校验未通过"));
   assert.equal(repo.listScripts().length, 1);
+  // 有事件（真实游玩）后不能再整体更新
+  repo.appendEvent(repo.getMainBranch(r1.scriptId).id, null, "system", []);
+  const got2 = JSON.parse(contentText(await call(8, "living_stage_get_script", { scriptId: r1.scriptId })));
+  assert.equal(got2.canUpdateImportedScript, false); assert.equal(got2.updateBlockedReason, "events");
   // 服务端返回 422 时的错误透传（绕过本地校验直接调用 client 的导入路径用坏 draft 不会走 HTTP；用重复 draftId 但不同 size 不会报错）
 });
 

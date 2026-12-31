@@ -73,7 +73,7 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "living_stage_get_script",
-    description: "读取某个幕间剧本的快照（人物含初始状态、章、场、事实、线索、设定、地点；省略回合 / 事件正文，只给计数）。只读。",
+    description: "读取某个幕间剧本的快照（人物含初始状态、章、场、事实、线索、设定、地点；省略回合 / 事件正文，只给计数，以及 canUpdateImportedScript / realTurnsCount / authoredOpeningTurns / branchesCount 便于判断能否整体更新）。只读。",
     inputSchema: { type: "object", properties: { scriptId: { type: "string" }, branchId: { type: "string" } }, required: ["scriptId"] },
     annotations: { readOnlyHint: true },
   },
