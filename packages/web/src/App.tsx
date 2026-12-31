@@ -1,6 +1,6 @@
 // 幕间 · M1 舞台（React + Vite）。界面按 design/prototype 定稿实现，数据来自 /api。
 import { getLang, setLang as applyLanguage, type Lang, t as __t } from "./i18n.ts";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RAIL_WIDTH_DEFAULT, RAIL_WIDTH_MIN, RAIL_WIDTH_STORAGE_KEY, clampRailWidth, parseStoredRailWidth, railWidthMaxFor } from "./rail-width.ts";
 import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { marked } from "marked";
@@ -13,8 +13,14 @@ import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.
 import { parseCharacterCardFile, cardDataOf } from "./card-files.ts";
 import { QUICK_DIRECTIONS, characterColor, normalizeStageText } from "./polish.ts";
 import { startAmbient } from "./ambient.ts";
-import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
-import { Workshop } from "./workshop.tsx";
+const AddCharacterModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.AddCharacterModal })));
+const BranchReplayModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.BranchReplayModal })));
+const EndSceneModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.EndSceneModal })));
+const EventsPanel = lazy(() => import("./manage.tsx").then(m => ({ default: m.EventsPanel })));
+const RegenerateModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.RegenerateModal })));
+const ScriptEditorModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.ScriptEditorModal })));
+const TurnEditModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.TurnEditModal })));
+const Workshop = lazy(() => import("./workshop.tsx").then(m => ({ default: m.Workshop })));
 import { SPRITE } from "./sprite.ts";
 import { MODEL_SUGGESTIONS, WORKSHOP_MODEL_EVENT, readStoredWorkshopModel, suggestedModels } from "./models.ts";
 import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
@@ -1327,13 +1333,15 @@ export function App() {
       <ApiReactContext.Provider value={api}>
         <>
           <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
-          <Workshop
-            onExit={goHome}
-            onEnterScript={(id) => enterStage(id)}
-            onCreateDemo={() => { setHomeTitle(""); void createScriptFromHome("demo"); }}
-            onCreateBlank={() => { setHomeTitle(""); void createScriptFromHome("blank"); }}
-            onSettings={() => setDialog("settings")}
-          />
+          <Suspense fallback={<div className="ws-root"><div className="ws-main"><p className="ws-hint">{__t("加载幕间…")}</p></div></div>}>
+            <Workshop
+              onExit={goHome}
+              onEnterScript={(id) => enterStage(id)}
+              onCreateDemo={() => { setHomeTitle(""); void createScriptFromHome("demo"); }}
+              onCreateBlank={() => { setHomeTitle(""); void createScriptFromHome("blank"); }}
+              onSettings={() => setDialog("settings")}
+            />
+          </Suspense>
           {settingsEl}
         </>
       </ApiReactContext.Provider>
@@ -1901,8 +1909,9 @@ export function App() {
           <div><h2 className="drawer-title" id="eventsTitle">{__t("事件日志")}</h2><p className="drawer-sub">{__t("只追加的事件流 · model / user / system · 新事件在上")}</p></div>
           <button className="iconbtn" type="button" data-close-drawer aria-label={__t("关闭事件日志")} onClick={() => setDrawer(null)}><Icon name="x" /></button>
         </header>
-        <div className="drawer-body"><EventsPanel scriptId={scriptId} branchId={branchId} open={drawer?.kind === "events"} refreshKey={(snap?.events?.length || 0) + ":" + (snap?.turns?.length || 0)} /></div>
+        <div className="drawer-body"><Suspense fallback={null}><EventsPanel scriptId={scriptId} branchId={branchId} open={drawer?.kind === "events"} refreshKey={(snap?.events?.length || 0) + ":" + (snap?.turns?.length || 0)} /></Suspense></div>
       </aside>
+      <Suspense fallback={null}>
       {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {endSceneOpen && scene ? <EndSceneModal scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setEndSceneOpen(false)} onDone={async () => { await loadSnapshot(scriptId); resetWrapHint(); }} showToast={showToast} /> : null}
@@ -1910,6 +1919,7 @@ export function App() {
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} characters={characters.map(c => ({ id: c.id, name: c.name }))} playerId={playerId} isPlayerView={isPlayerView} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); }} showToast={showToast} /> : null; })() : null}
+      </Suspense>
       {settingsEl}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
     </>

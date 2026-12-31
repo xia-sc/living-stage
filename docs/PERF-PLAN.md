@@ -131,3 +131,9 @@
 
 - 前端工坊成本提示按真实实测校准：轻量 30–60 秒、两章弧光 60–120 秒（原 10–30 / 30–60 与实测 45.1 s / 65.2 s 不符），并注明视所选模型；抽卡弹层同口径。
 - 抽卡弹层与「正在后台抽卡…」chip 显示当前模型与「已等待 N 秒」（每秒刷新，仅展示，不改 SSE 阶段 / 取消 / 后台继续流程）；i18n 文案与 glossary 同步，`build:web` 已更新 dist。
+
+## 进展（第四轮 · PERF-6 完成）
+
+- `App.tsx` 懒加载 `Workshop`、`manage.tsx` 全部弹层与 `EventsPanel`（`React.lazy` + `Suspense`，接口不变）；`vite.config.ts` 用 `rolldownOptions.output.codeSplitting.groups` 拆出 react / markdown chunk。
+- 构建：主应用 JS 709.8 kB（gzip 223 kB）→ 261.5 kB（gzip 88 kB）；react 217.5 kB、markdown 104.6 kB、workshop 61.2 kB（按需）、manage 67.3 kB（按需），>500 kB 警告消失；`npm test` / `typecheck` / `build:web` 通过。
+- 长会话窗口化：暂无 >100 回合实测卡顿证据，按「先量后用」暂不做。

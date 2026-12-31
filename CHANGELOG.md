@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · PERF-6 前端拆包（首屏 chunk < 500 kB）
+
+- `packages/web/src/App.tsx`：`Workshop` 与 `manage.tsx` 的 7 个弹层（编辑器 / 导入 / 添加人物 / 结束本场 / 事件 / 分支回放 / 重生成 / 回合编辑）改为 `React.lazy` 按需加载，分别放入 `Suspense`（工坊首载显示「加载幕间…」，弹层 fallback `null`）；事件抽屉 `EventsPanel` 同样按需加载。
+- `packages/web/vite.config.ts`：通过 `rolldownOptions.output.codeSplitting.groups` 将 react / react-dom / scheduler 与 marked / dompurify 拆为独立 vendor chunk。
+- 构建结果（`npm run build:web`）：主应用 JS **709.8 kB → 261.5 kB**（gzip 223 → 88 kB），react chunk 217.5 kB、markdown 104.6 kB、workshop 61.2 kB（按需）、manage 67.3 kB（按需）；不再有 >500 kB 警告；无交互 / 视觉 / 依赖变化。
+
 ## 2026-12-31 · PERF-5 工坊耗时提示校准与抽卡等待反馈
 
 - 工坊抽卡成本提示按真实模型实测校准：轻量「一般 30–60 秒（视所选模型），约 1–2 次模型调用」、两章完整弧光「一般 60–120 秒（视所选模型），约 3 次模型调用」（原 10–30 / 30–60 秒与实测 45 / 65 秒不符）；抽卡弹层同口径。
