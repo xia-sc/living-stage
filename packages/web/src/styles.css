@@ -695,11 +695,15 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 
 /* M3-10 场景氛围层：背景 / 转场 / 环境音 / 头像 */
 .stage-inner { position: relative; }
-.stage-head.has-bg { padding: 16px 18px; border-radius: 16px; border-bottom-color: transparent; margin-bottom: 22px; background-size: cover; background-position: center; overflow: hidden; }
+.stage-head.has-bg { padding: 16px 18px; border-radius: 16px; border-bottom-color: transparent; margin-bottom: 22px; background-image: linear-gradient(180deg, rgba(7,8,16,.82), rgba(7,8,16,.5)), var(--stage-bg); background-size: cover; background-position: center; overflow: hidden; }
 .stage-head.has-bg::after { content: ""; position: absolute; inset: 0; border-radius: 16px; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+:root[data-theme="paper"] .stage-head.has-bg { background-image: linear-gradient(180deg, rgba(248,243,233,.92), rgba(248,243,233,.76)), var(--stage-bg); color: var(--text); }
+:root[data-theme="paper"] .stage-head.has-bg::after { box-shadow: inset 0 0 0 1px rgba(60, 45, 20, .1); }
 .stage-actions .ambient-toggle.on { border-color: rgba(202, 138, 4, .55); color: var(--accent-2); background: rgba(202, 138, 4, .1); }
 .stage-actions .ambient-toggle:disabled { opacity: .45; cursor: not-allowed; }
 .scene-transition { position: absolute; left: 0; right: 0; top: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 26px 22px; border-radius: 16px; border: 1px solid var(--border); background: var(--bg-2); text-align: center; pointer-events: none; box-sizing: border-box; max-width: 100%; overflow: hidden; background-size: cover; background-position: center; animation: sceneCurtain 1.6s ease forwards; }
+.scene-transition.has-bg { background-image: linear-gradient(120deg, rgba(7,8,16,.9), rgba(7,8,16,.72)), var(--scene-bg); }
+:root[data-theme="paper"] .scene-transition.has-bg { background-image: linear-gradient(120deg, rgba(248,243,233,.94), rgba(248,243,233,.8)), var(--scene-bg); }
 .scene-transition-kicker { font-size: 10.5px; letter-spacing: .2em; color: var(--accent-2); }
 .scene-transition-title { font-family: var(--font-serif); font-size: 24px; letter-spacing: .06em; color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-transition-meta { font-size: 11px; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

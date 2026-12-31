@@ -1708,13 +1708,13 @@ export function App() {
             <div className="stage-scroll" id="stageScroll" onScroll={(e) => { const el = e.currentTarget; autoRunNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160; }}>
               <div className="stage-inner">
                 {sceneTransition > 0 && scene ? (
-                  <div key={sceneTransition} className="scene-transition" aria-hidden="true" style={(chapterBgImage || sceneBgImage) ? { backgroundImage: "linear-gradient(120deg, rgba(7,8,16,.9), rgba(7,8,16,.72)), " + (chapterBgImage || sceneBgImage) } : undefined}>
+                  <div key={sceneTransition} className={"scene-transition" + ((chapterBgImage || sceneBgImage) ? " has-bg" : "")} aria-hidden="true" style={(chapterBgImage || sceneBgImage) ? ({ "--scene-bg": (chapterBgImage || sceneBgImage) } as CSSProperties) : undefined}>
                     <span className="scene-transition-kicker">{chapter?.title || ""}</span>
                     <strong className="scene-transition-title">{scene.title}</strong>
                     <span className="scene-transition-meta">{[locationMap.get(scene.locationId), scene.time].filter(Boolean).join(" · ")}</span>
                   </div>
                 ) : null}
-                <header className={"stage-head" + (sceneBgImage ? " has-bg" : "")} style={sceneBgImage ? { backgroundImage: "linear-gradient(180deg, rgba(7,8,16,.82), rgba(7,8,16,.5)), " + sceneBgImage } : undefined}>
+                <header className={"stage-head" + (sceneBgImage ? " has-bg" : "")} style={sceneBgImage ? ({ "--stage-bg": sceneBgImage } as CSSProperties) : undefined}>
                   <div className="stage-kicker"><span>{chapter?.title || ""}</span><span aria-hidden="true">·</span><span className="k-gold">{__t("第 {0}场", [sceneOrdinal])}</span><span className="pill gold"><span className="dot gold"></span>{scene?.state === "done" ? __t("已结束") : __t("进行中")}</span></div>
                   <div className="stage-title-row">
                     <h1 className="stage-title">{scene?.title || __t("未选择场次")}</h1>
