@@ -1700,7 +1700,7 @@ export function App() {
                 <button type="button" onClick={() => { void api.downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast(__t("冒险书 Markdown 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出冒险书失败：") + e.message); }); }}><Icon name="book" sm />{__t("冒险书 Markdown")}</button>
                 <button type="button" onClick={() => { void api.downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast(__t("冒险书 HTML 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出冒险书失败：") + e.message); }); }}><Icon name="book" sm />{__t("冒险书 HTML")}</button>
               </div>
-              <div className="sidebar-note">{__t("M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。")}</div>
+              <div className="sidebar-note">{__t("数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。")}</div>
             </div>
           </aside>
 

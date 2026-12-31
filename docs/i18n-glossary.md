@@ -409,7 +409,7 @@
 | 396 | 昏迷 | Unconscious |
 | 398 | 或点击选择文件（CCv3 角色卡支持 .json / .png / .charx；世界书支持 .json）· 解析在本机完成 | Or click to choose a file (CCv3 character cards support .json / .png / .charx; worldbooks support .json) · Parsing happens locally |
 | 399 | 基于当前进度生成下一章的标题 / 目标 / 梗概 | Generate the next chapter's title, goal, and synopsis from current progress |
-| 400 | 基于最近已结束的场次与 M2 摘要 / 事实 / 线索 / 人物状态 | Based on the most recently ended scene plus M2 summaries, facts, threads, and character states |
+| 400 | 基于最近已结束的场次与摘要 / 事实 / 线索 / 人物状态 | Based on the most recently ended scene plus summaries, facts, threads, and character states |
 | 401 | 计划中 | Planned |
 | 402 | 记录心声失败 | Failed to record inner voice |
 | 403 | 记录心声失败： | Failed to record inner voice:  |
@@ -995,7 +995,7 @@
 | 983 | CHARX 图标资产读取失败，已忽略 | Failed to read CHARX icon asset; ignored |
 | 984 | CHARX ZIP 读取失败： | Failed to read CHARX ZIP:  |
 | 985 | LIBRARY · 剧本库 | LIBRARY · Script Library |
-| 987 | M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。 | M2 · Data stored locally in SQLite; model keys stay on this device. Script package .lspkg · Adventure book Markdown / HTML. |
+| 987 | 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。 | Data stored locally in SQLite; model keys stay on this device. Script package .lspkg · Adventure book Markdown / HTML. |
 | 988 | open · 进行中 | open · In progress |
 | 989 | OpenAI 兼容连接 · 密钥只存本机，不写日志、不回显 | OpenAI-compatible connection · API key stored on this device only; never logged or displayed |
 | 990 | PNG 分块 CRC 校验失败： | PNG chunk CRC check failed:  |

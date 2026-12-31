@@ -108,7 +108,7 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
     <div className="director-panel">
       <div className="director-intro">{__t("动态章节导演：本场收尾建议在舞台场头；这里生成下一场 / 下一章草案。草案只存在")}<code>director_drafts</code> {__t("表，不会写回合 / 事件 / 章场；只有「确认落库」才创建章 / 场并标记来源")}<code>generated</code>{__t("（草案生成）。已编辑的草案在重抽时保留、另存新草案；可废弃或切换后确认旧草案。")}</div>
       <div className="director-actions">
-        <button className="btn sm" type="button" disabled={!!busy || !sceneCanGenerate} title={!sceneCanGenerate ? __t("需要先结束至少一场（草案以最近已结束的场次为基准）") : __t("基于最近已结束的场次与 M2 摘要 / 事实 / 线索 / 人物状态")} onClick={() => void generateScene()}>{busy === "gen-scene" ? __t("生成中…") : hasSceneDraft ? __t("重抽下一场草案") : __t("生成下一场草案")}</button>
+        <button className="btn sm" type="button" disabled={!!busy || !sceneCanGenerate} title={!sceneCanGenerate ? __t("需要先结束至少一场（草案以最近已结束的场次为基准）") : __t("基于最近已结束的场次与摘要 / 事实 / 线索 / 人物状态")} onClick={() => void generateScene()}>{busy === "gen-scene" ? __t("生成中…") : hasSceneDraft ? __t("重抽下一场草案") : __t("生成下一场草案")}</button>
         <button className="btn sm" type="button" disabled={!!busy} title={__t("基于当前进度生成下一章的标题 / 目标 / 梗概")} onClick={() => void generateChapter()}>{busy === "gen-chapter" ? __t("生成中…") : hasChapterDraft ? __t("重抽下一章草案") : __t("生成下一章草案")}</button>
         <span className="director-hint">{sceneCanGenerate ? __t("下一场草案以最近已结束的场次为基准；不会改动现有章场") : __t("先结束一场后，才能生成下一场草案")}</span>
       </div>
