@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 顶栏 GitHub 链接
+
+- 首页与舞台顶栏的「设置」按钮旁新增 GitHub 仓库图标链接（新窗口打开 `https://github.com/xia-sc/living-stage`）；图标雪碧新增 `i-github`，文案走 `__t` 并同步 `i18n-en.ts` / `docs/i18n-glossary.md`。
+
 ## 2026-12-31 · 多供应商可选 JSON mode（实测可用）
 
 - **Provider 配置**：`providers[]` 新增可选 `jsonMode`（持久化 / 校验 / 公开设置返回 / 设置 UI 供应商卡片复选框）；默认关闭。

@@ -101,6 +101,7 @@ function HomeHeader({ crumb, onHome, onSettings }: { crumb: string; onHome: () =
       <span className="prototype-badge">{__t("M1 · 本地")}</span>
       <span className="topbar-spacer"></span>
       <div className="topbar-actions">
+<a className="iconbtn" href="https://github.com/xia-sc/living-stage" target="_blank" rel="noopener noreferrer" aria-label={__t("GitHub 仓库")} title={__t("GitHub 仓库")}><Icon name="github" /></a>
         <button className="iconbtn" type="button" aria-label={__t("设置")} title={__t("设置")} onClick={onSettings}><Icon name="sliders" /></button>
       </div>
     </header>
@@ -1589,6 +1590,7 @@ export function App() {
               <Icon name="users" sm /><span className="state-label">{__t("状态")}</span>
             </button>
             <button className="iconbtn" type="button" aria-label={__t("事件日志")} onClick={() => setDrawer({ kind: "events" })}><Icon name="history" /></button>
+<a className="iconbtn" href="https://github.com/xia-sc/living-stage" target="_blank" rel="noopener noreferrer" aria-label={__t("GitHub 仓库")} title={__t("GitHub 仓库")}><Icon name="github" /></a>
             <button className="iconbtn" type="button" aria-label={__t("设置")} title={__t("设置")} onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
           </div>
         </header>

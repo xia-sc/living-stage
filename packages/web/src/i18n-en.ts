@@ -1418,4 +1418,5 @@ export const EN_MESSAGES: Record<string, string> = {
   "Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。": "Anthropic / Gemini providers can use ANTHROPIC_API_KEY / GEMINI_API_KEY; the protocol is determined by the provider type.",
   "JSON 模式": "JSON mode",
   "JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持": "JSON mode (experimental): adds response_format / responseMimeType to JSON-expecting calls; ignored for Anthropic; does not replace validation and some gateways may not support it",
+  "GitHub 仓库": "GitHub repository",
 };
