@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 行动建议外框对齐两栏；单剧本开关移到注入上限左侧
+
+- 行动建议区域新增 `.turn-suggest-wrap`（与 composer-wrap 相同的左右 clamp 内边距）+ `.turn-suggest` max-width 800 / 居中，不再贴住左右两栏；窄屏同步 10px 内边距。
+- 移除建议卡片右上角「关闭本剧行动建议」按钮；在底部 `.composer-hint` 的「注入上限」左侧新增「本剧行动建议」开关（`role=switch` 小滑杆，开启 / 关闭都调用 PATCH `suggestionsEnabled`，保存后刷新快照并 toast）；i18n / glossary 同步。
+
 ## 2026-12-31 · 项目内所有下拉列表统一为自定义 SelectCombo
 
 - 新增 `packages/web/src/select-combo.tsx`（与模型下拉同款外观：圆角输入框 + 展开面板 + 选中勾选；支持受控 / defaultValue、隐藏 input name、id 关联 label、键盘方向键 / Enter / Space / Esc / Tab、点击外部关闭、禁用项、sm 尺寸）。

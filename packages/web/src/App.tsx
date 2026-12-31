@@ -1377,15 +1377,15 @@ export function App() {
     persistPref({ colors: enabled });
     showToast(enabled ? __t("按角色着色已开启") : __t("按角色着色已关闭"));
   }
-  async function disableScriptSuggestions() {
+  async function toggleScriptSuggestions(enabled: boolean) {
     const myScript = scriptIdRef.current; if (!myScript) return;
     try {
-      await api.updateScript(myScript, { suggestionsEnabled: false });
+      await api.updateScript(myScript, { suggestionsEnabled: enabled });
       if (scriptIdRef.current !== myScript) return;
       await loadSnapshot(myScript);
       if (scriptIdRef.current !== myScript) return;
-      showToast(__t("已关闭本剧本的行动建议（可在编辑剧本资料 → 剧本信息重新开启）"));
-    } catch (e) { showToast(__t("关闭行动建议失败：") + (e as Error).message); }
+      showToast(enabled ? __t("已开启本剧本的行动建议") : __t("已关闭本剧本的行动建议"));
+    } catch (e) { showToast(__t("切换行动建议失败：") + (e as Error).message); }
   }
   async function requestSuggestions(turnId: string, sceneIdArg: string) {
     const myScript = scriptIdRef.current; if (!myScript) return;
@@ -1948,10 +1948,10 @@ export function App() {
             </div>
 
             {showSuggestionBox ? (
+              <div className="turn-suggest-wrap">
               <div className="turn-suggest" role="region" aria-label={__t("轮到你了 · 行动建议")}>
                 <div className="turn-suggest-head">
                   <span className="turn-suggest-title">{__t("轮到你了 · {0}", [myCharacter?.name || __t("你")])}</span>
-                  <button className="suggest-toggle" type="button" onClick={() => void disableScriptSuggestions()} aria-label={__t("关闭本剧行动建议")} title={__t("只关闭本剧本的行动建议；全局开关在 设置 → 界面与舞台")}>{__t("关闭本剧行动建议")}</button>
                 </div>
                 {suggestionLoading ? (
                   <div className="turn-suggest-loading"><span className="spinner" aria-hidden="true"></span>{__t("正在准备行动建议…")}</div>
@@ -1969,6 +1969,7 @@ export function App() {
                     ))}
                   </ul>
                 )}
+              </div>
               </div>
             ) : null}
 
@@ -1999,7 +2000,7 @@ export function App() {
                   <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label={composerIsMonologue ? __t("保存心声（仅你可见）") : __t("发送本轮输入")}><Icon name="arrow-up" /></button>
                 </div>
               </form>
-              <div className="composer-hint"><span>{__t("回合 {0}· {1}", [String(sceneTurns.length).padStart(2, "0"), sceneDone ? __t("本场已结束") : __t("本场进行中")])}</span><span>{__t("注入上限")} {budget.total || 3500} {__t("token · Ctrl + Enter 发送")} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label={__t("连续自动演出")}>{__t("自动演出")}</button></span></div>
+              <div className="composer-hint"><span>{__t("回合 {0}· {1}", [String(sceneTurns.length).padStart(2, "0"), sceneDone ? __t("本场已结束") : __t("本场进行中")])}</span><span className="composer-hint-right"><label className="hint-switch" title={__t("只控制本剧本的行动建议；全局开关在 设置 → 界面与舞台")}><input type="checkbox" role="switch" checked={scriptSuggestionsEnabled} onChange={(e) => void toggleScriptSuggestions(e.target.checked)} aria-label={__t("本剧行动建议")} /><span className="switch-track" aria-hidden="true"><span className="switch-thumb"></span></span><span>{__t("本剧行动建议")}</span></label><span>{__t("注入上限")} {budget.total || 3500} {__t("token · Ctrl + Enter 发送")} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label={__t("连续自动演出")}>{__t("自动演出")}</button></span></span></div>
             </div>
           </section>
 

@@ -1455,4 +1455,9 @@ export const EN_MESSAGES: Record<string, string> = {
   "只关闭本剧本的行动建议；全局开关在 设置 → 界面与舞台": "Only disables action suggestions for this script; the global toggle is in Settings → Interface & Stage",
   "已关闭本剧本的行动建议（可在编辑剧本资料 → 剧本信息重新开启）": "Action suggestions disabled for this script (re-enable in Edit Script Info → Script info)",
   "关闭行动建议失败：": "Failed to disable action suggestions: ",
+  "本剧行动建议": "Script suggestions",
+  "只控制本剧本的行动建议；全局开关在 设置 → 界面与舞台": "Only controls action suggestions for this script; the global toggle is in Settings → Interface & Stage",
+  "已开启本剧本的行动建议": "Action suggestions enabled for this script",
+  "已关闭本剧本的行动建议": "Action suggestions disabled for this script",
+  "切换行动建议失败：": "Failed to toggle action suggestions: ",
 };
