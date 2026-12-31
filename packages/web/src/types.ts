@@ -23,11 +23,13 @@ export interface ScriptSnapshot { script: ScriptMeta; branchId: string; branchNa
 export interface ModelAssignment { providerId: string; model: string }
 export interface ModelAssignments { stage: ModelAssignment; scribe: ModelAssignment; summary: ModelAssignment; workshop?: ModelAssignment }
 export interface PublicProviderSettings { id: string; label: string; protocol: string; baseUrl: string; defaultModels?: string[]; jsonMode?: boolean; hasApiKey: boolean }
+export interface ContextBudgetPlan { rules: number; scene: number; states: number; threads: number; perCharacter: number; maxCharacters: number; recent: number; summary: number; lore: number; total: number }
 export interface ModelSettingsPublic {
   baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string;
   temperature: number; maxTokens?: number; reasoning?: string; hasApiKey: boolean;
   activeProviderId: string; providers: PublicProviderSettings[]; assignments: ModelAssignments;
   contextBudget?: number;
+  contextBudgetPlan?: ContextBudgetPlan;
 }
 export interface UiPreferences { theme: "night" | "paper"; lang: "zh" | "en"; suggestions: boolean; postprocess: boolean; colors: boolean; packagePersona: boolean; workshopModel: string; workshopCustomGenres: string[]; workshopCustomTones: string[]; railWidth: number | null }
 export type AuthorInstallClient = "opencode" | "claude" | "cursor" | "dsh" | "magpie";

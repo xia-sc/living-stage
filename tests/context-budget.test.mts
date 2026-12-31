@@ -58,6 +58,9 @@ test("上下文预算 ② 设置持久化 / 校验 / 默认回退 / 环境变量
     assert.equal(saved.contextBudget, 8000);
     assert.equal(getContextBudget(repo), 8000);
     assert.equal(publicSettings(saved).contextBudget, 8000);
+    const plan8000 = publicSettings(saved).contextBudgetPlan;
+    assert.equal(plan8000.total, 8000);
+    assert.ok(plan8000.recent > 1200 && plan8000.lore > 500, "publicSettings 应返回缩放后的显示用分项预算");
     const raw = db.prepare("SELECT value_json FROM settings WHERE key = 'model'").get() as { value_json: string };
     assert.equal(JSON.parse(raw.value_json).contextBudget, 8000, "contextBudget 随 model settings 一起持久化");
     for (const bad of [MIN_CONTEXT_BUDGET - 1, MAX_CONTEXT_BUDGET + 1, "abc", NaN]) {

@@ -7,7 +7,7 @@ import type { Repo } from "./repo.ts";
 import { multiProviderAdapter } from "./providers/multi.ts";
 import { createProviderDriver } from "./providers/registry.ts";
 import type { ModelAssignment, ModelAssignments, ProviderProtocol, ProviderSettings, ResolvedModelConfig, ResolvedProviderSettings } from "./providers/types.ts";
-import { DEFAULT_BUDGET, MAX_CONTEXT_BUDGET, MIN_CONTEXT_BUDGET } from "../../engine/src/context.ts";
+import { DEFAULT_BUDGET, MAX_CONTEXT_BUDGET, MIN_CONTEXT_BUDGET, budgetForTotal, type Budget } from "../../engine/src/context.ts";
 
 export const DEFAULT_PROVIDER_ID = "openai-compatible";
 const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible", "anthropic", "gemini"];
@@ -25,6 +25,8 @@ export interface PublicModelSettings {
   temperature: number; maxTokens: number; reasoning: string; hasApiKey: boolean;
   activeProviderId: string; providers: PublicProviderSettings[]; assignments: ModelAssignments;
   contextBudget: number;
+  /** 按 contextBudget 缩放后的显示用分项预算（与 TurnRunner 实际使用的一致） */
+  contextBudgetPlan: Budget;
 }
 export class ModelSettingsError extends Error {
   constructor(message: string) { super(message); this.name = "ModelSettingsError"; }
@@ -277,6 +279,7 @@ export function publicSettings(s: ModelSettings): PublicModelSettings {
     baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel,
     temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning, hasApiKey: !!s.apiKey,
     contextBudget: s.contextBudget,
+    contextBudgetPlan: budgetForTotal(s.contextBudget),
     activeProviderId: s.activeProviderId,
     providers: s.providers.map(p => ({
       id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, hasApiKey: !!p.apiKey,

@@ -24,9 +24,10 @@ const Workshop = lazy(() => import("./workshop.tsx").then(m => ({ default: m.Wor
 import { SPRITE } from "./sprite.ts";
 import { MODEL_SUGGESTIONS, suggestedModels } from "./models.ts";
 import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
-import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelAssignment, ModelAssignments, ModelSettingsPublic, PublicProviderSettings, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
+import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, ContextBudgetPlan, InnerMonologue, ModelAssignment, ModelAssignments, ModelSettingsPublic, PublicProviderSettings, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
+const DEFAULT_CONTEXT_PLAN: ContextBudgetPlan = { rules: 400, scene: 300, states: 720, threads: 200, perCharacter: 120, maxCharacters: 6, recent: 1200, summary: 300, lore: 500, total: 3500 };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
 const NEXT_TIER_SHORT: Record<Tier, string> = { bit: "提升为章节", arc: "提升为常驻", recurring: "提升为主演", lead: "" };
 const ALIVE_LABEL: Record<string, string> = { alive: "正常", injured: "受伤", unconscious: "昏迷", dead: "死亡", missing: "失踪" };
@@ -155,7 +156,7 @@ function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean
   );
 }
 
-function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange, lang, onLangChange, theme, onThemeChange, suggestionsOn, onSuggestionsChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void; lang: Lang; onLangChange: (l: Lang) => void; theme: "night" | "paper"; onThemeChange: (t: "night" | "paper") => void; suggestionsOn: boolean; onSuggestionsChange: (v: boolean) => void }) {
+function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange, lang, onLangChange, theme, onThemeChange, suggestionsOn, onSuggestionsChange, onBudgetSaved }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void; lang: Lang; onLangChange: (l: Lang) => void; theme: "night" | "paper"; onThemeChange: (t: "night" | "paper") => void; suggestionsOn: boolean; onSuggestionsChange: (v: boolean) => void; onBudgetSaved?: (budget: number, plan?: ContextBudgetPlan) => void }) {
   const api = useApi();
   const [tab, setTab] = useState<"model" | "interface" | "persona" | "agent">("model");
   const [loaded, setLoaded] = useState(false);
@@ -290,7 +291,9 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
         assignments: cleanAssignments, maxTokens, reasoning, contextBudget,
         ...(Object.keys(providerApiKeys).length ? { providerApiKeys } : {}),
       };
-      await api.saveSettings(patch); showToast(__t("模型配置已保存到本机")); onClose();
+      const saved = await api.saveSettings(patch);
+      onBudgetSaved?.(saved.contextBudget ?? contextBudget, saved.contextBudgetPlan);
+      showToast(__t("模型配置已保存到本机")); onClose();
     } catch (e) { setError(__t("保存失败：") + (e as Error).message); } finally { setSaving(false); }
   }
   async function test(p: PublicProviderSettings) {
@@ -780,6 +783,8 @@ export function App() {
   const [homeLoading, setHomeLoading] = useState(false);
   const [homeError, setHomeError] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("director");
+  const [configuredBudget, setConfiguredBudget] = useState<number>(3500);
+  const [configuredBudgetPlan, setConfiguredBudgetPlan] = useState<ContextBudgetPlan>(DEFAULT_CONTEXT_PLAN);
   const cardClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewInitRef = useRef("");
   const [showEditor, setShowEditor] = useState(false);
@@ -1019,6 +1024,15 @@ export function App() {
     }
   }
   useEffect(() => { void reloadScripts(); }, []);
+  useEffect(() => {
+    let alive = true;
+    api.getSettings().then((s: ModelSettingsPublic) => {
+      if (!alive) return;
+      if (typeof s.contextBudget === "number") setConfiguredBudget(s.contextBudget);
+      if (s.contextBudgetPlan) setConfiguredBudgetPlan(s.contextBudgetPlan);
+    }).catch(() => { /* 读取失败时沿用默认显示 */ });
+    return () => { alive = false; };
+  }, []);
   useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId, "").catch(handleSnapshotLoadError); }, [scriptId]);
   useEffect(() => {
     let alive = true;
@@ -1095,7 +1109,8 @@ export function App() {
   const sceneTurns = (snap?.turns || []).filter(t => t.sceneId === scene?.id);
   const latestTurn: TurnSnapshot | null = sceneTurns.length ? sceneTurns[sceneTurns.length - 1]! : null;
   const manifest: any = latestTurn?.manifest || null;
-  const budget: { rules: number; scene: number; states: number; threads: number; recent: number; summary: number; lore: number; total: number } = manifest?.budget || { rules: 400, scene: 300, states: 720, threads: 200, recent: 1200, summary: 300, lore: 500, total: 3500 };
+  // 顶栏 / 输入区始终显示「当前生效的配置预算」；旧回合 manifest 只用于已用 token 与检查器历史明细。
+  const budget: ContextBudgetPlan = configuredBudgetPlan && configuredBudgetPlan.total === configuredBudget ? configuredBudgetPlan : { ...DEFAULT_CONTEXT_PLAN, total: configuredBudget };
   const usedTokens: number = manifest?.totalTokens || 0;
   const chapter = chapters.find(c => c.id === scene?.chapterId) || null;
   const sceneOrdinal = chapter ? Math.max(1, scenes.filter(s => s.chapterId === chapter.id).findIndex(s => s.id === scene?.id) + 1) : 1;
@@ -1450,7 +1465,7 @@ export function App() {
 
   const inspectorTurn = drawer?.kind === "inspector" ? (drawer.turnId ? (snap?.turns || []).find(t => t.id === drawer.turnId) || latestTurn : latestTurn) : null;
   const inspManifest: any = inspectorTurn?.manifest || null;
-  const inspBudget: any = inspManifest?.budget || { rules: 400, scene: 300, states: 720, threads: 200, recent: 1200, summary: 300, lore: 500, total: 3500 };
+  const inspBudget: any = inspManifest?.budget || budget;
   const inspSections: { key: string; tokens: number }[] = inspManifest?.sections || [];
   const tokenOf = (key: string) => inspSections.find(s => s.key === key)?.tokens || 0;
   const inspRows: { key: string; label: string; cap: number; req: string; required?: boolean }[] = [
@@ -1480,7 +1495,7 @@ export function App() {
   const modeOf = (s: { mode?: "director" | "immersive" }) => s.mode === "immersive" ? "immersive" : "director";
   const homeShownScripts = scripts.filter(s => homeModeFilter === "all" || modeOf(s) === homeModeFilter);
   const settingsEl = dialog === "settings" ? (
-    <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} theme={theme} onThemeChange={changeTheme} suggestionsOn={suggestionsOn} onSuggestionsChange={setSuggestionsEnabled} />
+    <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} theme={theme} onThemeChange={changeTheme} suggestionsOn={suggestionsOn} onSuggestionsChange={setSuggestionsEnabled} onBudgetSaved={(n, plan) => { setConfiguredBudget(n); if (plan) setConfiguredBudgetPlan(plan); }} />
   ) : null;
 
   if (view === "workshop") {
