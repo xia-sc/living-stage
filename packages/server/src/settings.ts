@@ -1,21 +1,40 @@
-// 模型设置：.env.local / 环境变量 / 数据库 settings('model') 三层；密钥不回显、不进日志。
+// 模型设置：多供应商配置（v2）+ .env.local / 环境变量 / settings('model')；密钥只读环境变量或进程内覆盖，不入库、不回显。
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { LLMAdapter } from "./llm.ts";
-import { openAIAdapter, scriptedWorkshopPremiseData, scriptedWorkshopHiddenData, scriptedWorkshopChaptersData } from "./llm.ts";
+import { scriptedWorkshopPremiseData, scriptedWorkshopHiddenData, scriptedWorkshopChaptersData } from "./llm.ts";
 import type { Repo } from "./repo.ts";
+import { multiProviderAdapter } from "./providers/multi.ts";
+import { openAICompatibleDriver } from "./providers/openai.ts";
+import type { ModelAssignment, ModelAssignments, ProviderProtocol, ProviderSettings, ResolvedModelConfig, ResolvedProviderSettings } from "./providers/types.ts";
 
-export interface ModelSettings { baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens: number; reasoning: string }
-export interface PublicModelSettings { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens: number; reasoning: string; hasApiKey: boolean }
+export const DEFAULT_PROVIDER_ID = "openai-compatible";
+const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible"];
+const PROVIDER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
-const DEFAULTS: ModelSettings = {
-  baseUrl: "http://127.0.0.1:3425/v1", apiKey: "",
-  stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", summaryModel: "deepseek/deepseek-flash", temperature: 0.8,
-  maxTokens: 0, reasoning: "",
+export interface ModelSettings extends ResolvedModelConfig {
+  baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string;
+}
+export interface PublicProviderSettings {
+  id: string; label: string; protocol: ProviderProtocol; baseUrl: string; defaultModels?: string[]; hasApiKey: boolean;
+}
+export interface PublicModelSettings {
+  baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string;
+  temperature: number; maxTokens: number; reasoning: string; hasApiKey: boolean;
+  activeProviderId: string; providers: PublicProviderSettings[]; assignments: ModelAssignments;
+}
+export class ModelSettingsError extends Error {
+  constructor(message: string) { super(message); this.name = "ModelSettingsError"; }
+}
+
+const LEGACY_DEFAULTS = {
+  baseUrl: "http://127.0.0.1:3425/v1",
+  stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", summaryModel: "deepseek/deepseek-flash",
+  temperature: 0.8, maxTokens: 0, reasoning: "",
 };
 
-/** API key 仅保存在进程内（per-Repo 内存覆盖），绝不写入 SQLite；持久请用 .env.local / 环境变量。 */
-const memoryApiKeys = new WeakMap<object, string>();
+/** API key 仅保存在进程内（per-Repo × provider），绝不写入 SQLite；持久请用 .env.local / 环境变量。 */
+const memoryApiKeys = new WeakMap<object, Map<string, string>>();
 
 function parseEnv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -23,12 +42,11 @@ function parseEnv(text: string): Record<string, string> {
     const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!m) continue;
     let v = m[2]!;
-    if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
     out[m[1]!] = v;
   }
   return out;
 }
-
 export function readDotEnvLocal(): Record<string, string> {
   const candidates = [".env.local", fileURLToPath(new URL("../../../.env.local", import.meta.url))];
   for (const c of candidates) {
@@ -36,75 +54,265 @@ export function readDotEnvLocal(): Record<string, string> {
   }
   return {};
 }
-
 function envValue(env: Record<string, string>, key: string): string | undefined {
   return process.env[key] ?? env[key];
 }
-
-export function getModelSettings(repo: Repo): ModelSettings {
-  const env = readDotEnvLocal();
-  const stored = (repo.getSetting("model") || {}) as Partial<ModelSettings>;
-  const memKey = memoryApiKeys.get(repo);
-  const envKey = envValue(env, "API_KEY");
-  const apiKey = typeof memKey === "string" && memKey.trim() ? memKey : (typeof envKey === "string" && envKey.trim() ? envKey : DEFAULTS.apiKey);
-  const pick = (field: keyof ModelSettings, envKey: string, fallback: string): string => {
-    const s = stored[field]; if (typeof s === "string" && s.trim()) return s;
-    const e = envValue(env, envKey); if (typeof e === "string" && e.trim()) return e;
-    return fallback;
+function providerEnvKey(providerId: string, suffix: "BASE_URL" | "API_KEY"): string {
+  if (providerId === DEFAULT_PROVIDER_ID) return suffix;
+  return "LIVING_STAGE_PROVIDER_" + providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_" + suffix;
+}
+function normalizeBaseUrl(raw: unknown, field = "baseUrl"): string {
+  if (typeof raw !== "string" || !raw.trim()) throw new ModelSettingsError(field + " 不能为空");
+  const v = raw.trim().replace(/\/+$/, "");
+  if (v.length > 500) throw new ModelSettingsError(field + " 过长（≤500 字符）");
+  let u: URL;
+  try { u = new URL(v); } catch { throw new ModelSettingsError(field + " 不是合法 URL"); }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new ModelSettingsError(field + " 只支持 http / https");
+  if (u.username || u.password) throw new ModelSettingsError(field + " 不能包含用户名或密码");
+  return v;
+}
+function normalizeModelName(raw: unknown, field = "model"): string {
+  if (typeof raw !== "string" || !raw.trim()) throw new ModelSettingsError(field + " 不能为空");
+  const v = raw.trim();
+  if (v.length > 200) throw new ModelSettingsError(field + " 过长（≤200 字符）");
+  return v;
+}
+function normalizeDefaultModels(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) throw new ModelSettingsError("defaultModels 必须是字符串数组");
+  const out: string[] = [];
+  for (const x of raw.slice(0, 50)) {
+    if (typeof x !== "string") continue;
+    const v = x.trim(); if (!v || v.length > 200 || out.includes(v)) continue;
+    out.push(v);
+  }
+  return out.length ? out : undefined;
+}
+function normalizeProviders(raw: unknown): ProviderSettings[] {
+  if (!Array.isArray(raw) || !raw.length) throw new ModelSettingsError("providers 至少需要 1 个供应商");
+  if (raw.length > 20) throw new ModelSettingsError("providers 最多 20 个");
+  const out: ProviderSettings[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new ModelSettingsError("provider 配置必须是对象");
+    const o = item as Record<string, unknown>;
+    const id = typeof o.id === "string" ? o.id.trim() : "";
+    if (!PROVIDER_ID_RE.test(id)) throw new ModelSettingsError("provider id 不合法（1–40 位字母 / 数字 / . _ -）");
+    if (seen.has(id)) throw new ModelSettingsError("provider id 重复：" + id);
+    seen.add(id);
+    const protocol = o.protocol === undefined ? "openai-compatible" : o.protocol;
+    if (typeof protocol !== "string" || !PROVIDER_PROTOCOLS.includes(protocol as ProviderProtocol)) throw new ModelSettingsError("暂不支持的供应商协议：" + String(protocol));
+    const labelRaw = typeof o.label === "string" ? o.label.trim() : "";
+    const defaultModels = normalizeDefaultModels(o.defaultModels);
+    out.push({
+      id, label: (labelRaw || id).slice(0, 60), protocol: protocol as ProviderProtocol,
+      baseUrl: normalizeBaseUrl(o.baseUrl, "provider " + id + " baseUrl"),
+      ...(defaultModels ? { defaultModels } : {}),
+    });
+  }
+  return out;
+}
+function normalizeAssignment(raw: unknown, providers: ProviderSettings[], field: string): ModelAssignment {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ModelSettingsError("assignments." + field + " 必须是对象");
+  const o = raw as Record<string, unknown>;
+  const providerId = typeof o.providerId === "string" ? o.providerId.trim() : "";
+  if (!providers.some(p => p.id === providerId)) throw new ModelSettingsError("assignments." + field + " 引用了不存在的供应商：" + (providerId || "（空）"));
+  return { providerId, model: normalizeModelName(o.model, "assignments." + field + " model") };
+}
+function normalizeAssignments(raw: unknown, providers: ProviderSettings[], fallback?: ModelAssignments): ModelAssignments {
+  const o = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw as Record<string, unknown> : {};
+  const pick = (field: "stage" | "scribe" | "summary"): ModelAssignment => {
+    if (o[field] !== undefined) return normalizeAssignment(o[field], providers, field);
+    if (fallback && fallback[field]) return normalizeAssignment(fallback[field], providers, field);
+    throw new ModelSettingsError("缺少 assignments." + field);
   };
-  const tempStored = Number(stored.temperature);
-  const envTemp = Number(envValue(env, "LIVING_STAGE_TEMPERATURE"));
-  const maxRaw = stored.maxTokens !== undefined ? stored.maxTokens : envValue(env, "LIVING_STAGE_MAX_TOKENS");
-  const maxNum = Number(maxRaw);
-  const maxTokens = Number.isFinite(maxNum) && maxNum > 0 ? Math.floor(maxNum) : 0;
-  const rStored = typeof stored.reasoning === "string" ? stored.reasoning.trim().toLowerCase() : "";
-  const rEnv = String(envValue(env, "LIVING_STAGE_REASONING") || "").trim().toLowerCase();
-  const reasoning = rStored ? rStored : rEnv;
+  const out: ModelAssignments = { stage: pick("stage"), scribe: pick("scribe"), summary: pick("summary") };
+  if (o.workshop !== undefined && o.workshop !== null && o.workshop !== "") out.workshop = normalizeAssignment(o.workshop, providers, "workshop");
+  else if (o.workshop === undefined && fallback?.workshop) out.workshop = normalizeAssignment(fallback.workshop, providers, "workshop");
+  return out;
+}
+function numberOr(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+function normalizeShared(raw: { temperature?: unknown; maxTokens?: unknown; reasoning?: unknown }, base: { temperature: number; maxTokens: number; reasoning: string }) {
+  const temperature = raw.temperature !== undefined ? Math.max(0, Math.min(2, numberOr(raw.temperature, base.temperature))) : base.temperature;
+  let maxTokens = base.maxTokens;
+  if (raw.maxTokens !== undefined) { const n = Number(raw.maxTokens); if (Number.isFinite(n)) maxTokens = n <= 0 ? 0 : Math.floor(Math.min(n, 200000)); }
+  let reasoning = base.reasoning;
+  if (raw.reasoning !== undefined) { const r = String(raw.reasoning || "").trim().toLowerCase(); reasoning = ["low", "medium", "high"].includes(r) ? r : ""; }
+  return { temperature, maxTokens, reasoning };
+}
+function providerStored(p: ProviderSettings): ProviderSettings {
+  return { id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}) };
+}
+function stripKey(p: ResolvedProviderSettings): ProviderSettings { return providerStored(p); }
+function defaultProviderFromEnv(env: Record<string, string>): ProviderSettings {
+  return { id: DEFAULT_PROVIDER_ID, label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl: normalizeBaseUrl(envValue(env, "BASE_URL") || LEGACY_DEFAULTS.baseUrl, "BASE_URL") };
+}
+function resolveApiKey(repo: Repo, env: Record<string, string>, providerId: string): string {
+  const mem = memoryApiKeys.get(repo)?.get(providerId);
+  if (typeof mem === "string" && mem.trim()) return mem.trim();
+  const envKey = envValue(env, providerEnvKey(providerId, "API_KEY"));
+  return typeof envKey === "string" ? envKey.trim() : "";
+}
+function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettings {
+  const raw = (repo.getSetting("model") || {}) as Record<string, unknown>;
+  let providersStored: ProviderSettings[];
+  let assignments: ModelAssignments;
+  let shared: { temperature: number; maxTokens: number; reasoning: string };
+  let activeProviderId: string;
+  if (raw.version === 2 && Array.isArray(raw.providers) && (raw.providers as unknown[]).length) {
+    providersStored = (raw.providers as Record<string, unknown>[]).map((o) => {
+      const id = String(o.id || "").trim();
+      const label = typeof o.label === "string" && o.label.trim() ? o.label.trim().slice(0, 60) : id;
+      const protocol: ProviderProtocol = PROVIDER_PROTOCOLS.includes(o.protocol as ProviderProtocol) ? o.protocol as ProviderProtocol : "openai-compatible";
+      const rawBase = typeof o.baseUrl === "string" ? o.baseUrl.trim() : "";
+      const fallbackBase = id === DEFAULT_PROVIDER_ID ? (envValue(env, "BASE_URL") || LEGACY_DEFAULTS.baseUrl) : (envValue(env, providerEnvKey(id, "BASE_URL")) || LEGACY_DEFAULTS.baseUrl);
+      let baseUrl: string;
+      try { baseUrl = normalizeBaseUrl(rawBase || fallbackBase, "provider " + id + " baseUrl"); } catch { baseUrl = normalizeBaseUrl(fallbackBase, "provider " + id + " baseUrl"); }
+      const defaultModels = normalizeDefaultModels(o.defaultModels);
+      return { id, label, protocol, baseUrl, ...(defaultModels ? { defaultModels } : {}) };
+    }).filter(p => p.id);
+    if (!providersStored.length) providersStored = [defaultProviderFromEnv(env)];
+    const rawAssign = (raw.assignments && typeof raw.assignments === "object" && !Array.isArray(raw.assignments)) ? raw.assignments as Record<string, unknown> : {};
+    const fallbackModel = { stage: envValue(env, "LIVING_STAGE_STAGE_MODEL") || LEGACY_DEFAULTS.stageModel, scribe: envValue(env, "LIVING_STAGE_SCRIBE_MODEL") || LEGACY_DEFAULTS.scribeModel, summary: envValue(env, "LIVING_STAGE_SUMMARY_MODEL") || LEGACY_DEFAULTS.summaryModel };
+    const fallbackProvider = providersStored.some(p => p.id === activeProviderIdOrDefault(raw, providersStored)) ? activeProviderIdOrDefault(raw, providersStored) : providersStored[0]!.id;
+    const getAssign = (field: "stage" | "scribe" | "summary", defModel: string): ModelAssignment => {
+      const a = rawAssign[field] as Record<string, unknown> | undefined;
+      const pid = a && typeof a.providerId === "string" && providersStored.some(p => p.id === a.providerId) ? a.providerId : fallbackProvider;
+      const model = a && typeof a.model === "string" && a.model.trim() ? a.model.trim() : defModel;
+      return { providerId: pid, model };
+    };
+    assignments = { stage: getAssign("stage", fallbackModel.stage), scribe: getAssign("scribe", fallbackModel.scribe), summary: getAssign("summary", fallbackModel.summary) };
+    const wa = rawAssign.workshop as Record<string, unknown> | undefined;
+    if (wa && typeof wa.providerId === "string" && providersStored.some(p => p.id === wa.providerId) && typeof wa.model === "string" && wa.model.trim()) assignments.workshop = { providerId: wa.providerId, model: wa.model.trim() };
+    activeProviderId = activeProviderIdOrDefault(raw, providersStored);
+    shared = normalizeShared({ temperature: raw.temperature, maxTokens: raw.maxTokens, reasoning: raw.reasoning }, {
+      temperature: numberOr(envValue(env, "LIVING_STAGE_TEMPERATURE"), LEGACY_DEFAULTS.temperature),
+      maxTokens: numberOr(envValue(env, "LIVING_STAGE_MAX_TOKENS"), LEGACY_DEFAULTS.maxTokens),
+      reasoning: String(envValue(env, "LIVING_STAGE_REASONING") || "").trim().toLowerCase(),
+    });
+  } else {
+    // 兼容旧版扁平 model settings（不读取旧 apiKey；只在读取时归一，不写库）
+    const legacyBase = typeof raw.baseUrl === "string" && raw.baseUrl.trim() ? raw.baseUrl.trim() : (envValue(env, "BASE_URL") || LEGACY_DEFAULTS.baseUrl);
+    let baseUrl: string; try { baseUrl = normalizeBaseUrl(legacyBase, "baseUrl"); } catch { baseUrl = normalizeBaseUrl(LEGACY_DEFAULTS.baseUrl, "baseUrl"); }
+    providersStored = [{ id: DEFAULT_PROVIDER_ID, label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl }];
+    const pickModel = (field: string, envKey: string, fallback: string): string => {
+      const v = raw[field]; if (typeof v === "string" && v.trim()) return v.trim().slice(0, 200);
+      const e = envValue(env, envKey); if (typeof e === "string" && e.trim()) return e.trim().slice(0, 200);
+      return fallback;
+    };
+    assignments = {
+      stage: { providerId: DEFAULT_PROVIDER_ID, model: pickModel("stageModel", "LIVING_STAGE_STAGE_MODEL", LEGACY_DEFAULTS.stageModel) },
+      scribe: { providerId: DEFAULT_PROVIDER_ID, model: pickModel("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", LEGACY_DEFAULTS.scribeModel) },
+      summary: { providerId: DEFAULT_PROVIDER_ID, model: pickModel("summaryModel", "LIVING_STAGE_SUMMARY_MODEL", LEGACY_DEFAULTS.summaryModel) },
+    };
+    const tempStored = Number(raw.temperature);
+    const envTemp = Number(envValue(env, "LIVING_STAGE_TEMPERATURE"));
+    const maxRaw = raw.maxTokens !== undefined ? raw.maxTokens : envValue(env, "LIVING_STAGE_MAX_TOKENS");
+    const maxNum = Number(maxRaw);
+    const rStored = typeof raw.reasoning === "string" ? raw.reasoning.trim().toLowerCase() : "";
+    const rEnv = String(envValue(env, "LIVING_STAGE_REASONING") || "").trim().toLowerCase();
+    const reasoning = rStored ? rStored : rEnv;
+    shared = {
+      temperature: raw.temperature !== undefined && Number.isFinite(tempStored) ? tempStored : Number.isFinite(envTemp) ? envTemp : LEGACY_DEFAULTS.temperature,
+      maxTokens: Number.isFinite(maxNum) && maxNum > 0 ? Math.floor(maxNum) : 0,
+      reasoning: ["low", "medium", "high"].includes(reasoning) ? reasoning : "",
+    };
+    activeProviderId = DEFAULT_PROVIDER_ID;
+  }
+  const resolvedProviders: ResolvedProviderSettings[] = providersStored.map(p => ({ ...p, apiKey: resolveApiKey(repo, env, p.id) }));
+  const active = resolvedProviders.find(p => p.id === activeProviderId) || resolvedProviders[0]!;
   return {
-    baseUrl: pick("baseUrl", "BASE_URL", DEFAULTS.baseUrl).replace(/\/$/, ""),
-    apiKey,
-    stageModel: pick("stageModel", "LIVING_STAGE_STAGE_MODEL", DEFAULTS.stageModel),
-    scribeModel: pick("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", DEFAULTS.scribeModel),
-    summaryModel: pick("summaryModel", "LIVING_STAGE_SUMMARY_MODEL", DEFAULTS.summaryModel),
-    temperature: Number.isFinite(tempStored) && stored.temperature !== undefined ? tempStored : Number.isFinite(envTemp) ? envTemp : DEFAULTS.temperature,
-    maxTokens,
-    reasoning: ["low", "medium", "high"].includes(reasoning) ? reasoning : "",
+    activeProviderId: active.id,
+    providers: resolvedProviders,
+    assignments,
+    temperature: shared.temperature,
+    maxTokens: shared.maxTokens,
+    reasoning: shared.reasoning,
+    baseUrl: active.baseUrl,
+    apiKey: active.apiKey,
+    stageModel: assignments.stage.model,
+    scribeModel: assignments.scribe.model,
+    summaryModel: assignments.summary.model,
   };
 }
-
-export function publicSettings(s: ModelSettings): PublicModelSettings {
-  return { baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning, hasApiKey: !!s.apiKey };
+function activeProviderIdOrDefault(raw: Record<string, unknown>, providers: ProviderSettings[]): string {
+  const id = typeof raw.activeProviderId === "string" ? raw.activeProviderId : "";
+  return providers.some(p => p.id === id) ? id : providers[0]!.id;
 }
-
+export function getModelSettings(repo: Repo): ModelSettings {
+  return resolveFromStored(repo, readDotEnvLocal());
+}
+export function publicSettings(s: ModelSettings): PublicModelSettings {
+  return {
+    baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel,
+    temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning, hasApiKey: !!s.apiKey,
+    activeProviderId: s.activeProviderId,
+    providers: s.providers.map(p => ({
+      id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, hasApiKey: !!p.apiKey,
+      ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}),
+    })),
+    assignments: JSON.parse(JSON.stringify(s.assignments)) as ModelAssignments,
+  };
+}
+function setMemoryKey(repo: Repo, providerId: string, key: string): void {
+  let map = memoryApiKeys.get(repo);
+  if (!map) { map = new Map<string, string>(); memoryApiKeys.set(repo, map); }
+  map.set(providerId, key);
+}
 export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): ModelSettings {
   const cur = getModelSettings(repo);
-  const next: ModelSettings = { ...cur };
-  if (typeof patch.baseUrl === "string" && patch.baseUrl.trim()) next.baseUrl = patch.baseUrl.trim().replace(/\/$/, "");
-  if (typeof patch.apiKey === "string" && patch.apiKey.trim()) next.apiKey = patch.apiKey.trim();
-  for (const k of ["stageModel", "scribeModel", "summaryModel"] as const) {
-    if (typeof patch[k] === "string" && (patch[k] as string).trim()) next[k] = (patch[k] as string).trim();
+  const curProviders: ProviderSettings[] = cur.providers.map(stripKey);
+  let providers: ProviderSettings[] = curProviders.map(p => ({ ...p }));
+  let assignments: ModelAssignments = JSON.parse(JSON.stringify(cur.assignments)) as ModelAssignments;
+  let activeProviderId = cur.activeProviderId;
+  let shared = { temperature: cur.temperature, maxTokens: cur.maxTokens, reasoning: cur.reasoning };
+  const isV2 = patch.version === 2 || Array.isArray(patch.providers) || (patch.assignments !== undefined && typeof patch.assignments === "object" && patch.assignments !== null);
+  if (isV2) {
+    if (patch.providers !== undefined) providers = normalizeProviders(patch.providers);
+    if (patch.assignments !== undefined) assignments = normalizeAssignments(patch.assignments, providers);
+    else assignments = normalizeAssignments(assignments, providers, assignments);
+    // 若仅 providers 变更导致 assignments 引用失效，normalizeAssignments 已报错；activeProviderId 非法则回退
+    if (typeof patch.activeProviderId === "string" && patch.activeProviderId.trim()) {
+      const id = patch.activeProviderId.trim();
+      if (!providers.some(p => p.id === id)) throw new ModelSettingsError("activeProviderId 引用了不存在的供应商：" + id);
+      activeProviderId = id;
+    } else if (!providers.some(p => p.id === activeProviderId)) activeProviderId = providers[0]!.id;
+    shared = normalizeShared({ temperature: patch.temperature, maxTokens: patch.maxTokens, reasoning: patch.reasoning }, shared);
+    // provider 级临时密钥（仅进程内；空字符串 / 非字符串忽略）
+    if (patch.providerApiKeys && typeof patch.providerApiKeys === "object" && !Array.isArray(patch.providerApiKeys)) {
+      for (const p of providers) {
+        const rawKey = (patch.providerApiKeys as Record<string, unknown>)[p.id];
+        if (typeof rawKey === "string" && rawKey.trim()) setMemoryKey(repo, p.id, rawKey.trim());
+      }
+    }
+    if (typeof patch.apiKey === "string" && patch.apiKey.trim()) setMemoryKey(repo, activeProviderId, patch.apiKey.trim());
+  } else {
+    // 旧版扁平 patch 兼容（x）
+    const target = providers.find(p => p.id === DEFAULT_PROVIDER_ID) || providers.find(p => p.id === activeProviderId) || providers[0]!;
+    if (typeof patch.baseUrl === "string" && patch.baseUrl.trim()) target.baseUrl = normalizeBaseUrl(patch.baseUrl, "baseUrl");
+    for (const [srcKey, dstKey] of [["stageModel", "stage"], ["scribeModel", "scribe"], ["summaryModel", "summary"]] as const) {
+      if (typeof patch[srcKey] === "string" && (patch[srcKey] as string).trim()) {
+        const curA = assignments[dstKey];
+        assignments[dstKey] = { providerId: curA && providers.some(p => p.id === curA.providerId) ? curA.providerId : target.id, model: normalizeModelName(patch[srcKey], srcKey) };
+      }
+    }
+    shared = normalizeShared({ temperature: patch.temperature, maxTokens: patch.maxTokens, reasoning: patch.reasoning }, shared);
+    if (typeof patch.apiKey === "string" && patch.apiKey.trim()) setMemoryKey(repo, target.id, patch.apiKey.trim());
   }
-  if (typeof patch.temperature === "number" && Number.isFinite(patch.temperature)) next.temperature = Math.max(0, Math.min(2, patch.temperature));
-  if (patch.maxTokens !== undefined) {
-    const n = Number(patch.maxTokens);
-    if (Number.isFinite(n)) next.maxTokens = n <= 0 ? 0 : Math.floor(Math.min(n, 200000));
-  }
-  if (typeof patch.reasoning === "string") {
-    const r = patch.reasoning.trim().toLowerCase();
-    next.reasoning = ["low", "medium", "high"].includes(r) ? r : "";
-  }
-  // API key 仅更新当前进程内 per-Repo 覆盖（空 = 保留已有内存覆盖 / 环境变量）；SQLite 只存非密钥字段。
-  const newKey = typeof patch.apiKey === "string" ? patch.apiKey.trim() : "";
-  if (newKey) { memoryApiKeys.set(repo, newKey); next.apiKey = newKey; }
-  const toStore: Partial<ModelSettings> = { baseUrl: next.baseUrl, stageModel: next.stageModel, scribeModel: next.scribeModel, summaryModel: next.summaryModel, temperature: next.temperature, maxTokens: next.maxTokens, reasoning: next.reasoning };
+  const toStore = {
+    version: 2, activeProviderId, providers: providers.map(providerStored), assignments,
+    temperature: shared.temperature, maxTokens: shared.maxTokens, reasoning: shared.reasoning,
+  };
   repo.setSetting("model", toStore);
-  return next;
+  return getModelSettings(repo);
 }
 
 export function makeLlm(repo: Repo): LLMAdapter {
   if (process.env.LIVING_STAGE_LLM === "scripted") return runtimeScriptedAdapter();
-  const s = getModelSettings(repo);
-  return openAIAdapter({ baseUrl: s.baseUrl, apiKey: s.apiKey, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel, temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning });
+  return multiProviderAdapter(getModelSettings(repo));
 }
 
 /** 无网络演示 / 测试用的运行时脚本化适配器：只产出旁白 + 主角一句对白，场记不改变状态。 */
@@ -143,20 +351,22 @@ export function runtimeScriptedAdapter(): LLMAdapter {
 
 export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
 
-/** 测试网关连接：请求 OpenAI 兼容 /models（不泄漏密钥；超时 8s）。 */
-export async function testModelConnection(repo: Repo): Promise<ConnectionTestResult> {
+/** 测试单个供应商连接：默认当前 active provider，可传 providerId / 临时 baseUrl+apiKey（不写库）。 */
+export async function testModelConnection(repo: Repo, opts: { providerId?: string; baseUrl?: string; apiKey?: string } = {}): Promise<ConnectionTestResult> {
   const s = getModelSettings(repo);
   const started = Date.now();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const res = await fetch(s.baseUrl + "/models", { signal: ctrl.signal, headers: s.apiKey ? { Authorization: "Bearer " + s.apiKey } : {} });
+    const p = opts.providerId
+      ? s.providers.find(x => x.id === opts.providerId)
+      : (s.providers.find(x => x.id === s.activeProviderId) || s.providers[0]);
+    if (!p) return { ok: false, latencyMs: 0, models: [], message: "未找到供应商" };
+    const baseUrl = opts.baseUrl && opts.baseUrl.trim() ? normalizeBaseUrl(opts.baseUrl, "baseUrl") : p.baseUrl;
+    const apiKey = typeof opts.apiKey === "string" && opts.apiKey.trim() ? opts.apiKey.trim() : p.apiKey;
+    const driver = openAICompatibleDriver({ baseUrl, apiKey, stageModel: "", scribeModel: "", summaryModel: "" });
+    const models = await driver.listModels();
     const latencyMs = Date.now() - started;
-    if (!res.ok) return { ok: false, latencyMs, models: [], message: "HTTP " + res.status };
-    const data = (await res.json()) as { data?: { id?: string }[] };
-    const models = (data.data || []).map(m => String(m.id || "")).filter(Boolean);
     return { ok: true, latencyMs, models, message: "已连接 · " + models.length + " 个模型" };
   } catch (e) {
     return { ok: false, latencyMs: Date.now() - started, models: [], message: String((e as Error).message || e) };
-  } finally { clearTimeout(timer); }
+  }
 }

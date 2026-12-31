@@ -941,3 +941,17 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 @media (prefers-reduced-motion: reduce) {
   .ws-progress i { transition: none; }
 }
+
+/* ---------- multi-provider settings ---------- */
+.provider-card { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.provider-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.provider-head strong { font-size: 13px; }
+.provider-head code { font-size: 11px; color: var(--text-muted); background: var(--card); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+.provider-head .btn { margin-left: auto; }
+.provider-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.test-inline { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.test-inline.ok { color: var(--success); }
+.test-inline.fail { color: var(--danger); }
+.tier-row.model-assign { display: grid; grid-template-columns: 96px minmax(90px, 0.7fr) minmax(0, 1fr); gap: 8px; align-items: center; }
+.tier-row.model-assign > .tier-name { min-width: 0; }
+@media (max-width: 720px) { .tier-row.model-assign { grid-template-columns: 1fr; } }

@@ -19,7 +19,7 @@
 - **Trustworthy world state**: a character's life/death status, injuries, location, mood, goals, inventory, relationships and known facts are projected from an **append-only event stream**. The model writes prose, but only deterministic-validated "scribe operations" can change the world.
 - **Long-term memory without losing state**: context compression only compresses old prose; **state cards, the event stream and open threads are never compressed**. No matter how long the story runs, it will not "forget" who is hurt, where someone is, or who holds the key.
 - **Local-first**: the UI (React + Vite) talks to a local Node service; data lives in local SQLite; images/avatars/backgrounds are stored as local data URLs. API keys are never written to the database or logs.
-- **Bring your own model**: connect any OpenAI-compatible gateway or model service through one interface. Stage / scribe / summary model tiers are separately configurable, with streaming preview. Even without a real model, built-in demo and scripted adapters provide a complete experience.
+- **Bring your own model**: connect any OpenAI-compatible gateway or model service through one interface. Configure multiple OpenAI-compatible providers and assign provider + model independently to stage / scribe / summary / workshop tasks, with streaming preview. Even without a real model, built-in demo and scripted adapters provide a complete experience.
 
 A script is a self-contained creation and play unit. It can be exported as a private `.lspkg` package for sharing, backup or migration.
 
@@ -112,7 +112,7 @@ See [docs/AUTHORING.md](docs/AUTHORING.md) for the full spec.
 - **Scene atmosphere**: chapter / scene background images (local uploads or built-in SVG presets), character avatars, scene transition animation; ambient sound is synthesized locally with WebAudio (off by default, click to enable, no external resources).
 - **Output post-processing**: optional display-layer text cleanup and per-character coloring that never modifies stored source text.
 - **Themes and languages**: Night / Paper themes; instant Chinese / English UI switching; preferences are stored in local server `ui_preferences` and shared across browsers.
-- **Unified settings**: the top-bar Settings dialog consolidates model & gateway, UI & stage, player persona, and external Agent installation.
+- **Unified settings**: the top-bar Settings dialog consolidates multi-provider models & gateways (provider list, task assignments, connection tests), UI & stage, player persona, and external Agent installation.
 
 ### 6. Import, export and backup
 
@@ -171,7 +171,7 @@ LIVING_STAGE_MAX_TOKENS=0
 LIVING_STAGE_REASONING=
 ```
 
-You can also configure the gateway, three model tiers, `max_tokens`, reasoning effort and connection test under **Settings → Model & Gateway**. API keys entered in the UI apply only to the current process and are not written to the database; for persistence write them to `.env.local` or environment variables.
+You can also configure multiple OpenAI-compatible providers, provider + model assignments for the stage / scribe / summary / workshop tasks, `max_tokens`, reasoning effort and per-provider connection tests under **Settings → Model & Gateway**. API keys entered in the UI apply only to the current process and are not written to the database; for persistence write them to `.env.local` or environment variables.
 
 > `BASE_URL` can point to any OpenAI-compatible endpoint, and `API_KEY` is its access key. Never commit real keys. `.env.local` and `data/` are ignored by `.gitignore`.
 
@@ -232,7 +232,8 @@ Benchmarks refuse network access by default and use in-memory SQLite, never writ
 | `PORT` | Server port (default `4173`) |
 | `LIVING_STAGE_DATA_DIR` | Data directory (default `./data`) |
 | `LIVING_STAGE_NO_BROWSER` | For `start.bat`: set to `1` to skip opening the browser |
-| `BASE_URL` / `API_KEY` | OpenAI-compatible gateway URL and key |
+| `BASE_URL` / `API_KEY` | Default OpenAI-compatible gateway URL and key |
+| `LIVING_STAGE_PROVIDER_<ID>_API_KEY` | API key for a custom OpenAI-compatible provider added in the UI (ID uppercased, non-alphanumerics → `_`); UI also supports session-only overrides |
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | Stage / scribe / summary model tiers |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | Output limit (≤0 omitted) and `reasoning_effort` (low / medium / high) |
 | `LIVING_STAGE_LLM=scripted` | Use the scripted mock adapter (offline demo / automation) |

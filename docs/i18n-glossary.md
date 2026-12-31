@@ -1406,3 +1406,18 @@
 | 1406 | 两章完整弧光：一般 60–120 秒（视所选模型），约 3 次模型调用；取消会保留输入。 | Two-chapter full arc: usually 60–120 seconds (depending on the selected model), about 3 model calls; cancelling keeps your input. |
 | 1410 | 运行流程 | Runtime flow |
 | 1411 | 查看项目运行流程图 | View the project runtime flow diagram |
+| 1400 | 自定义网关 | Custom gateway |
+| 1401 | 供应商 | Providers |
+| 1402 | 可配置多个 OpenAI 兼容网关；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。 | Configure multiple OpenAI-compatible gateways; stage / scribe / summary / workshop tasks can each pick a provider and model. API keys stay in local environment variables or session memory only and are never written to the database. |
+| 1403 | 供应商名称 | Provider name |
+| 1404 | 供应商网关地址 | Provider gateway URL |
+| 1405 | 供应商 API 密钥 | Provider API key |
+| 1406 | 新增供应商 | Add provider |
+| 1407 | 密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY）。 | Keys entered here live only in this session's memory; for persistence write them to .env.local or environment variables (custom providers use LIVING_STAGE_PROVIDER_<ID>_API_KEY). |
+| 1408 | 任务供应商 | Task provider |
+| 1409 | 任务模型 | Task model |
+| 1410 | 工坊（可选） | Workshop (optional) |
+| 1411 | 工坊供应商 | Workshop provider |
+| 1412 | 跟随摘要 | Follow summary |
+| 1413 | 工坊模型 | Workshop model |
+| 1414 | AI 剧本工坊 Step 1 的「生成模型（可选）」是本次调用的模型覆盖；留空时使用这里的工坊档位（未指定则跟随摘要）。 | The optional generation model in Script Workshop Step 1 overrides just that call; leave it blank to use this Workshop task assignment (or follow Summary if unset). |

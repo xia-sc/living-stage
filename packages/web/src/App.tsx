@@ -22,9 +22,9 @@ const ScriptEditorModal = lazy(() => import("./manage.tsx").then(m => ({ default
 const TurnEditModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.TurnEditModal })));
 const Workshop = lazy(() => import("./workshop.tsx").then(m => ({ default: m.Workshop })));
 import { SPRITE } from "./sprite.ts";
-import { MODEL_SUGGESTIONS, WORKSHOP_MODEL_EVENT, readStoredWorkshopModel, suggestedModels } from "./models.ts";
+import { MODEL_SUGGESTIONS, suggestedModels } from "./models.ts";
 import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
-import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
+import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelAssignment, ModelAssignments, ModelSettingsPublic, PublicProviderSettings, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -132,20 +132,19 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [tab, setTab] = useState<"model" | "interface" | "persona" | "agent">("model");
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:3425/v1");
-  const [apiKey, setApiKey] = useState("");
-  const [hasKey, setHasKey] = useState(false);
-  const [stageModel, setStageModel] = useState("deepseek/deepseek-flash");
-  const [scribeModel, setScribeModel] = useState("deepseek/deepseek-flash");
-  const [summaryModel, setSummaryModel] = useState("deepseek/deepseek-flash");
+  const [providers, setProviders] = useState<PublicProviderSettings[]>([]);
+  const [activeProviderId, setActiveProviderId] = useState("");
+  const [assignments, setAssignments] = useState<ModelAssignments>({
+    stage: { providerId: "", model: "" }, scribe: { providerId: "", model: "" }, summary: { providerId: "", model: "" },
+  });
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
+  const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult>>({});
+  const [testingProvider, setTestingProvider] = useState("");
   const [maxTokens, setMaxTokens] = useState(0);
   const [reasoning, setReasoning] = useState("");
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [strict, setStrict] = useState(false);
   const [strictLoaded, setStrictLoaded] = useState(false);
-  const [workshopModel, setWorkshopModel] = useState(() => getCachedPreferences()?.workshopModel ?? readStoredWorkshopModel());
   const [personaLoaded, setPersonaLoaded] = useState(false);
   const [personaSaving, setPersonaSaving] = useState(false);
   const [personaError, setPersonaError] = useState("");
@@ -159,15 +158,21 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [agentError, setAgentError] = useState("");
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
-      setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
+      const ps: PublicProviderSettings[] = s.providers && s.providers.length
+        ? s.providers
+        : [{ id: "openai-compatible", label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl: s.baseUrl, hasApiKey: s.hasApiKey }];
+      const firstId = ps[0]!.id;
+      setProviders(ps);
+      setActiveProviderId(s.activeProviderId || firstId);
+      setAssignments(s.assignments || {
+        stage: { providerId: firstId, model: s.stageModel }, scribe: { providerId: firstId, model: s.scribeModel }, summary: { providerId: firstId, model: s.summaryModel },
+      });
+      setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setLoaded(true);
     }).catch((e: Error) => setError(__t("读取设置失败：") + e.message));
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
     api.getPersona().then((r) => { setPersona(r || {}); setPersonaLoaded(true); })
       .catch((e: Error) => { setPersonaError(__t("读取用户档案失败：") + e.message); setPersonaLoaded(true); });
-    loadPreferences(api).then((prefs) => { setWorkshopModel(prefs.workshopModel); setCarryPersona(prefs.packagePersona); }).catch(() => { /* ignore */ });
-    const syncWorkshopModel = () => setWorkshopModel(prev => { const next = readStoredWorkshopModel(); return prev.trim() === next ? prev : next; });
-    window.addEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
-    return () => window.removeEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
+    loadPreferences(api).then((prefs) => { setCarryPersona(prefs.packagePersona); }).catch(() => { /* ignore */ });
   }, []);
   useEffect(() => {
     if (tab !== "agent") return;
@@ -183,18 +188,74 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     try { const r = await api.saveStrict(enabled); setStrict(!!r.enabled); showToast(r.enabled ? __t("严格知识模式已开启（按角色分别调用；成本更高）") : __t("严格知识模式已关闭")); }
     catch (e) { setStrict(!enabled); showToast(__t("切换严格知识模式失败：") + (e as Error).message); }
   }
-  const optionsFor = (cur: string) => suggestedModels([cur]);
+  function updateProvider(id: string, patch: Partial<PublicProviderSettings>) {
+    setProviders(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p));
+  }
+  function addProvider() {
+    setProviders(prev => {
+      let n = 1; while (prev.some(p => p.id === "custom-" + n)) n++;
+      return [...prev, { id: "custom-" + n, label: __t("自定义网关") + " " + n, protocol: "openai-compatible", baseUrl: "http://127.0.0.1:8000/v1", hasApiKey: false }];
+    });
+  }
+  function removeProvider(id: string) {
+    if (providers.length <= 1) return;
+    const next = providers.filter(p => p.id !== id);
+    const fallback = next[0]!.id;
+    setProviders(next);
+    setAssignments(a => ({
+      ...a,
+      stage: a.stage.providerId === id ? { ...a.stage, providerId: fallback } : a.stage,
+      scribe: a.scribe.providerId === id ? { ...a.scribe, providerId: fallback } : a.scribe,
+      summary: a.summary.providerId === id ? { ...a.summary, providerId: fallback } : a.summary,
+      ...(a.workshop && a.workshop.providerId === id ? { workshop: { ...a.workshop, providerId: fallback } } : {}),
+    }));
+    setActiveProviderId(prev => prev === id ? fallback : prev);
+    setProviderKeys(k => { const c = { ...k }; delete c[id]; return c; });
+    setTestResults(r => { const c = { ...r }; delete c[id]; return c; });
+  }
+  function setTier(task: "stage" | "scribe" | "summary", patch: Partial<ModelAssignment>) {
+    setAssignments(prev => ({ ...prev, [task]: { ...prev[task], ...patch } }));
+  }
+  function setWorkshopProvider(id: string) {
+    setAssignments(prev => {
+      if (!id) { const next = { ...prev }; delete next.workshop; return next; }
+      return { ...prev, workshop: { providerId: id, model: prev.workshop?.model || prev.summary.model } };
+    });
+  }
+  const allModelsFor = (providerId: string, cur: string) => suggestedModels([
+    cur, assignments.stage.model, assignments.scribe.model, assignments.summary.model,
+    ...(providers.find(p => p.id === providerId)?.defaultModels || []),
+  ]);
   async function save() {
     setSaving(true); setError("");
     try {
-      const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel, maxTokens, reasoning };
-      if (apiKey.trim()) patch.apiKey = apiKey.trim();
-      await api.saveSettings(patch); await updatePreferences(api, { workshopModel: workshopModel.trim() }); showToast(__t("模型配置已保存到本机")); onClose();
+      const providerApiKeys: Record<string, string> = {};
+      for (const [k, v] of Object.entries(providerKeys)) if (v.trim()) providerApiKeys[k] = v.trim();
+      const cleanAssignments: Record<string, ModelAssignment> = {
+        stage: { providerId: assignments.stage.providerId, model: assignments.stage.model.trim() },
+        scribe: { providerId: assignments.scribe.providerId, model: assignments.scribe.model.trim() },
+        summary: { providerId: assignments.summary.providerId, model: assignments.summary.model.trim() },
+      };
+      if (assignments.workshop) cleanAssignments.workshop = { providerId: assignments.workshop.providerId, model: assignments.workshop.model.trim() };
+      const patch: Record<string, unknown> = {
+        version: 2, activeProviderId,
+        providers: providers.map(p => ({ id: p.id, label: p.label.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}) })),
+        assignments: cleanAssignments, maxTokens, reasoning,
+        ...(Object.keys(providerApiKeys).length ? { providerApiKeys } : {}),
+      };
+      await api.saveSettings(patch); showToast(__t("模型配置已保存到本机")); onClose();
     } catch (e) { setError(__t("保存失败：") + (e as Error).message); } finally { setSaving(false); }
   }
-  async function test() {
-    setTesting(true); setTestResult(null);
-    try { const r = await api.testModel(); setTestResult(r); } catch (e) { setTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message }); } finally { setTesting(false); }
+  async function test(p: PublicProviderSettings) {
+    setTestingProvider(p.id);
+    setTestResults(prev => { const c = { ...prev }; delete c[p.id]; return c; });
+    try {
+      const apiKey = providerKeys[p.id]?.trim();
+      const r = await api.testModel({ providerId: p.id, baseUrl: p.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) });
+      setTestResults(prev => ({ ...prev, [p.id]: r }));
+    } catch (e) {
+      setTestResults(prev => ({ ...prev, [p.id]: { ok: false, latencyMs: 0, models: [], message: (e as Error).message } }));
+    } finally { setTestingProvider(""); }
   }
   const setPersonaField = (k: keyof UserPersona, v: string) => setPersona(prev => ({ ...prev, [k]: v }));
   const agentClientList: AuthorInstallClient[] = ["opencode", "claude", "cursor", "dsh", "magpie"];
@@ -251,18 +312,51 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
         <>
           {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
           {error ? <div className="error-banner" role="alert">{error}</div> : null}
-          <div className="field"><label htmlFor="baseUrl">{__t("网关地址")}</label>
-            <input className="input" id="baseUrl" type="url" value={baseUrl} spellCheck={false} autoComplete="off" onChange={(e) => setBaseUrl(e.target.value)} />
-            <div className="help">{__t("本机默认网关，来自 .env.local 的 BASE_URL；可在此覆盖。")}</div></div>
-          <div className="field"><label htmlFor="apiKey">{__t("API 密钥")}</label>
-            <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={(e) => setApiKey(e.target.value)} />
-            <div className="help">{__t("密钥只写本机配置；前端永远读不到明文，接口也不回显。")}</div></div>
+          <div className="field"><span className="flabel">{__t("供应商")}</span>
+            <div className="help">{__t("可配置多个 OpenAI 兼容网关；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
+            {providers.map(p => (
+              <div className="provider-card" key={p.id}>
+                <div className="provider-head">
+                  <strong>{p.label || p.id}</strong><code>{p.id}</code>
+                  {p.id !== "openai-compatible" ? <button className="btn sm ghost" type="button" onClick={() => removeProvider(p.id)}>{__t("删除")}</button> : null}
+                </div>
+                <div className="tier-row"><span className="tier-name">{__t("名称")}</span><input className="input" aria-label={__t("供应商名称")} value={p.label} onChange={e => updateProvider(p.id, { label: e.target.value })} /></div>
+                <div className="tier-row"><span className="tier-name">{__t("网关地址")}</span><input className="input" type="url" aria-label={__t("供应商网关地址")} value={p.baseUrl} spellCheck={false} autoComplete="off" onChange={e => updateProvider(p.id, { baseUrl: e.target.value })} /></div>
+                <div className="tier-row"><span className="tier-name">{__t("API 密钥")}</span><input className="input" type="password" aria-label={__t("供应商 API 密钥")} value={providerKeys[p.id] || ""} autoComplete="off" placeholder={p.hasApiKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={e => setProviderKeys(k => ({ ...k, [p.id]: e.target.value }))} /></div>
+                <div className="provider-actions">
+                  <button className="btn sm" type="button" disabled={testingProvider === p.id} onClick={() => void test(p)}>{testingProvider === p.id ? __t("测试中…") : __t("测试连接")}</button>
+                  {testResults[p.id] ? <span className={"test-inline" + (testResults[p.id]!.ok ? " ok" : " fail")}>{testResults[p.id]!.ok ? __t("已连接 · ") + testResults[p.id]!.models.length + __t(" 个模型 · ") + testResults[p.id]!.latencyMs + " ms" : __t("连接失败：") + testResults[p.id]!.message}</span> : null}
+                </div>
+              </div>
+            ))}
+            <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" onClick={addProvider}>{__t("新增供应商")}</button></div>
+            <div className="help">{__t("密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY）。")}</div>
+          </div>
           <div className="field"><span className="flabel">{__t("模型档位")}</span>
-            <div className="tier-row"><span className="tier-name">{__t("主演出")}<small>{__t("质量优先")}</small></span><select className="input" aria-label={__t("主演出模型")} value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-            <div className="tier-row"><span className="tier-name">{__t("场记")}<small>{__t("便宜 / 快")}</small></span><select className="input" aria-label={__t("场记模型")} value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-            <div className="tier-row"><span className="tier-name">{__t("摘要")}<small>{__t("场末 / 章末")}</small></span><select className="input" aria-label={__t("摘要模型")} value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-            <div className="tier-row"><span className="tier-name">{__t("生成模型（可选）")}<small>{__t("AI 工坊")}</small></span><select className="input" aria-label={__t("生成模型（可选）")} value={workshopModel} onChange={(e) => setWorkshopModel(e.target.value)}><option value="">{summaryModel ? __t("留空使用摘要档位模型（{0}）", [summaryModel]) : __t("留空使用摘要档位模型")}</option>{suggestedModels([workshopModel, summaryModel, stageModel, scribeModel]).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-            <div className="help">{__t("生成模型（可选）与 AI 剧本工坊第 1 步共享：抽卡与重抽都会使用这个模型；留空沿用摘要档位模型，只影响工坊调用。")}</div>
+            {([
+              ["stage", __t("主演出"), __t("质量优先")],
+              ["scribe", __t("场记"), __t("便宜 / 快")],
+              ["summary", __t("摘要"), __t("场末 / 章末")],
+            ] as const).map(([task, label, sub]) => (
+              <div className="tier-row model-assign" key={task}>
+                <span className="tier-name">{label}<small>{sub}</small></span>
+                <select className="input" aria-label={__t("任务供应商")} value={assignments[task].providerId} onChange={e => setTier(task, { providerId: e.target.value })}>
+                  {providers.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
+                </select>
+                <input className="input" list={"models-" + task} aria-label={__t("任务模型")} value={assignments[task].model} onChange={e => setTier(task, { model: e.target.value })} />
+                <datalist id={"models-" + task}>{allModelsFor(assignments[task].providerId, assignments[task].model).map(m => <option key={m} value={m} />)}</datalist>
+              </div>
+            ))}
+            <div className="tier-row model-assign">
+              <span className="tier-name">{__t("工坊（可选）")}<small>{__t("AI 工坊")}</small></span>
+              <select className="input" aria-label={__t("工坊供应商")} value={assignments.workshop?.providerId || ""} onChange={e => setWorkshopProvider(e.target.value)}>
+                <option value="">{__t("跟随摘要")}</option>
+                {providers.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
+              </select>
+              <input className="input" list="models-workshop" aria-label={__t("工坊模型")} disabled={!assignments.workshop} value={assignments.workshop?.model || ""} onChange={e => setAssignments(prev => prev.workshop ? { ...prev, workshop: { ...prev.workshop, model: e.target.value } } : prev)} />
+              <datalist id="models-workshop">{assignments.workshop ? allModelsFor(assignments.workshop.providerId, assignments.workshop.model).map(m => <option key={m} value={m} />) : null}</datalist>
+            </div>
+            <div className="help">{__t("AI 剧本工坊 Step 1 的「生成模型（可选）」是本次调用的模型覆盖；留空时使用这里的工坊档位（未指定则跟随摘要）。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
@@ -271,13 +365,6 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           <div className="field"><span className="flabel">{__t("严格知识模式（实验性）")}</span>
             <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label={__t("严格知识模式")} /><span>{__t("按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）")}</span></label>
             <div className="help">{__t("开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。")}</div></div>
-          <div className="field"><span className="flabel">{__t("连接测试")}</span>
-            <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
-              <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
-              {testResult ? (testResult.ok ? __t("已连接 · ") + testResult.models.length + __t(" 个模型 · ") + testResult.latencyMs + " ms" : __t("连接失败：") + testResult.message) : __t("尚未测试")}
-            </div>
-            <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" disabled={testing} onClick={() => void test()}>{testing ? __t("测试中…") : __t("测试连接")}</button></div>
-            <div className="help">{__t("真实请求 /models。Magpie 上的 DeepSeek 带 reasoning：max_tokens 太小会被推理 token 吃光，主演出要留足或读取 reasoning_content。")}</div></div>
         </>
       ) : null}
       {tab === "interface" ? (

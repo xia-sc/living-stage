@@ -2,6 +2,11 @@
 import type { CharacterState, Delta, SceneMeta, StageBlock, ScriptMeta } from "../../engine/src/types.ts";
 import type { WorldState } from "../../engine/src/state.ts";
 import type { WorkshopSeed, WorkshopPublicDraft, WorkshopHiddenDraft, WorkshopChapterDraft } from "../../engine/src/workshop.ts";
+import { callChat, callChatStream, type OpenAIConfig } from "./providers/openai.ts";
+import type { TokenUsage } from "./providers/types.ts";
+export { buildChatBody } from "./providers/openai.ts";
+export type { OpenAIConfig, ChatResult } from "./providers/openai.ts";
+export type { TokenUsage } from "./providers/types.ts";
 
 export interface StageRequest {
   script: ScriptMeta; scene: SceneMeta; systemText: string; userInput: string; speaker: string;
@@ -15,7 +20,6 @@ export interface StageRequest {
   /** 可选取消信号（SSE 断开时中止在途 LLM 请求） */
   signal?: AbortSignal;
 }
-export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
 export interface StageResponse { blocks: StageBlock[]; raw?: string; usage?: TokenUsage }
 
 export interface ScribeRequest {
@@ -121,162 +125,6 @@ export function parseStageResponse(raw: string, allowEmpty = false): StageBlock[
   }
   if (out.length) return out;
   return allowEmpty && arr.length === 0 ? [] : null;
-}
-
-export interface OpenAIConfig {
-  baseUrl: string; apiKey: string;
-  stageModel: string; scribeModel: string;
-  summaryModel?: string;
-  temperature?: number; timeoutMs?: number;
-  /** M2-3 成本配置：max_tokens（0 不传）与 reasoning_effort（仅 low/medium/high 时传） */
-  maxTokens?: number;
-  reasoning?: string;
-}
-
-export interface ChatResult { content: string; usage?: TokenUsage }
-
-/** M2-3 成本配置：组装 OpenAI 兼容 chat/completions 请求体。 */
-export function buildChatBody(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number, stream = false): Record<string, unknown> {
-  const body: Record<string, unknown> = { model, messages, temperature };
-  if (typeof cfg.maxTokens === "number" && Number.isFinite(cfg.maxTokens) && cfg.maxTokens > 0) body.max_tokens = Math.floor(cfg.maxTokens);
-  if (cfg.reasoning && ["low", "medium", "high"].includes(cfg.reasoning)) body.reasoning_effort = cfg.reasoning;
-  if (stream) body.stream = true;
-  return body;
-}
-
-function toTokenUsage(raw: unknown): TokenUsage | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const u = raw as Record<string, unknown>; const p = Number(u.prompt_tokens ?? 0); const c = Number(u.completion_tokens ?? 0); const t = Number(u.total_tokens ?? p + c);
-  if (![p, c, t].every(Number.isFinite)) return undefined;
-  return { promptTokens: p, completionTokens: c, totalTokens: t };
-}
-
-const MAX_LLM_RESPONSE_BYTES = 16 * 1024 * 1024;
-const MAX_LLM_CONTENT_CHARS = 2_000_000;
-const MAX_LLM_ERROR_BYTES = 1024;
-const MAX_SSE_LINE_CHARS = 1_048_576;
-
-/** 上游错误文本脱敏：去掉密钥与 Bearer，压缩空白并截断。 */
-function sanitizeUpstream(text: string, apiKey: string): string {
-  let out = String(text || "");
-  if (apiKey) out = out.split(apiKey).join("***");
-  out = out.replace(/(Bearer\s+)[A-Za-z0-9._\-]+/gi, "$1***");
-  return out.replace(/\s+/g, " ").trim().slice(0, 200);
-}
-function fetchAbortError(external: AbortSignal | undefined, ctrl: AbortController): Error {
-  if (external && external.aborted) return new Error("LLM 请求已取消");
-  if (ctrl.signal.aborted) return new Error("LLM 请求超时");
-  return new Error("LLM 网络请求失败");
-}
-async function readCappedText(res: Response, maxBytes: number): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = []; let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error("LLM 响应过大"); }
-      chunks.push(value);
-    }
-  } finally { try { reader.releaseLock(); } catch { /* ignore */ } }
-  const merged = new Uint8Array(total); let off = 0;
-  for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
-  return new TextDecoder().decode(merged);
-}
-async function readJsonCapped(res: Response): Promise<any> {
-  const text = await readCappedText(res, MAX_LLM_RESPONSE_BYTES);
-  try { return JSON.parse(text); } catch { throw new Error("LLM 返回内容不是合法 JSON"); }
-}
-async function httpErrorFrom(res: Response, apiKey: string): Promise<Error> {
-  let body = "";
-  try { body = await readCappedText(res, MAX_LLM_ERROR_BYTES); } catch { /* 忽略错误体读取失败 */ }
-  const detail = sanitizeUpstream(body, apiKey);
-  return new Error("LLM HTTP " + res.status + (detail ? ": " + detail : ""));
-}
-
-async function callChat(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number, signal?: AbortSignal): Promise<ChatResult> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs ?? 120000);
-  const combined = signal ? AbortSignal.any([ctrl.signal, signal]) : ctrl.signal;
-  try {
-    let res: Response;
-    try {
-      res = await fetch(cfg.baseUrl.replace(/\/$/, "") + "/chat/completions", {
-        method: "POST", signal: combined,
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey },
-        body: JSON.stringify(buildChatBody(cfg, model, messages, temperature, false)),
-      });
-    } catch (e) { throw fetchAbortError(signal, ctrl); }
-    if (!res.ok) throw await httpErrorFrom(res, cfg.apiKey);
-    let data: { choices?: { message?: { content?: string } }[]; usage?: unknown };
-    try { data = await readJsonCapped(res); } catch (e) { if (signal?.aborted || ctrl.signal.aborted) throw fetchAbortError(signal, ctrl); throw e; }
-    const content = data && data.choices?.[0]?.message?.content;
-    if (typeof content !== "string" || !content.trim()) throw new Error("LLM 返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
-    return { content, usage: toTokenUsage(data.usage) };
-  } finally { clearTimeout(timer); }
-}
-
-/** 流式 chat/completions（OpenAI 兼容 SSE）：逐 delta 回调 onToken，累积完整正文；非 SSE 响应自动回退 JSON。 */
-async function callChatStream(cfg: OpenAIConfig, model: string, messages: { role: string; content: string }[], temperature: number, onToken: (chunk: string) => void, signal?: AbortSignal): Promise<ChatResult> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs ?? 120000);
-  const combined = signal ? AbortSignal.any([ctrl.signal, signal]) : ctrl.signal;
-  try {
-    let res: Response;
-    try {
-      res = await fetch(cfg.baseUrl.replace(/\/$/, "") + "/chat/completions", {
-        method: "POST", signal: combined,
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey, Accept: "text/event-stream" },
-        body: JSON.stringify(buildChatBody(cfg, model, messages, temperature, true)),
-      });
-    } catch (e) { throw fetchAbortError(signal, ctrl); }
-    if (!res.ok) throw await httpErrorFrom(res, cfg.apiKey);
-    const ct = res.headers.get("content-type") || "";
-    if (!ct.includes("text/event-stream") || !res.body) {
-      let data: { choices?: { message?: { content?: string } }[]; usage?: unknown };
-      try { data = await readJsonCapped(res); } catch (e) { if (signal?.aborted || ctrl.signal.aborted) throw fetchAbortError(signal, ctrl); throw e; }
-      const content = data && data.choices?.[0]?.message?.content;
-      if (typeof content !== "string" || !content.trim()) throw new Error("LLM 返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
-      onToken(content);
-      return { content, usage: toTokenUsage(data.usage) };
-    }
-    const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let content = ""; let usage: TokenUsage | undefined; let totalBytes = 0;
-    const handleLine = (line: string) => {
-      const trimmed = line.trim(); if (!trimmed.startsWith("data:")) return;
-      const payload = trimmed.slice(5).trim(); if (!payload || payload === "[DONE]") return;
-      let obj: any; try { obj = JSON.parse(payload); } catch { return; }
-      const u = toTokenUsage(obj.usage); if (u) usage = u;
-      const choice = obj.choices && obj.choices[0]; const delta = choice && (choice.delta || choice.message);
-      if (!delta) return;
-      let piece = "";
-      if (typeof delta.content === "string") piece = delta.content;
-      else if (Array.isArray(delta.content)) piece = delta.content.map((x: any) => typeof x === "string" ? x : (x && x.text) || "").join("");
-      if (piece) { content += piece; onToken(piece); }
-    };
-    try {
-      for (;;) {
-        let chunk: ReadableStreamReadResult<Uint8Array>;
-        try { chunk = await reader.read(); } catch (e) { if (signal?.aborted || ctrl.signal.aborted) throw fetchAbortError(signal, ctrl); throw new Error("LLM 流式读取失败"); }
-        if (chunk.done) break;
-        if (!chunk.value) continue;
-        totalBytes += chunk.value.byteLength;
-        if (totalBytes > MAX_LLM_RESPONSE_BYTES) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error("LLM 流式响应过大"); }
-        buffer += decoder.decode(chunk.value, { stream: true });
-        if (buffer.length > MAX_SSE_LINE_CHARS) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error("LLM 流式响应格式异常（单行过长）"); }
-        let nl = -1;
-        while ((nl = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, nl); buffer = buffer.slice(nl + 1); handleLine(line);
-          if (content.length > MAX_LLM_CONTENT_CHARS) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error("LLM 输出过长"); }
-        }
-      }
-      buffer += decoder.decode(); if (buffer.trim()) handleLine(buffer);
-    } finally { try { reader.releaseLock(); } catch { /* ignore */ } }
-    if (!content.trim()) throw new Error("LLM 流式返回空内容（可能被 reasoning 占用输出，或网关未返回 content）");
-    return { content, usage };
-  } finally { clearTimeout(timer); }
 }
 
 function unescapePartialJson(raw: string): string {
@@ -661,18 +509,30 @@ export function buildScribePrompt(req: ScribeRequest): ScribePrompt {
   return { system: sys, user: "【本轮正文】\n" + req.turnText };
 }
 /** OpenAI 适配器：单次调用 + 90s 超时；JSON 解析失败抛错由上层重试 / 422。 */
-export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
+export type LlmTask = "stage" | "scribe" | "summary" | "workshop";
+export interface LlmTransportCall {
+  task: LlmTask;
+  modelOverride?: string;
+  messages: { role: string; content: string }[];
+  temperature: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+export interface LlmTransport {
+  name: string;
+  chat(call: LlmTransportCall): Promise<{ content: string; usage?: TokenUsage }>;
+  stream(call: LlmTransportCall, onToken: (chunk: string) => void): Promise<{ content: string; usage?: TokenUsage }>;
+}
+
+/** 统一提示词 / 解析 / 错误消息的 LLMAdapter 构造器；供应商差异全部由 transport 吸收。 */
+export function createLlmAdapter(transport: LlmTransport): LLMAdapter {
+  const chatMessages = (system: string, user: string) => [{ role: "system", content: system }, { role: "user", content: user }];
   return {
-    name: "openai-compatible",
+    name: transport.name,
     async performStage(req, onToken) {
       const prompt = buildStagePrompt(req);
-      const messages = [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ];
-      const result = onToken
-        ? await callChatStream(cfg, cfg.stageModel, messages, cfg.temperature ?? 0.8, onToken, req.signal)
-        : await callChat(cfg, cfg.stageModel, messages, cfg.temperature ?? 0.8, req.signal);
+      const call: LlmTransportCall = { task: "stage", messages: chatMessages(prompt.system, prompt.user), temperature: 0.8, signal: req.signal };
+      const result = onToken ? await transport.stream(call, onToken) : await transport.chat(call);
       const raw = result.content;
       const blocks = parseStageResponse(raw, !!req.strictCharacterId);
       if (!blocks) throw new Error("演出输出不是合法舞台块 JSON：" + raw.slice(0, 200));
@@ -680,104 +540,61 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
     },
     async performSummary(req) {
       const prompt = buildSummaryPrompt(req);
-      const result = await callChat(cfg, cfg.summaryModel || cfg.scribeModel || cfg.stageModel, [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ], 0.2);
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2 });
       return { text: String(result.content || "").trim(), raw: result.content, usage: result.usage };
     },
     async performSuggestions(req) {
       const prompt = buildSuggestionPrompt(req);
-      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const result = await callChat(cfg, model, [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ], 0.7);
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.7 });
       const options = parseSuggestionOptions(result.content);
       if (!options) throw new Error("行动建议输出不是 2–3 个合法选项 JSON：" + String(result.content || "").slice(0, 200));
       return { options, raw: result.content, usage: result.usage };
     },
     async performWrapHint(req) {
       const prompt = buildWrapHintPrompt(req);
-      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const result = await callChat(cfg, model, [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ], 0.2);
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2 });
       const hint = parseWrapHint(result.content);
       if (!hint) throw new Error("收尾建议输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { ...hint, raw: result.content, usage: result.usage };
     },
     async performDraft(req) {
       const prompt = buildDraftPrompt(req);
-      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const result = await callChat(cfg, model, [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ], 0.6);
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.6 });
       const draft = parseDirectorJson(result.content);
       if (!draft) throw new Error("草案输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { draft, raw: result.content, usage: result.usage };
     },
     async performReview(req) {
       const prompt = buildReviewPrompt(req);
-      const model = cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const result = await callChat(cfg, model, [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ], 0.2);
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2 });
       const parsed = parseReviewResult(result.content);
       if (!parsed) throw new Error("评审输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { ...parsed, raw: result.content, usage: result.usage };
     },
     async performWorkshopPremise(req) {
       const prompt = buildWorkshopPremisePrompt(req);
-      const model = req.model || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 90000);
-      try {
-        const result = await callChat(cfg, model, [
-          { role: "system", content: prompt.system },
-          { role: "user", content: prompt.user },
-        ], 0.75, ctrl.signal);
-        const data = parseDirectorJson(result.content);
-        if (!data) throw new Error("剧本工坊公开区输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
-        return { data, raw: result.content, usage: result.usage };
-      } finally { clearTimeout(timer); }
+      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.75, timeoutMs: 90000 });
+      const data = parseDirectorJson(result.content);
+      if (!data) throw new Error("剧本工坊公开区输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+      return { data, raw: result.content, usage: result.usage };
     },
     async performWorkshopTruth(req) {
       const prompt = buildWorkshopTruthPrompt(req);
-      const model = req.model || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 90000);
-      try {
-        const result = await callChat(cfg, model, [
-          { role: "system", content: prompt.system },
-          { role: "user", content: prompt.user },
-        ], 0.75, ctrl.signal);
-        const data = parseDirectorJson(result.content);
-        if (!data) throw new Error("剧本工坊隐藏真相输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
-        return { data, raw: result.content, usage: result.usage };
-      } finally { clearTimeout(timer); }
+      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.75, timeoutMs: 90000 });
+      const data = parseDirectorJson(result.content);
+      if (!data) throw new Error("剧本工坊隐藏真相输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+      return { data, raw: result.content, usage: result.usage };
     },
     async performWorkshopScenes(req) {
       const prompt = buildWorkshopScenesPrompt(req);
-      const model = req.model || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
-      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 90000);
-      try {
-        const result = await callChat(cfg, model, [
-          { role: "system", content: prompt.system },
-          { role: "user", content: prompt.user },
-        ], 0.7, ctrl.signal);
-        const data = parseDirectorJson(result.content);
-        if (!data) throw new Error("剧本工坊章节场次输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
-        return { data, raw: result.content, usage: result.usage };
-      } finally { clearTimeout(timer); }
+      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.7, timeoutMs: 90000 });
+      const data = parseDirectorJson(result.content);
+      if (!data) throw new Error("剧本工坊章节场次输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
+      return { data, raw: result.content, usage: result.usage };
     },
     async performScribe(req) {
       const prompt = buildScribePrompt(req);
-      const result = await callChat(cfg, cfg.scribeModel, [
-        { role: "system", content: prompt.system },
-        { role: "user", content: prompt.user },
-      ], 0.1, req.signal);
+      const result = await transport.chat({ task: "scribe", messages: chatMessages(prompt.system, prompt.user), temperature: 0.1, signal: req.signal });
       const raw = result.content;
       let parsed: unknown;
       try { parsed = JSON.parse(raw); } catch { throw new Error("场记输出不是合法 JSON：" + raw.slice(0, 120)); }
@@ -785,6 +602,20 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       return { operations: parsed as unknown as unknown[], raw, usage: result.usage };
     },
   };
+}
+
+export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
+  const modelFor = (task: LlmTask, override?: string): string => {
+    if (task === "stage") return cfg.stageModel;
+    if (task === "scribe") return cfg.scribeModel;
+    return override || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
+  };
+  const tempFor = (call: LlmTransportCall): number => call.task === "stage" ? (cfg.temperature ?? call.temperature) : call.temperature;
+  return createLlmAdapter({
+    name: "openai-compatible",
+    chat: (call) => callChat(cfg, modelFor(call.task, call.modelOverride), call.messages, tempFor(call), call.signal, call.timeoutMs),
+    stream: (call, onToken) => callChatStream(cfg, modelFor(call.task, call.modelOverride), call.messages, tempFor(call), onToken, call.signal, call.timeoutMs),
+  });
 }
 
 /** M4 剧本工坊：确定性脚本化草案（测试 / 无网络演示用；原创短篇）。 */

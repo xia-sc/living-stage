@@ -10,7 +10,7 @@ import { Repo, RepoNotFoundError, RepoConflictError } from "./repo.ts";
 import type { Db } from "./db.ts";
 import { openDatabase, inTransaction, SCHEMA_VERSION } from "./db.ts";
 import { TurnRunner, OperationValidationError, withScriptLock } from "./engine.ts";
-import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModelConnection, runtimeScriptedAdapter } from "./settings.ts";
+import { makeLlm, getModelSettings, publicSettings, saveModelSettings, testModelConnection, runtimeScriptedAdapter, ModelSettingsError } from "./settings.ts";
 import { renderBlocks, type LLMAdapter } from "./llm.ts";
 import { seedDemo, demoInput } from "./demo.ts";
 import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary, generateSceneRecap, generateChapterRecap } from "./summaries.ts";
@@ -389,8 +389,22 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", version: APP_VERSION, schemaVersion: SCHEMA_VERSION }); return; }
     if (seg[1] === "settings" && seg[2] === "model") {
       if (method === "GET") { sendJson(res, 200, publicSettings(getModelSettings(repo))); return; }
-      if (method === "PUT") { const body = await readJson(req); const saved = saveModelSettings(repo, body); sendJson(res, 200, publicSettings(saved)); return; }
-      if (method === "POST" && seg[3] === "test") { sendJson(res, 200, await testModelConnection(repo)); return; }
+      if (method === "PUT") {
+        const body = await readJson(req);
+        try { const saved = saveModelSettings(repo, body); sendJson(res, 200, publicSettings(saved)); }
+        catch (e) { if (e instanceof ModelSettingsError) throw new HttpError(400, e.message); throw e; }
+        return;
+      }
+      if (method === "POST" && seg[3] === "test") {
+        const body = await readJson(req);
+        const opts: { providerId?: string; baseUrl?: string; apiKey?: string } = {};
+        for (const k of ["providerId", "baseUrl", "apiKey"] as const) {
+          if (body[k] !== undefined && typeof body[k] !== "string") throw new HttpError(400, k + " 需为字符串");
+          if (typeof body[k] === "string" && body[k].length > 1000) throw new HttpError(400, k + " 过长");
+          if (typeof body[k] === "string" && body[k].trim()) opts[k] = body[k].trim();
+        }
+        sendJson(res, 200, await testModelConnection(repo, opts)); return;
+      }
       throw new HttpError(405, "方法不允许");
     }
     if (seg[1] === "settings" && seg[2] === "persona") {

@@ -16,3 +16,5 @@ export * from "./preferences.ts";
 export * from "./review.ts";
 export * from "./workshop.ts";
 export * from "./authoring.ts";
+export { multiProviderAdapter } from "./providers/multi.ts";
+export type { ModelAssignment, ModelAssignments, ProviderChatRequest, ProviderDriver, ProviderProtocol, ProviderSettings, ResolvedModelConfig } from "./providers/types.ts";

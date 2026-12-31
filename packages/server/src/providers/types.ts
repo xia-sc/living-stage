@@ -1,0 +1,52 @@
+// 多供应商适配层：统一聊天 / 流式 / 模型列表接口，引擎与提示词逻辑不感知供应商。
+export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
+
+export type ProviderProtocol = "openai-compatible";
+
+export interface ProviderChatMessage { role: string; content: string }
+
+export interface ProviderChatRequest {
+  model: string;
+  messages: ProviderChatMessage[];
+  temperature: number;
+  maxTokens?: number;
+  reasoning?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface ProviderChatResult { content: string; usage?: TokenUsage }
+export interface ProviderStreamDelta { text?: string; done?: boolean; usage?: TokenUsage }
+
+export interface ProviderDriver {
+  readonly protocol: ProviderProtocol;
+  chat(req: ProviderChatRequest): Promise<ProviderChatResult>;
+  chatStream(req: ProviderChatRequest, onDelta: (delta: ProviderStreamDelta) => void): Promise<ProviderChatResult>;
+  listModels(signal?: AbortSignal): Promise<string[]>;
+}
+
+export interface ProviderSettings {
+  id: string;
+  label: string;
+  protocol: ProviderProtocol;
+  baseUrl: string;
+  defaultModels?: string[];
+}
+export interface ResolvedProviderSettings extends ProviderSettings { apiKey: string }
+
+export interface ModelAssignment { providerId: string; model: string }
+export interface ModelAssignments {
+  stage: ModelAssignment;
+  scribe: ModelAssignment;
+  summary: ModelAssignment;
+  workshop?: ModelAssignment;
+}
+
+export interface ResolvedModelConfig {
+  activeProviderId: string;
+  providers: ResolvedProviderSettings[];
+  assignments: ModelAssignments;
+  temperature: number;
+  maxTokens: number;
+  reasoning: string;
+}

@@ -2,6 +2,15 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 多供应商 Phase 0 + Phase 1（多 OpenAI 兼容实例 + 任务级路由）
+
+- **Provider 抽象**：新增 `packages/server/src/providers/`（`types.ts` 统一 ProviderDriver / 请求 / 流式 / usage / 配置类型；`openai.ts` 承接现有 OpenAI 兼容 transport + `/models`；`multi.ts` 按任务档位路由 provider + model）；`llm.ts` 抽出 `createLlmAdapter(transport)`，`openAIAdapter` 保持为薄包装，现有提示词 / 解析 / 流式 / 错误行为不变。
+- **设置 v2**：`settings.ts` 支持 `version: 2`（`activeProviderId` / `providers[]` / `assignments{stage,scribe,summary,workshop?}` / 共享 `temperature/maxTokens/reasoning`）；旧扁平 settings 读取时归一（不读旧 apiKey、不写库）；校验 provider id / protocol / baseUrl / 引用 / 模型名，非法整批 400。
+- **密钥安全**：API key 仍不写入 SQLite；per-Repo × per-provider 进程内覆盖；自定义供应商支持 `LIVING_STAGE_PROVIDER_<ID>_API_KEY` 环境变量；接口只返回每供应商 `hasApiKey`。
+- **连接测试**：`POST /api/settings/model/test` 支持可选 `{ providerId, baseUrl, apiKey }`，逐供应商请求 `/models`，不落库。
+- **前端设置**：模型与网关 Tab 改为供应商卡片（名称 / 网关地址 / API 密钥 / 连接测试 / 删除 / 新增自定义 OpenAI 兼容） + 主演出 / 场记 / 摘要任务（供应商 + 模型输入 + datalist） + 工坊可选档位（跟随摘要）+ 共享成本限制 + 严格知识模式；新文案已同步 `i18n-en.ts` / `docs/i18n-glossary.md`；`build:web` 已更新。
+- **测试**：新增 `tests/multi-provider.test.mts`（v2 设置校验 / 密钥不落库 / 旧扁平归一 / 双 mock 网关任务路由与流式 / 逐供应商连接测试 / 自定义环境变量密钥 / 单供应商回归）；`npm test` 179 项全过、`typecheck` 通过。
+
 ## 2026-12-31 · 0.1.0 发布准备
 
 - `package.json` 补齐 Git 仓库信息（repository / homepage / bugs，指向 GitHub `xia-sc/living-stage`）；各 workspace 包同步 repository。
