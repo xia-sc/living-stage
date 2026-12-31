@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 设置项集中到顶栏统一「设置」弹层
+
+- **需求**：设置入口与开关分散在首页 / 舞台 / 工坊顶栏（语言、主题、用户档案、模型与网关）、侧栏底部与输入区（行动建议），集中为一处放在顶栏。
+- **改法**：`packages/web/src/App.tsx` 的 `HomeHeader` / 舞台顶栏 / `workshop.tsx` 顶栏各只保留一个「设置」按钮（图标 sliders，`aria-label="设置"`）；`SettingsModal` 改为 Tab 弹层（复用 `.manage-tabs` / `.rail-tab`）：「模型与网关」（原有网关 / 密钥 / 模型档位 / 成本限制 / 严格知识模式 / 连接测试）、「界面与舞台」（界面语言、主题夜幕 / 纸页、舞台显示输出后处理 / 按角色着色、行动建议开关）、「用户档案（persona）」（原 `PersonaModal` 字段与导出携带，`PersonaModal` 从 `manage.tsx` 移除）；各 Tab 独立 footer（模型 / 用户档案保存关闭，界面与舞台立即生效仅关闭）；移除顶栏语言 / 主题 / 用户档案 / 模型图标、侧栏底部用户档案与模型与网关按钮、输入区 `行动建议：开/关` 开关（保留自动演出按钮与建议区「关闭行动建议」）；`Workshop` props 去掉 theme / lang / onToggle*，改为 onSettings，并在工坊视图渲染同一设置弹层与 SPRITE；`styles.css` 加 `.seg-row` 主题按钮选中样式；`i18n-en.ts` 与 `docs/i18n-glossary.md` 补 10 条新文案（设置 / 设置分区 / 界面与舞台 / 主题 / 夜幕 / 纸页 / 说明等）；同步 AGENTS。`npm test`（165 项）/ `typecheck` / `npm run build:web` 通过。
+
 ## 2026-12-31 · Authoring 扩展：图片资产、更新 / 删除导入剧本、内嵌 HTTP MCP、安装器
 
 - **需求**：完成 Authoring Draft 列出的四项后续可选扩展——图片资产、MCP 更新 / 删除（需用户确认）、把 MCP 内嵌到幕间服务的 Streamable HTTP 端点、一键安装 Skill / MCP 配置脚本。

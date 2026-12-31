@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1343 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1353 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1353,3 +1353,13 @@
 | 1343 | 其余人物为 NPC · 不可扮演。 | Other characters are NPCs · not playable. |
 | 1344 | 章节 / 场次 | Chapters / scenes |
 | 1345 | 1 本剧本 · {0} 章 {1} 场 | 1 script · {0} chapter(s) {1} scene(s) |
+| 1346 | 设置 | Settings |
+| 1347 | 设置分区 | Settings sections |
+| 1348 | 界面、舞台显示、行动建议、模型与网关与用户档案集中在这里；密钥只存本机，不写日志、不回显 | Interface, stage display, action suggestions, model & gateway, and user profile are gathered here; API keys stay on this device only and are never logged or echoed. |
+| 1349 | 界面与舞台 | Interface & stage |
+| 1350 | 主题 | Theme |
+| 1351 | 夜幕 | Night |
+| 1352 | 纸页 | Paper |
+| 1353 | 保留夜幕 / 纸页双主题；默认夜幕，选择保存在本机浏览器。 | Two themes are kept: Night / Paper; Night is the default and the choice is saved in this browser. |
+| 1354 | 行动建议：每轮结束后给出 2–3 个带代价的可选行动；生成失败不影响正回合，关闭后不再请求 / 显示。 | Action suggestions: after each turn, offer 2–3 optional actions with costs; failures never affect the real turn, and when off nothing is requested or shown. |
+| 1355 | 仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。 | Only applies when My Character is set and the scene is not finished; the toggle is saved in this browser. |

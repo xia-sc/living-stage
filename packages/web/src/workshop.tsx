@@ -1,7 +1,7 @@
 // M4 剧本工坊：独立全屏五步流程（灵感种子 → 抽卡结果 → 我的角色 → 草案预览 → 进入第一场）。
 // 确认发布前不写正式库；本地草稿只存 localStorage["lsp-workshop-drafts"]；发布走 /api/workshop/publish 事务。
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t as __t, type Lang } from "./i18n.ts";
+import { t as __t } from "./i18n.ts";
 import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError, useApi } from "./api.ts";
 import type {
   WorkshopDraft, WorkshopSeed, WorkshopPublicDraft, WorkshopCastDraft, WorkshopSection, WorkshopValidationResult,
@@ -498,13 +498,10 @@ interface WorkshopProps {
   onEnterScript: (scriptId: string) => void;
   onCreateDemo: () => void;
   onCreateBlank: () => void;
-  theme: "night" | "paper";
-  onToggleTheme: () => void;
-  lang: Lang;
-  onToggleLang: () => void;
+  onSettings: () => void;
 }
 
-export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, theme, onToggleTheme, lang, onToggleLang }: WorkshopProps) {
+export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, onSettings }: WorkshopProps) {
   const api = useApi();
   const [step, setStep] = useState(1);
   const [seed, setSeed] = useState<WorkshopSeed>(() => emptySeed());
@@ -788,8 +785,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, t
         </div>
         <div className="ws-top-actions">
           <span className="ws-badge gold">{__t("AI 生成 · 可编辑")}</span>
-          <button className="iconbtn" type="button" aria-label={__t("切换界面语言")} title={__t("切换界面语言")} onClick={onToggleLang}>{lang === "zh" ? "EN" : "中"}</button>
-          <button className="iconbtn" type="button" aria-label={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} title={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} onClick={onToggleTheme}>{theme === "night" ? __t("纸") : __t("夜")}</button>
+          <button className="iconbtn" type="button" aria-label={__t("设置")} title={__t("设置")} onClick={onSettings}><svg className="icon" aria-hidden="true"><use href="#i-sliders" /></svg></button>
           <button className="btn sm ghost" type="button" onClick={requestLeave}>{__t("← 返回剧本库")}</button>
         </div>
       </header>

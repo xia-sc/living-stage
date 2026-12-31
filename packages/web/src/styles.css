@@ -760,6 +760,8 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .fact-item .fact-text, .input-line > span:last-child { min-width: 0; }
 .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-2); line-height: 1.6; margin: 4px 0; cursor: pointer; }
 .check-row input { width: auto; margin-top: 3px; flex: none; }
+.seg-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg-row .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-2); background: rgba(202, 138, 4, .08); }
 
 /* M3 生态：连续自动演出 */
 .auto-run-result { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 13px; color: var(--text-2); }

@@ -13,10 +13,10 @@ import { ambientLabel, backgroundImageFor, isAmbientPreset } from "./atmosphere.
 import { parseCharacterCardFile, cardDataOf } from "./card-files.ts";
 import { QUICK_DIRECTIONS, characterColor, normalizeStageText } from "./polish.ts";
 import { startAmbient } from "./ambient.ts";
-import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, PersonaModal, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
+import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { Workshop } from "./workshop.tsx";
 import { SPRITE } from "./sprite.ts";
-import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, WrapHintResult } from "./types.ts";
+import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -82,7 +82,7 @@ export function renderMarkdown(md: string): string {
   } catch { return "<p>" + md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>"; }
 }
 
-function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings, onPersona, lang, onToggleLang }: { crumb: string; onHome: () => void; theme: "night" | "paper"; onToggleTheme: () => void; onSettings: () => void; onPersona: () => void; lang: "zh" | "en"; onToggleLang: () => void }) {
+function HomeHeader({ crumb, onHome, onSettings }: { crumb: string; onHome: () => void; onSettings: () => void }) {
   return (
     <header className="topbar">
       <button className="brand" type="button" onClick={onHome} aria-label={__t("返回剧本库")} style={{ background: "none", border: 0, padding: 0 }}>
@@ -93,13 +93,7 @@ function HomeHeader({ crumb, onHome, theme, onToggleTheme, onSettings, onPersona
       <span className="prototype-badge">{__t("M1 · 本地")}</span>
       <span className="topbar-spacer"></span>
       <div className="topbar-actions">
-        <button className="iconbtn lang-toggle" type="button" aria-label={__t("切换界面语言")} title={__t("切换界面语言")} onClick={onToggleLang}>{lang === "zh" ? "EN" : "中"}</button>
-        <button className="iconbtn" type="button" aria-label={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} aria-pressed={theme === "paper"} onClick={onToggleTheme}>
-          <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
-          <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
-        </button>
-        <button className="iconbtn" type="button" aria-label={__t("用户档案（persona）")} onClick={onPersona}><Icon name="edit" /></button>
-        <button className="iconbtn" type="button" aria-label={__t("模型与网关设置")} onClick={onSettings}><Icon name="sliders" /></button>
+        <button className="iconbtn" type="button" aria-label={__t("设置")} title={__t("设置")} onClick={onSettings}><Icon name="sliders" /></button>
       </div>
     </header>
   );
@@ -125,8 +119,9 @@ function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean
   );
 }
 
-function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange, lang, onLangChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void; lang: Lang; onLangChange: (l: Lang) => void }) {
+function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange, lang, onLangChange, theme, onThemeChange, suggestionsOn, onSuggestionsChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void; lang: Lang; onLangChange: (l: Lang) => void; theme: "night" | "paper"; onThemeChange: (t: "night" | "paper") => void; suggestionsOn: boolean; onSuggestionsChange: (v: boolean) => void }) {
   const api = useApi();
+  const [tab, setTab] = useState<"model" | "interface" | "persona">("model");
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:3425/v1");
@@ -142,11 +137,18 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [strict, setStrict] = useState(false);
   const [strictLoaded, setStrictLoaded] = useState(false);
+  const [personaLoaded, setPersonaLoaded] = useState(false);
+  const [personaSaving, setPersonaSaving] = useState(false);
+  const [personaError, setPersonaError] = useState("");
+  const [persona, setPersona] = useState<UserPersona>({});
+  const [carryPersona, setCarryPersona] = useState(false);
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
       setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
     }).catch((e: Error) => setError(__t("读取设置失败：") + e.message));
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
+    api.getPersona().then((r) => { setPersona(r || {}); try { setCarryPersona(localStorage.getItem("lsp-package-persona") === "on"); } catch { /* ignore */ } setPersonaLoaded(true); })
+      .catch((e: Error) => { setPersonaError(__t("读取用户档案失败：") + e.message); setPersonaLoaded(true); });
   }, []);
   async function toggleStrict(enabled: boolean) {
     setStrict(enabled); setStrictLoaded(true);
@@ -166,47 +168,114 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     setTesting(true); setTestResult(null);
     try { const r = await api.testModel(); setTestResult(r); } catch (e) { setTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message }); } finally { setTesting(false); }
   }
+  const setPersonaField = (k: keyof UserPersona, v: string) => setPersona(prev => ({ ...prev, [k]: v }));
+  async function savePersona() {
+    setPersonaSaving(true); setPersonaError("");
+    try {
+      await api.savePersona(persona);
+      try { localStorage.setItem("lsp-package-persona", carryPersona ? "on" : "off"); } catch { /* ignore */ }
+      showToast(carryPersona ? __t("用户档案已保存（跨剧本共用；导出剧本包会携带）") : __t("用户档案已保存（跨剧本共用；导出剧本包默认不携带）"));
+      onClose();
+    } catch (e) { setPersonaError(__t("保存失败：") + (e as Error).message); } finally { setPersonaSaving(false); }
+  }
+  const tabBtn = (id: typeof tab, label: string) => (
+    <button key={id} id={"settings-tab-" + id} className="rail-tab" type="button" role="tab" aria-selected={tab === id}
+      aria-controls={"settings-panel-" + id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+        e.preventDefault();
+        const order: typeof tab[] = ["model", "interface", "persona"];
+        const idx = order.indexOf(tab);
+        const next = e.key === "Home" ? order[0]! : e.key === "End" ? order[order.length - 1]! : order[(idx + (e.key === "ArrowRight" ? 1 : -1) + order.length) % order.length]!;
+        setTab(next);
+      }}>{label}</button>
+  );
+  const footer = tab === "model"
+    ? <><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={!loaded || saving} onClick={() => void save()}>{saving ? __t("保存中…") : __t("保存")}</button></>
+    : tab === "persona"
+      ? <><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={personaSaving || !personaLoaded} onClick={() => void savePersona()}>{__t("保存用户档案")}</button></>
+      : <button className="btn primary" type="button" onClick={onClose}>{__t("关闭")}</button>;
   return (
-    <Modal title={__t("模型与网关")} sub={__t("OpenAI 兼容连接 · 密钥只存本机，不写日志、不回显")} onClose={onClose}
-      footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={!loaded || saving} onClick={() => void save()}>{saving ? __t("保存中…") : __t("保存")}</button></>}>
-      {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
-      {error ? <div className="error-banner" role="alert">{error}</div> : null}
-      <div className="field"><label htmlFor="baseUrl">{__t("网关地址")}</label>
-        <input className="input" id="baseUrl" type="url" value={baseUrl} spellCheck={false} autoComplete="off" onChange={(e) => setBaseUrl(e.target.value)} />
-        <div className="help">{__t("本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。")}</div></div>
-      <div className="field"><label htmlFor="apiKey">{__t("API 密钥")}</label>
-        <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={(e) => setApiKey(e.target.value)} />
-        <div className="help">{__t("密钥只写本机配置；前端永远读不到明文，接口也不回显。")}</div></div>
-      <div className="field"><span className="flabel">{__t("模型档位")}</span>
-        <div className="tier-row"><span className="tier-name">{__t("主演出")}<small>{__t("质量优先")}</small></span><select className="input" aria-label={__t("主演出模型")} value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-        <div className="tier-row"><span className="tier-name">{__t("场记")}<small>{__t("便宜 / 快")}</small></span><select className="input" aria-label={__t("场记模型")} value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-        <div className="tier-row"><span className="tier-name">{__t("摘要")}<small>{__t("场末 / 章末")}</small></span><select className="input" aria-label={__t("摘要模型")} value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+    <Modal wide title={__t("设置")} sub={__t("界面、舞台显示、行动建议、模型与网关与用户档案集中在这里；密钥只存本机，不写日志、不回显")} onClose={onClose} footer={footer}>
+      <div className="manage-tabs" role="tablist" aria-label={__t("设置分区")}>
+        {tabBtn("model", __t("模型与网关"))}
+        {tabBtn("interface", __t("界面与舞台"))}
+        {tabBtn("persona", __t("用户档案（persona）"))}
       </div>
-      <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
-        <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
-        <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><select className="input" aria-label={__t("推理强度")} value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">{__t("默认（不传）")}</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
-        <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。")}</div></div>
-      <div className="field"><span className="flabel">{__t("界面语言")}</span>
-        <select className="input" aria-label={__t("界面语言")} value={lang} onChange={(e) => onLangChange(e.target.value === "en" ? "en" : "zh")}>
-          <option value="zh">中文</option>
-          <option value="en">English</option>
-        </select>
-        <div className="help">{__t("切换界面语言只影响界面标签与提示；剧本内容、AI 输出与后端错误消息保持原文。设置保存在本机浏览器。")}</div>
-      </div>
-      <div className="field"><span className="flabel">{__t("舞台显示（立即生效）")}</span>
-        <label className="check-row"><input type="checkbox" checked={postprocessOn} onChange={(e) => onPostprocessChange(e.target.checked)} aria-label={__t("输出后处理")} /><span>{__t("输出后处理：清洗 AI 输出的角色名前缀、外层引号、Markdown 标记与多余空白（仅展示层，不改原文 / 存档）")}</span></label>
-        <label className="check-row"><input type="checkbox" checked={colorsOn} onChange={(e) => onColorsChange(e.target.checked)} aria-label={__t("按角色着色")} /><span>{__t("按角色着色：对白按角色使用不同颜色（名字 / 左边框 / 头像描边）；关闭则沿用主题金色")}</span></label>
-        <div className="help">{__t("两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。")}</div></div>
-      <div className="field"><span className="flabel">{__t("严格知识模式（实验性）")}</span>
-        <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label={__t("严格知识模式")} /><span>{__t("按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）")}</span></label>
-        <div className="help">{__t("开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。")}</div></div>
-      <div className="field"><span className="flabel">{__t("连接测试")}</span>
-        <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
-          <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
-          {testResult ? (testResult.ok ? __t("已连接 · ") + testResult.models.length + __t(" 个模型 · ") + testResult.latencyMs + " ms" : __t("连接失败：") + testResult.message) : __t("尚未测试")}
-        </div>
-        <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" disabled={testing} onClick={() => void test()}>{testing ? __t("测试中…") : __t("测试连接")}</button></div>
-        <div className="help">{__t("真实请求 /models。Magpie 上的 DeepSeek 带 reasoning：max_tokens 太小会被推理 token 吃光，主演出要留足或读取 reasoning_content。")}</div></div>
+      {tab === "model" ? (
+        <>
+          {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
+          {error ? <div className="error-banner" role="alert">{error}</div> : null}
+          <div className="field"><label htmlFor="baseUrl">{__t("网关地址")}</label>
+            <input className="input" id="baseUrl" type="url" value={baseUrl} spellCheck={false} autoComplete="off" onChange={(e) => setBaseUrl(e.target.value)} />
+            <div className="help">{__t("本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。")}</div></div>
+          <div className="field"><label htmlFor="apiKey">{__t("API 密钥")}</label>
+            <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={(e) => setApiKey(e.target.value)} />
+            <div className="help">{__t("密钥只写本机配置；前端永远读不到明文，接口也不回显。")}</div></div>
+          <div className="field"><span className="flabel">{__t("模型档位")}</span>
+            <div className="tier-row"><span className="tier-name">{__t("主演出")}<small>{__t("质量优先")}</small></span><select className="input" aria-label={__t("主演出模型")} value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+            <div className="tier-row"><span className="tier-name">{__t("场记")}<small>{__t("便宜 / 快")}</small></span><select className="input" aria-label={__t("场记模型")} value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+            <div className="tier-row"><span className="tier-name">{__t("摘要")}<small>{__t("场末 / 章末")}</small></span><select className="input" aria-label={__t("摘要模型")} value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+          </div>
+          <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
+            <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
+            <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><select className="input" aria-label={__t("推理强度")} value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">{__t("默认（不传）")}</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
+            <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。")}</div></div>
+          <div className="field"><span className="flabel">{__t("严格知识模式（实验性）")}</span>
+            <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label={__t("严格知识模式")} /><span>{__t("按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）")}</span></label>
+            <div className="help">{__t("开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。")}</div></div>
+          <div className="field"><span className="flabel">{__t("连接测试")}</span>
+            <div className={"test-status" + (testResult ? (testResult.ok ? " ok" : " fail") : "")} role="status" aria-live="polite">
+              <span className={"dot" + (testResult ? (testResult.ok ? " ok" : " danger") : "")} aria-hidden="true"></span>
+              {testResult ? (testResult.ok ? __t("已连接 · ") + testResult.models.length + __t(" 个模型 · ") + testResult.latencyMs + " ms" : __t("连接失败：") + testResult.message) : __t("尚未测试")}
+            </div>
+            <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" disabled={testing} onClick={() => void test()}>{testing ? __t("测试中…") : __t("测试连接")}</button></div>
+            <div className="help">{__t("真实请求 /models。Magpie 上的 DeepSeek 带 reasoning：max_tokens 太小会被推理 token 吃光，主演出要留足或读取 reasoning_content。")}</div></div>
+        </>
+      ) : null}
+      {tab === "interface" ? (
+        <>
+          <div className="field"><span className="flabel">{__t("界面语言")}</span>
+            <select className="input" aria-label={__t("界面语言")} value={lang} onChange={(e) => onLangChange(e.target.value === "en" ? "en" : "zh")}>
+              <option value="zh">中文</option>
+              <option value="en">English</option>
+            </select>
+            <div className="help">{__t("切换界面语言只影响界面标签与提示；剧本内容、AI 输出与后端错误消息保持原文。设置保存在本机浏览器。")}</div>
+          </div>
+          <div className="field"><span className="flabel">{__t("主题")}</span>
+            <div className="seg-row" role="group" aria-label={__t("主题")}>
+              <button className="btn sm" type="button" aria-pressed={theme === "night"} onClick={() => onThemeChange("night")}>{__t("夜幕")}</button>
+              <button className="btn sm" type="button" aria-pressed={theme === "paper"} onClick={() => onThemeChange("paper")}>{__t("纸页")}</button>
+            </div>
+            <div className="help">{__t("保留夜幕 / 纸页双主题；默认夜幕，选择保存在本机浏览器。")}</div>
+          </div>
+          <div className="field"><span className="flabel">{__t("舞台显示（立即生效）")}</span>
+            <label className="check-row"><input type="checkbox" checked={postprocessOn} onChange={(e) => onPostprocessChange(e.target.checked)} aria-label={__t("输出后处理")} /><span>{__t("输出后处理：清洗 AI 输出的角色名前缀、外层引号、Markdown 标记与多余空白（仅展示层，不改原文 / 存档）")}</span></label>
+            <label className="check-row"><input type="checkbox" checked={colorsOn} onChange={(e) => onColorsChange(e.target.checked)} aria-label={__t("按角色着色")} /><span>{__t("按角色着色：对白按角色使用不同颜色（名字 / 左边框 / 头像描边）；关闭则沿用主题金色")}</span></label>
+            <div className="help">{__t("两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。")}</div></div>
+          <div className="field"><span className="flabel">{__t("行动建议")}</span>
+            <label className="check-row"><input type="checkbox" checked={suggestionsOn} onChange={(e) => onSuggestionsChange(e.target.checked)} aria-label={__t("行动建议")} /><span>{__t("行动建议：每轮结束后给出 2–3 个带代价的可选行动；生成失败不影响正回合，关闭后不再请求 / 显示。")}</span></label>
+            <div className="help">{__t("仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。")}</div></div>
+        </>
+      ) : null}
+      {tab === "persona" ? (
+        <>
+          {personaError ? <div className="error-banner" role="alert">{personaError}</div> : null}
+          {!personaLoaded ? <div className="rail-empty"><span className="spinner" aria-hidden="true"></span> {__t("读取用户档案…")}</div> : (
+            <div className="manage-fields">
+              <label>{__t("称呼（NPC 怎么称呼你）")}<input value={persona.address || ""} onChange={e => setPersonaField("address", e.target.value)} placeholder={__t("如：阿岚 / 小岚")} aria-label={__t("称呼")} /></label>
+              <label>{__t("名字")}<input value={persona.name || ""} onChange={e => setPersonaField("name", e.target.value)} placeholder={__t("你的名字（可选）")} aria-label={__t("名字")} /></label>
+              <label>{__t("代词")}<input value={persona.pronouns || ""} onChange={e => setPersonaField("pronouns", e.target.value)} placeholder={__t("如：他 / 她 / ta")} aria-label={__t("代词")} /></label>
+              <label>{__t("口头禅 / 说话习惯")}<input value={persona.catchphrase || ""} onChange={e => setPersonaField("catchphrase", e.target.value)} placeholder={__t("可选")} aria-label={__t("口头禅")} /></label>
+              <label className="mf-full">{__t("雷点（请避免的称呼 / 桥段 / 内容）")}<textarea value={persona.petPeeves || ""} onChange={e => setPersonaField("petPeeves", e.target.value)} placeholder={__t("可选")} aria-label={__t("雷点")} /></label>
+              <label className="mf-full">{__t("扮演偏好（希望的氛围 / 互动方式）")}<textarea value={persona.playPreferences || ""} onChange={e => setPersonaField("playPreferences", e.target.value)} placeholder={__t("可选")} aria-label={__t("扮演偏好")} /></label>
+              <div className="mf-full" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "var(--text-2)" }}>
+                <input type="checkbox" aria-label={__t("导出剧本包时携带用户档案")} checked={carryPersona} onChange={e => setCarryPersona(e.target.checked)} />{__t("导出剧本包时携带用户档案（默认不携带；导入带档案的包会写入本机用户档案）")}</div>
+              <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。")}</div>
+            </div>
+          )}
+        </>
+      ) : null}
     </Modal>
   );
 }
@@ -427,7 +496,7 @@ export function App() {
   const [railWidth, setRailWidth] = useState<number>(() => { try { return parseStoredRailWidth(localStorage.getItem(RAIL_WIDTH_STORAGE_KEY)); } catch { return RAIL_WIDTH_DEFAULT; } });
   const [viewportW, setViewportW] = useState<number>(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "persona" | "import" | "branches" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "import" | "branches" | null>(null);
   const [toast, setToast] = useState("");
   const [speaker, setSpeaker] = useState("director");
   const [input, setInput] = useState("");
@@ -1139,20 +1208,24 @@ export function App() {
 
   const modeOf = (s: { mode?: "director" | "immersive" }) => s.mode === "immersive" ? "immersive" : "director";
   const homeShownScripts = scripts.filter(s => homeModeFilter === "all" || modeOf(s) === homeModeFilter);
+  const settingsEl = dialog === "settings" ? (
+    <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} theme={theme} onThemeChange={setTheme} suggestionsOn={suggestionsOn} onSuggestionsChange={setSuggestionsEnabled} />
+  ) : null;
 
   if (view === "workshop") {
     return (
       <ApiReactContext.Provider value={api}>
-        <Workshop
-          onExit={goHome}
-          onEnterScript={(id) => enterStage(id)}
-          onCreateDemo={() => { setHomeTitle(""); void createScriptFromHome("demo"); }}
-          onCreateBlank={() => { setHomeTitle(""); void createScriptFromHome("blank"); }}
-          theme={theme}
-          onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")}
-          lang={lang}
-          onToggleLang={() => changeLang(lang === "zh" ? "en" : "zh")}
-        />
+        <>
+          <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
+          <Workshop
+            onExit={goHome}
+            onEnterScript={(id) => enterStage(id)}
+            onCreateDemo={() => { setHomeTitle(""); void createScriptFromHome("demo"); }}
+            onCreateBlank={() => { setHomeTitle(""); void createScriptFromHome("blank"); }}
+            onSettings={() => setDialog("settings")}
+          />
+          {settingsEl}
+        </>
       </ApiReactContext.Provider>
     );
   }
@@ -1164,7 +1237,7 @@ export function App() {
       <>
         <div style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: SPRITE }} />
         <div className="home">
-          <HomeHeader crumb={crumb} onHome={goHome} theme={theme} onToggleTheme={() => setTheme(theme === "night" ? "paper" : "night")} onSettings={() => setDialog("settings")} onPersona={() => setDialog("persona")} lang={lang} onToggleLang={() => changeLang(lang === "zh" ? "en" : "zh")} />
+          <HomeHeader crumb={crumb} onHome={goHome} onSettings={() => setDialog("settings")} />
           {showingIntro && introItem ? (
             <main className="intro-main">
               <div className="intro-card">
@@ -1244,8 +1317,7 @@ export function App() {
             </main>
           )}
         </div>
-        {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} /> : null}
-        {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+        {settingsEl}
         {deleteTarget ? (
           <div className="ws-overlay" role="dialog" aria-modal="true" aria-label={__t("删除剧本确认")}>
             <div className="ws-modal">
@@ -1288,7 +1360,6 @@ export function App() {
           <span className="prototype-badge">{__t("M1 · 本地")}</span>
           <span className="topbar-spacer"></span>
           <div className="topbar-actions">
-            <button className="iconbtn lang-toggle" type="button" aria-label={__t("切换界面语言")} title={__t("切换界面语言")} onClick={() => changeLang(lang === "zh" ? "en" : "zh")}>{lang === "zh" ? "EN" : "中"}</button>
             <button className={"view-toggle state-toggle" + (isPlayerView ? " player-view" : "")} type="button" aria-pressed={isPlayerView} aria-label={__t("当前：") + (isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我的角色")) : __t("导演视角")) + __t("；点击切换视角")} title={__t("我的视角按「我的角色」可知范围呈现；导演视角看全局")} onClick={toggleViewMode}><Icon name="eye" sm /><span className="state-label">{isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我")) : __t("导演视角")}</span></button>
             <button className="budget-chip" type="button" onClick={() => setDrawer({ kind: "inspector" })} aria-label={__t("打开上下文检查器，已用 ") + usedTokens + __t("，上限 ") + (budget.total || 3500) + " token"}>
               <Icon name="layers" sm />
@@ -1300,12 +1371,7 @@ export function App() {
               <Icon name="users" sm /><span className="state-label">{__t("状态")}</span>
             </button>
             <button className="iconbtn" type="button" aria-label={__t("事件日志")} onClick={() => setDrawer({ kind: "events" })}><Icon name="history" /></button>
-            <button className="iconbtn" type="button" id="themeBtn" aria-label={theme === "night" ? __t("切换到纸页主题") : __t("切换到夜幕主题")} aria-pressed={theme === "paper"} onClick={() => setTheme(theme === "night" ? "paper" : "night")}>
-              <svg className="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
-              <svg className="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
-            </button>
-            <button className="iconbtn" type="button" aria-label={__t("用户档案（persona）")} onClick={() => setDialog("persona")}><Icon name="edit" /></button>
-            <button className="iconbtn" type="button" aria-label={__t("模型与网关设置")} onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
+            <button className="iconbtn" type="button" aria-label={__t("设置")} title={__t("设置")} onClick={() => setDialog("settings")}><Icon name="sliders" /></button>
           </div>
         </header>
 
@@ -1359,8 +1425,6 @@ export function App() {
                 <button type="button" onClick={() => { void api.downloadScriptPackage(scriptId, snap.script.title, (() => { try { return localStorage.getItem("lsp-package-persona") === "on"; } catch { return false; } })()).then(() => showToast(__t("剧本包 (.lspkg) 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出失败：") + e.message); }); }}><Icon name="upload" sm />{__t("导出剧本包 .lspkg")}</button>
                 <button type="button" onClick={() => { void api.downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast(__t("冒险书 Markdown 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出冒险书失败：") + e.message); }); }}><Icon name="book" sm />{__t("冒险书 Markdown")}</button>
                 <button type="button" onClick={() => { void api.downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast(__t("冒险书 HTML 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出冒险书失败：") + e.message); }); }}><Icon name="book" sm />{__t("冒险书 HTML")}</button>
-                <button type="button" onClick={() => setDialog("persona")}><Icon name="edit" sm />{__t("用户档案（persona）")}</button>
-                <button type="button" onClick={() => setDialog("settings")}><Icon name="sliders" sm />{__t("模型与网关")}</button>
               </div>
               <div className="sidebar-note">{__t("M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。")}</div>
             </div>
@@ -1522,7 +1586,7 @@ export function App() {
                   <button className="send-btn" type="submit" disabled={busy || sceneDone} aria-label={composerIsMonologue ? __t("保存心声（仅你可见）") : __t("发送本轮输入")}><Icon name="arrow-up" /></button>
                 </div>
               </form>
-              <div className="composer-hint"><span>{__t("回合 {0}· {1}", [String(sceneTurns.length).padStart(2, "0"), sceneDone ? __t("本场已结束") : __t("本场进行中")])}</span><span>{__t("注入上限")} {budget.total || 3500} {__t("token · Ctrl + Enter 发送")}{myCharacter ? <> · <button className="suggest-toggle" type="button" aria-pressed={suggestionsOn} onClick={() => setSuggestionsEnabled(!suggestionsOn)} aria-label={__t("行动建议") + (suggestionsOn ? __t("已开启，点击关闭") : __t("已关闭，点击开启"))}>{__t("行动建议：{0}", [suggestionsOn ? __t("开") : __t("关")])}</button></> : null} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label={__t("连续自动演出")}>{__t("自动演出")}</button></span></div>
+              <div className="composer-hint"><span>{__t("回合 {0}· {1}", [String(sceneTurns.length).padStart(2, "0"), sceneDone ? __t("本场已结束") : __t("本场进行中")])}</span><span>{__t("注入上限")} {budget.total || 3500} {__t("token · Ctrl + Enter 发送")} · <button className="suggest-toggle" type="button" onClick={() => setAutoRunOpen(true)} disabled={busy || sceneDone} aria-label={__t("连续自动演出")}>{__t("自动演出")}</button></span></div>
             </div>
           </section>
 
@@ -1736,8 +1800,7 @@ export function App() {
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
       {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} characters={characters.map(c => ({ id: c.id, name: c.name }))} playerId={playerId} isPlayerView={isPlayerView} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); }} showToast={showToast} /> : null; })() : null}
-      {dialog === "settings" ? <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} /> : null}
-      {dialog === "persona" ? <PersonaModal onClose={() => setDialog(null)} showToast={showToast} /> : null}
+      {settingsEl}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
     </>
     </ApiReactContext.Provider>
