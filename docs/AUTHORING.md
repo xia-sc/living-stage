@@ -186,14 +186,14 @@ stdio 配置示例（路径改成你的幕间目录）：
   "mcpServers": {
     "living-stage": {
       "command": "node",
-      "args": ["E:/git/living-stage/packages/mcp/src/server.ts"],
+      "args": ["<path-to-living-stage>/packages/mcp/src/server.ts"],
       "env": { "LIVING_STAGE_URL": "http://127.0.0.1:4173" }
     }
   }
 }
 ```
 
-OpenCode stdio 形态：`mcp.servers["living-stage"] = { "type": "local", "command": ["node", "E:/git/living-stage/packages/mcp/src/server.ts"], "environment": { "LIVING_STAGE_URL": "http://127.0.0.1:4173" } }`。
+OpenCode stdio 形态：`mcp.servers["living-stage"] = { "type": "local", "command": ["node", "<path-to-living-stage>/packages/mcp/src/server.ts"], "environment": { "LIVING_STAGE_URL": "http://127.0.0.1:4173" } }`。
 
 ## CLI（无 MCP 时）
 

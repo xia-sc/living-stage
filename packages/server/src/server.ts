@@ -1,6 +1,7 @@
 // 幕间 HTTP 服务：JSON API + SSE 状态流 + 静态托管 packages/web/dist。不引入 web 框架。
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CharacterLifecycle, CharacterScope, CharacterTier, DeltaOperation, SceneMeta } from "../../engine/src/types.ts";
@@ -40,6 +41,7 @@ const ORIGINS = ["manual", "generated"] as const;
 const VIEW_MODES = ["player", "director"] as const;
 function validTier(v: unknown): CharacterTier | null { return TIERS.includes(v as CharacterTier) ? (v as CharacterTier) : null; }
 function nextTier(t: CharacterTier): CharacterTier | null { const order: CharacterTier[] = ["bit", "arc", "recurring", "lead"]; const i = order.indexOf(t); return i >= 0 && i < order.length - 1 ? order[i + 1]! : null; }
+const APP_VERSION = (() => { try { return String(JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")).version || ""); } catch { return ""; } })();
 const AUTO_RUN_MAX_TURNS = 5;
 const autoRuns = new Map<string, { scriptId: string; cancelled: boolean }>();
 
@@ -384,7 +386,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     }
     let seg: string[];
     try { seg = path.split("/").filter(Boolean).map(decodeURIComponent); } catch { throw new HttpError(400, "URL 编码不合法"); }
-    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", schemaVersion: SCHEMA_VERSION }); return; }
+    if (seg[1] === "health") { sendJson(res, 200, { ok: true, name: "living-stage", version: APP_VERSION, schemaVersion: SCHEMA_VERSION }); return; }
     if (seg[1] === "settings" && seg[2] === "model") {
       if (method === "GET") { sendJson(res, 200, publicSettings(getModelSettings(repo))); return; }
       if (method === "PUT") { const body = await readJson(req); const saved = saveModelSettings(repo, body); sendJson(res, 200, publicSettings(saved)); return; }

@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 版本 0.1.0
+
+- 根目录与各 workspace（engine / server / web / mcp）`package.json` 及 `package-lock.json` 版本统一为 `0.1.0`；`GET /api/health` 增加 `version` 字段；README / 英文 README 标注版本。
+- 修正 `docs/AUTHORING.md` 中的本机绝对路径示例为通用占位路径。
+
 ## 2026-12-31 · 补充英文 README
 
 - 新增 `README.en.md`（项目介绍 / 优势 / 截图 / 功能 / 使用方法 / 结构 / 文档 / 协议 / 贡献）；中英文 README 顶部互加语言切换链接与 Quick Start 锚点。

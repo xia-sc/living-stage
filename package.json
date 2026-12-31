@@ -1,7 +1,7 @@
 {
   "name": "living-stage",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0",
   "type": "module",
   "description": "幕间 / Living Stage — 独立本地 AI 互动叙事软件",
   "engines": {

@@ -3,7 +3,7 @@
 > **Turn stories into playable scripts, not endless chat bubbles.**
 > A local-first, self-hosted AI interactive narrative application — chapters, scenes, characters, threads, facts, turns and events all live inside one **Script**, and every state change is traceable, replayable and branchable.
 
-**License**: [Apache License 2.0](LICENSE) · Chinese / English UI · No cloud account required · Data stays on your machine
+**Version**: 0.1.0 · **License**: [Apache License 2.0](LICENSE) · Chinese / English UI · No cloud account required · Data stays on your machine
 
 **Language**: [中文](README.md) · English
 
