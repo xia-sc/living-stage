@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 界面 / 工坊设置与自定义题材基调持久到本机（跨浏览器共享）
+
+- **现象**：工坊「自定义题材 / 基调」、主题、界面语言、行动建议、舞台显示、导出携带 persona、工坊生成模型、右栏宽度等都只存浏览器 `localStorage`；换浏览器或清缓存后设置全部丢失。
+- **根因**：所有偏好只写浏览器端缓存，没有落到本机服务端存储。
+- **修法**：新增 `packages/server/src/preferences.ts`（settings key `ui_preferences` 校验 / 归一化 / 合并保存；HTTP `GET/PUT /api/settings/preferences`，非法字段 400 整批拒绝）；新增 `packages/web/src/preferences.ts`（`loadPreferences` 首次读取 `stored=false` 时自动把旧 localStorage 值迁移写入服务端，`stored=true` 以服务端为准并镜像回 localStorage 作缓存；`updatePreferences` 乐观更新 + 失败回滚 + 共享 Promise；`DEFAULT_UI_PREFERENCES`）；`App.tsx` 主题 / 语言 / 行动建议 / 后处理 / 角色着色 / 右栏宽度 / 导出携带 / 工坊生成模型全部改走服务端偏好；`workshop.tsx` 自定义题材 / 基调与生成模型改走 `updatePreferences`（localStorage 仅镜像与迁移）；新增 `tests/ui-preferences.test.mts`（HTTP 默认 / 合并 / 校验 400 / 跨浏览器镜像 / 迁移 / 回滚）；同步 AGENTS / i18n-en / glossary。`npm test` / `typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 工坊「生成模型（可选）」无法选择 & 复制到统一设置
 
 - **现象**：AI 剧本工坊第 1 步「生成模型（可选）」输入框点开没有可选模型；该配置也只能在工坊填写。

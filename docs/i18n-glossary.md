@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1354 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1355 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1364,3 +1364,4 @@
 | 1354 | 行动建议：每轮结束后给出 2–3 个带代价的可选行动；生成失败不影响正回合，关闭后不再请求 / 显示。 | Action suggestions: after each turn, offer 2–3 optional actions with costs; failures never affect the real turn, and when off nothing is requested or shown. |
 | 1355 | 仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。 | Only applies when My Character is set and the scene is not finished; the toggle is saved in this browser. |
 | 1356 | 生成模型（可选）与 AI 剧本工坊第 1 步共享：抽卡与重抽都会使用这个模型；留空沿用摘要档位模型，只影响工坊调用。 | The optional generation model is shared with Step 1 of the AI Script Workshop: draws and redraws use this model; leave empty to use the summary-tier model. It only affects workshop calls. |
+| 1357 | 保存设置失败： | Failed to save settings:  |

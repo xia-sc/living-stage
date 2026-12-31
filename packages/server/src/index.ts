@@ -12,6 +12,7 @@ export * from "./persona.ts";
 export * from "./director.ts";
 export * from "./cards.ts";
 export * from "./strict.ts";
+export * from "./preferences.ts";
 export * from "./review.ts";
 export * from "./workshop.ts";
 export * from "./authoring.ts";

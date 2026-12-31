@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { t as __t } from "./i18n.ts";
 import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError, useApi } from "./api.ts";
 import { readStoredWorkshopModel, suggestedModels, writeStoredWorkshopModel, WORKSHOP_MODEL_EVENT } from "./models.ts";
+import { loadPreferences, updatePreferences } from "./preferences.ts";
 import type {
   WorkshopDraft, WorkshopSeed, WorkshopPublicDraft, WorkshopCastDraft, WorkshopSection, WorkshopValidationResult,
   WorkshopPublishResult, WorkshopChecks, WorkshopChapterDraft, WorkshopSceneDraft, WorkshopBeat, WorkshopArcStage,
@@ -24,7 +25,6 @@ function loadCustomOptions(key: string): string[] {
     return out;
   } catch { return []; }
 }
-function saveCustomOptions(key: string, list: string[]): void { try { localStorage.setItem(key, JSON.stringify(list.slice(0, MAX_CUSTOM_OPTIONS))); } catch { /* ignore quota */ } }
 
 const GENRES = ["海港悬疑", "民国奇谭", "山野志怪", "都市怪谈", "学院推理", "旅途群像"];
 const TONES = ["冷峻克制", "潮湿宿命", "荒诞幽默", "温柔奇想", "浓烈戏剧"];
@@ -579,18 +579,31 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
       setModelOptions(suggestedModels([s.summaryModel, s.stageModel, s.scribeModel, readStoredWorkshopModel()]));
     }).catch(() => { /* ignore */ });
     api.getPersona().then(p => { if (alive) setPersonaName((p.name || "").trim()); }).catch(() => { /* ignore */ });
-    const syncModel = () => setModelChoice(readStoredWorkshopModel());
+    loadPreferences(api).then((prefs) => {
+      if (!alive) return;
+      setCustomGenres(prefs.workshopCustomGenres.slice(0, MAX_CUSTOM_OPTIONS));
+      setCustomTones(prefs.workshopCustomTones.slice(0, MAX_CUSTOM_OPTIONS));
+      setModelChoice(prev => prev.trim() === prefs.workshopModel ? prev : prefs.workshopModel);
+    }).catch(() => { /* ignore */ });
+    const syncModel = () => setModelChoice(prev => { const next = readStoredWorkshopModel(); return prev.trim() === next ? prev : next; });
     window.addEventListener(WORKSHOP_MODEL_EVENT, syncModel);
     window.addEventListener("storage", syncModel);
     return () => { alive = false; window.removeEventListener(WORKSHOP_MODEL_EVENT, syncModel); window.removeEventListener("storage", syncModel); };
   }, [api]);
-  function changeModel(v: string) { setModelChoice(v); writeStoredWorkshopModel(v); }
+  function changeModel(v: string) {
+    setModelChoice(v); writeStoredWorkshopModel(v);
+    void updatePreferences(api, { workshopModel: v.trim() }).catch((e: Error) => setNotice(__t("保存失败：") + e.message));
+  }
   const chosenModel = modelChoice.trim() || undefined;
   const defaultModel = defaultSummaryModel || modelOptions[0] || "";
   const modelList = suggestedModels([modelChoice, ...modelOptions]);
 
   function updateSeed(fn: (s: WorkshopSeed) => void) {
     setSeed(prev => { const next = clone(prev); fn(next); return next; });
+  }
+  function persistCustom(field: "workshopCustomGenres" | "workshopCustomTones", next: string[]) {
+    const patch = field === "workshopCustomGenres" ? { workshopCustomGenres: next } : { workshopCustomTones: next };
+    void updatePreferences(api, patch).catch((e: Error) => setNotice(__t("保存失败：") + e.message));
   }
   function addCustomGenre(raw: string) {
     const v = raw.trim().slice(0, 30); if (!v) return;
@@ -603,13 +616,13 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
     }
     if (customGenres.length >= MAX_CUSTOM_OPTIONS) { setNotice(__t("自定义题材已达上限（{0} 个）。", [MAX_CUSTOM_OPTIONS])); return; }
     const next = [...customGenres, v];
-    setCustomGenres(next); saveCustomOptions(CUSTOM_GENRES_KEY, next);
+    setCustomGenres(next); persistCustom("workshopCustomGenres", next);
     if (seed.genres.length < 2) updateSeed(s => { if (!s.genres.includes(v) && s.genres.length < 2) s.genres.push(v); });
     else setNotice(__t("题材最多选 2 个；自定义题材已添加到可选列表。"));
   }
   function deleteCustomGenre(v: string) {
     const next = customGenres.filter(x => x !== v);
-    setCustomGenres(next); saveCustomOptions(CUSTOM_GENRES_KEY, next);
+    setCustomGenres(next); persistCustom("workshopCustomGenres", next);
     updateSeed(s => { s.genres = s.genres.filter(x => x !== v); });
   }
   function addCustomTone(raw: string) {
@@ -617,13 +630,13 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
     if (!TONES.includes(v) && !customTones.includes(v)) {
       if (customTones.length >= MAX_CUSTOM_OPTIONS) { setNotice(__t("自定义基调已达上限（{0} 个）。", [MAX_CUSTOM_OPTIONS])); return; }
       const next = [...customTones, v];
-      setCustomTones(next); saveCustomOptions(CUSTOM_TONES_KEY, next);
+      setCustomTones(next); persistCustom("workshopCustomTones", next);
     }
     updateSeed(s => { s.tones = [v]; });
   }
   function deleteCustomTone(v: string) {
     const next = customTones.filter(x => x !== v);
-    setCustomTones(next); saveCustomOptions(CUSTOM_TONES_KEY, next);
+    setCustomTones(next); persistCustom("workshopCustomTones", next);
     updateSeed(s => { s.tones = s.tones.filter(x => x !== v); });
   }
   function randomIdea() {

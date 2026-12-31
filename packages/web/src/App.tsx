@@ -16,8 +16,9 @@ import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { Workshop } from "./workshop.tsx";
 import { SPRITE } from "./sprite.ts";
-import { MODEL_SUGGESTIONS, WORKSHOP_MODEL_EVENT, readStoredWorkshopModel, suggestedModels, writeStoredWorkshopModel } from "./models.ts";
-import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UserPersona, WrapHintResult } from "./types.ts";
+import { MODEL_SUGGESTIONS, WORKSHOP_MODEL_EVENT, readStoredWorkshopModel, suggestedModels } from "./models.ts";
+import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
+import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -138,7 +139,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [strict, setStrict] = useState(false);
   const [strictLoaded, setStrictLoaded] = useState(false);
-  const [workshopModel, setWorkshopModel] = useState(() => readStoredWorkshopModel());
+  const [workshopModel, setWorkshopModel] = useState(() => getCachedPreferences()?.workshopModel ?? readStoredWorkshopModel());
   const [personaLoaded, setPersonaLoaded] = useState(false);
   const [personaSaving, setPersonaSaving] = useState(false);
   const [personaError, setPersonaError] = useState("");
@@ -149,9 +150,10 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
     }).catch((e: Error) => setError(__t("读取设置失败：") + e.message));
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
-    api.getPersona().then((r) => { setPersona(r || {}); try { setCarryPersona(localStorage.getItem("lsp-package-persona") === "on"); } catch { /* ignore */ } setPersonaLoaded(true); })
+    api.getPersona().then((r) => { setPersona(r || {}); setPersonaLoaded(true); })
       .catch((e: Error) => { setPersonaError(__t("读取用户档案失败：") + e.message); setPersonaLoaded(true); });
-    const syncWorkshopModel = () => setWorkshopModel(readStoredWorkshopModel());
+    loadPreferences(api).then((prefs) => { setWorkshopModel(prefs.workshopModel); setCarryPersona(prefs.packagePersona); }).catch(() => { /* ignore */ });
+    const syncWorkshopModel = () => setWorkshopModel(prev => { const next = readStoredWorkshopModel(); return prev.trim() === next ? prev : next; });
     window.addEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
     return () => window.removeEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
   }, []);
@@ -166,7 +168,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     try {
       const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel, maxTokens, reasoning };
       if (apiKey.trim()) patch.apiKey = apiKey.trim();
-      await api.saveSettings(patch); writeStoredWorkshopModel(workshopModel); showToast(__t("模型配置已保存到本机")); onClose();
+      await api.saveSettings(patch); await updatePreferences(api, { workshopModel: workshopModel.trim() }); showToast(__t("模型配置已保存到本机")); onClose();
     } catch (e) { setError(__t("保存失败：") + (e as Error).message); } finally { setSaving(false); }
   }
   async function test() {
@@ -178,7 +180,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     setPersonaSaving(true); setPersonaError("");
     try {
       await api.savePersona(persona);
-      try { localStorage.setItem("lsp-package-persona", carryPersona ? "on" : "off"); } catch { /* ignore */ }
+      await updatePreferences(api, { packagePersona: carryPersona });
       showToast(carryPersona ? __t("用户档案已保存（跨剧本共用；导出剧本包会携带）") : __t("用户档案已保存（跨剧本共用；导出剧本包默认不携带）"));
       onClose();
     } catch (e) { setPersonaError(__t("保存失败：") + (e as Error).message); } finally { setPersonaSaving(false); }
@@ -496,7 +498,7 @@ export function App() {
   const [scriptId, setScriptId] = useState<string>("");
   const [snap, setSnap] = useState<ScriptSnapshot | null>(null);
   const [sceneId, setSceneId] = useState<string>("");
-  const [theme, setTheme] = useState<"night" | "paper">("night");
+  const [theme, setTheme] = useState<"night" | "paper">(() => { try { return localStorage.getItem("lsp-theme") === "paper" ? "paper" : "night"; } catch { return "night"; } });
   const [lang, setLangUi] = useState<Lang>(() => getLang());
   const [railOpen, setRailOpen] = useState(false);
   const [railTab, setRailTab] = useState<"roles" | "lore" | "threads" | "inner">("roles");
@@ -595,11 +597,20 @@ export function App() {
   function setScriptNow(id: string) { scriptIdRef.current = id; setScriptId(id); }
   function setSceneNow(id: string) { sceneIdRef.current = id; setSceneId(id); }
   const railWidthApplied = clampRailWidth(railWidth, viewportW);
-  /** 提交状态栏宽度：夹到当前视口可用范围，并写入 localStorage。 */
+  function persistPref(patch: Partial<UiPreferences>) {
+    void updatePreferences(api, patch).catch((e: Error) => showToast(__t("保存设置失败：") + e.message));
+  }
+  function changeTheme(next: "night" | "paper") {
+    setTheme(next);
+    try { localStorage.setItem("lsp-theme", next); } catch { /* ignore */ }
+    persistPref({ theme: next });
+  }
+  /** 提交状态栏宽度：夹到当前视口可用范围，并写入 localStorage / 服务端偏好。 */
   function commitRailWidth(next: number) {
     const w = clampRailWidth(next, typeof window === "undefined" ? viewportW : window.innerWidth);
     setRailWidth(w);
     try { localStorage.setItem(RAIL_WIDTH_STORAGE_KEY, String(w)); } catch { /* ignore */ }
+    persistPref({ railWidth: w });
   }
   function onRailResizeStart(e: ReactPointerEvent<HTMLDivElement>) {
     if (typeof window === "undefined" || window.innerWidth <= 1240) return;
@@ -712,6 +723,7 @@ export function App() {
     if (next === lang) return;
     applyLanguage(next); setLangUi(next);
     try { localStorage.setItem("lsp-lang", next); } catch { /* ignore */ }
+    persistPref({ lang: next });
     showToast(next === "en" ? "Switched to English" : "已切换为中文");
   }
   useEffect(() => { applyLanguage(lang); try { document.title = lang === "en" ? "Living Stage · Interactive Narrative" : "幕间 · Living Stage"; } catch { /* ignore */ } }, [lang]);
@@ -771,7 +783,19 @@ export function App() {
   }
   useEffect(() => { void reloadScripts(); }, []);
   useEffect(() => { if (!scriptId) return; loadSnapshot(scriptId, "").catch(handleSnapshotLoadError); }, [scriptId]);
-  useEffect(() => { try { const t = localStorage.getItem("lsp-theme"); if (t === "paper" || t === "night") setTheme(t); } catch { /* ignore */ } }, []);
+  useEffect(() => {
+    let alive = true;
+    loadPreferences(api).then((prefs) => {
+      if (!alive) return;
+      setTheme(prefs.theme);
+      applyLanguage(prefs.lang); setLangUi(prefs.lang);
+      setSuggestionsOn(prefs.suggestions);
+      setPostprocessOn(prefs.postprocess);
+      setColorsOn(prefs.colors);
+      if (prefs.railWidth != null) setRailWidth(prefs.railWidth);
+    }).catch(() => { /* 读取失败时沿用本机缓存 */ });
+    return () => { alive = false; };
+  }, []);
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("lsp-theme", theme); } catch { /* ignore */ } }, [theme]);
   useEffect(() => {
     const on = () => { const w = window.innerWidth; setViewportW(w); setNarrow(w <= 1240); setCompactNav(w <= 940); };
@@ -990,13 +1014,16 @@ export function App() {
     setSuggestionsOn(enabled);
     try { localStorage.setItem("lsp-suggestions", enabled ? "on" : "off"); } catch { /* ignore */ }
     if (!enabled) resetSuggestions();
+    persistPref({ suggestions: enabled });
   }
   function setPostprocess(enabled: boolean) {
     setPostprocessOn(enabled); try { localStorage.setItem("lsp-postprocess", enabled ? "on" : "off"); } catch { /* ignore */ }
+    persistPref({ postprocess: enabled });
     showToast(enabled ? __t("输出后处理已开启") : __t("输出后处理已关闭（显示原始文本）"));
   }
   function setSpeakerColors(enabled: boolean) {
     setColorsOn(enabled); try { localStorage.setItem("lsp-colors", enabled ? "on" : "off"); } catch { /* ignore */ }
+    persistPref({ colors: enabled });
     showToast(enabled ? __t("按角色着色已开启") : __t("按角色着色已关闭"));
   }
   async function requestSuggestions(turnId: string, sceneIdArg: string) {
@@ -1216,7 +1243,7 @@ export function App() {
   const modeOf = (s: { mode?: "director" | "immersive" }) => s.mode === "immersive" ? "immersive" : "director";
   const homeShownScripts = scripts.filter(s => homeModeFilter === "all" || modeOf(s) === homeModeFilter);
   const settingsEl = dialog === "settings" ? (
-    <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} theme={theme} onThemeChange={setTheme} suggestionsOn={suggestionsOn} onSuggestionsChange={setSuggestionsEnabled} />
+    <SettingsModal onClose={() => setDialog(null)} showToast={showToast} postprocessOn={postprocessOn} colorsOn={colorsOn} onPostprocessChange={setPostprocess} onColorsChange={setSpeakerColors} lang={lang} onLangChange={changeLang} theme={theme} onThemeChange={changeTheme} suggestionsOn={suggestionsOn} onSuggestionsChange={setSuggestionsEnabled} />
   ) : null;
 
   if (view === "workshop") {
@@ -1429,7 +1456,7 @@ export function App() {
             <div className="sidebar-foot">
               <div className="side-nav">
                 <button type="button" onClick={() => setShowEditor(true)}><Icon name="edit" sm />{__t("编辑剧本资料")}</button>
-                <button type="button" onClick={() => { void api.downloadScriptPackage(scriptId, snap.script.title, (() => { try { return localStorage.getItem("lsp-package-persona") === "on"; } catch { return false; } })()).then(() => showToast(__t("剧本包 (.lspkg) 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出失败：") + e.message); }); }}><Icon name="upload" sm />{__t("导出剧本包 .lspkg")}</button>
+                <button type="button" onClick={() => { void api.downloadScriptPackage(scriptId, snap.script.title, (() => { try { return getCachedPreferences()?.packagePersona ?? (localStorage.getItem("lsp-package-persona") === "on"); } catch { return false; } })()).then(() => showToast(__t("剧本包 (.lspkg) 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出失败：") + e.message); }); }}><Icon name="upload" sm />{__t("导出剧本包 .lspkg")}</button>
                 <button type="button" onClick={() => { void api.downloadAdventure(scriptId, snap.script.title, "md").then(() => showToast(__t("冒险书 Markdown 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出冒险书失败：") + e.message); }); }}><Icon name="book" sm />{__t("冒险书 Markdown")}</button>
                 <button type="button" onClick={() => { void api.downloadAdventure(scriptId, snap.script.title, "html").then(() => showToast(__t("冒险书 HTML 已开始下载"))).catch((e: Error) => { if (!isAbortError(e)) showToast(__t("导出冒险书失败：") + e.message); }); }}><Icon name="book" sm />{__t("冒险书 HTML")}</button>
               </div>

@@ -21,6 +21,7 @@ import { handleRpcMessage } from "../../mcp/src/server.ts";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
 import { getStrictMode, setStrictMode } from "./strict.ts";
+import { getUiPreferences, saveUiPreferences, PreferencesError } from "./preferences.ts";
 import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDraft, updateDirectorDraft, confirmDirectorDraft, discardDirectorDraft, DirectorError } from "./director.ts";
 import { exportCharacterCard, contentDispositionHeader } from "./cards.ts";
 import { drawWorkshopDraft, redrawWorkshopDraft, publishWorkshopDraft, WorkshopError } from "./workshop.ts";
@@ -396,6 +397,16 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     if (seg[1] === "settings" && seg[2] === "strict") {
       if (method === "GET") { sendJson(res, 200, { enabled: getStrictMode(repo) }); return; }
       if (method === "PUT") { const body = await readJson(req); if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled 需为布尔值"); sendJson(res, 200, { enabled: setStrictMode(repo, body.enabled) }); return; }
+      throw new HttpError(405, "方法不允许");
+    }
+    if (seg[1] === "settings" && seg[2] === "preferences") {
+      if (method === "GET") { sendJson(res, 200, getUiPreferences(repo)); return; }
+      if (method === "PUT") {
+        const body = await readJson(req);
+        try { sendJson(res, 200, { preferences: saveUiPreferences(repo, body) }); }
+        catch (e) { if (e instanceof PreferencesError) throw new HttpError(400, e.message); throw e; }
+        return;
+      }
       throw new HttpError(405, "方法不允许");
     }
     // ---- M4 剧本工坊：抽卡 / 重抽 / 校验 / 发布（不写库直到 publish；独立于既有剧本） ----
