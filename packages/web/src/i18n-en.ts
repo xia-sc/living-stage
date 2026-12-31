@@ -338,7 +338,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "取消": "Cancel",
   "读取模型设置…": "Loading model settings…",
   "网关地址": "Gateway URL",
-  "本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。": "Default local gateway from MAGPIE_BASE_URL in .env.local; can be overridden here.",
+  "本机默认网关，来自 .env.local 的 BASE_URL；可在此覆盖。": "Default local gateway from BASE_URL in .env.local; can be overridden here.",
   "API 密钥": "API key",
   "密钥只写本机配置；前端永远读不到明文，接口也不回显。": "The key is only written to local config; the frontend never sees it in plaintext, and the API never echoes it.",
   "模型档位": "Model tiers",

@@ -242,7 +242,7 @@ npm run audit:source -- <SillyTavern 仓库路径>
 
 ## 环境与网关
 
-- 网关地址、密钥输入：`.env.example` → 复制为 `.env.local`（已被 `.gitignore` 忽略，不要提交）。变量：`MAGPIE_BASE_URL`、`MAGPIE_API_KEY`、`LIVING_STAGE_STAGE_MODEL`、`LIVING_STAGE_SCRIBE_MODEL`、`LIVING_STAGE_SUMMARY_MODEL`。
+- 网关地址、密钥输入：`.env.example` → 复制为 `.env.local`（已被 `.gitignore` 忽略，不要提交）。变量：`BASE_URL`、`API_KEY`、`LIVING_STAGE_STAGE_MODEL`、`LIVING_STAGE_SCRIBE_MODEL`、`LIVING_STAGE_SUMMARY_MODEL`。
 - 本机 Magpie：`http://127.0.0.1:3425/v1`，`/v1/models` 与 `/v1/chat/completions` 均可访问（2026-12-29 实测；chat 返回 usage；流式尚未实测）。
 - 2026-12-30 测试用模型：Magpie 的 OpenKodo 供应商 `openkodo/deepseek-v4.1-flash-1214`（DeepSeek v4.1 Flash 1214；用户确认测试额度充足且临近到期）。测试时可用 `.env.local` 的 `LIVING_STAGE_*_MODEL` 或模型设置临时覆盖。
 - 密钥不得写入文档、日志或提交记录；如泄露到仓库历史，立即轮换网关密钥。

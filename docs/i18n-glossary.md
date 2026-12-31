@@ -156,7 +156,7 @@
 | 145 | 本场暂无群像登记 | No ensemble registered for this scene |
 | 146 | 本回合没有与你相关或你已知的状态变化。 | No state changes relevant to you or known to you this turn. |
 | 147 | 本回合没有状态变化。 | No state changes this turn. |
-| 148 | 本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。 | Default local gateway from MAGPIE_BASE_URL in .env.local; can be overridden here. |
+| 148 | 本机默认网关，来自 .env.local 的 BASE_URL；可在此覆盖。 | Default local gateway from BASE_URL in .env.local; can be overridden here. |
 | 149 | 本机图片会压缩为 JPEG（≤2MB）；也可从 .lspkg 剧本包读取 assets/cover 作为封面 | Local images are compressed to JPEG (≤2MB); you can also read assets/cover from a .lspkg script package as the cover |
 | 150 | 本轮上下文各段落用量 | Context usage by section for this turn |
 | 151 | 本轮输入 | This turn's input |

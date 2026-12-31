@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 网关环境变量改名 BASE_URL / API_KEY
+
+- 模型网关地址与密钥环境变量由 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 改为通用的 `BASE_URL` / `API_KEY`（`settings.ts` 读取、`.env.example`、界面帮助文案、i18n 词表 / glossary、README、AGENTS、ROADMAP、基准脚本提示）；本机 `.env.local` 同步改名保留原值。
+- `tests/m2-stream.test.mts` ② 补 `BASE_URL` / `API_KEY` 环境变量解析断言。
+
 ## 2026-12-31 · README 重写与 Apache-2.0 开源协议
 
 - 重写 `README.md`：聚焦项目介绍、核心优势、功能介绍（舞台玩法 / 编辑与导入导出 / AI 剧本工坊 / 外部 Agent / 记忆与氛围）、使用方法（快速开始、模型配置、首次使用、开发测试、性能基准、环境变量）、项目结构与文档导航；移除与外部参考项目相关的历史说明。

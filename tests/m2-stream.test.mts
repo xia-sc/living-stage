@@ -44,6 +44,19 @@ test("M2-3 ② 成本配置：buildChatBody 只在有效时带 max_tokens / reas
   saveModelSettings(repo, { maxTokens: -3, reasoning: "extreme" });
   const norm = publicSettings(getModelSettings(repo));
   assert.equal(norm.maxTokens, 0); assert.equal(norm.reasoning, "", "非法 reasoning 归一为空（不传）");
+  // 环境变量 BASE_URL / API_KEY 作为网关与密钥来源（不带前缀）
+  const oldBase = process.env.BASE_URL; const oldKey = process.env.API_KEY;
+  const envDb = openDatabase(":memory:"); const envRepo = new Repo(envDb);
+  try {
+    process.env.BASE_URL = "http://gateway.example.test/v1/"; process.env.API_KEY = "env-test-key";
+    const fromEnv = getModelSettings(envRepo);
+    assert.equal(fromEnv.baseUrl, "http://gateway.example.test/v1");
+    assert.equal(fromEnv.apiKey, "env-test-key");
+    assert.equal(publicSettings(fromEnv).hasApiKey, true);
+  } finally { envDb.close();
+    if (oldBase === undefined) delete process.env.BASE_URL; else process.env.BASE_URL = oldBase;
+    if (oldKey === undefined) delete process.env.API_KEY; else process.env.API_KEY = oldKey;
+  }
   db.close();
 });
 

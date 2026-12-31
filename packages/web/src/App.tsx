@@ -253,7 +253,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           {error ? <div className="error-banner" role="alert">{error}</div> : null}
           <div className="field"><label htmlFor="baseUrl">{__t("网关地址")}</label>
             <input className="input" id="baseUrl" type="url" value={baseUrl} spellCheck={false} autoComplete="off" onChange={(e) => setBaseUrl(e.target.value)} />
-            <div className="help">{__t("本机默认网关，来自 .env.local 的 MAGPIE_BASE_URL；可在此覆盖。")}</div></div>
+            <div className="help">{__t("本机默认网关，来自 .env.local 的 BASE_URL；可在此覆盖。")}</div></div>
           <div className="field"><label htmlFor="apiKey">{__t("API 密钥")}</label>
             <input className="input" id="apiKey" type="password" value={apiKey} autoComplete="off" placeholder={hasKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={(e) => setApiKey(e.target.value)} />
             <div className="help">{__t("密钥只写本机配置；前端永远读不到明文，接口也不回显。")}</div></div>

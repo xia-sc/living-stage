@@ -34,7 +34,7 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 - 前端 `packages/web`：React 19 + Vite 8（`src/App.tsx` 单文件 + `api.ts`/`types.ts`/`sprite.ts`/`styles.css` 从原型提取）；界面以 `design/prototype/index.html` 定稿为准；改完必须 `npm run build:web`，否则 `npm start` 仍托管旧 dist。首页三个视图 `view: "home" | "intro" | "stage"`：启动进剧本库；卡片单击 280ms 进介绍页、双击取消定时器直接 `enterStage`；介绍 Markdown 存 `ScriptMeta.intro`，用 `marked` + `DOMPurify` 渲染（不要自己拼 HTML）；封面存 `ScriptMeta.cover`（png/jpeg/webp/gif 的 base64 data URL ≤2MB），卡片有图用 `img.cover-bg`（cover + 暗色遮罩），无图回退渐变色块。
 - 回合主演出/场记失败各允许一次自动重试；场记输出必须按 schema 严格校验并带正文 evidence，校验失败不写状态事件（已测）。
 - UI 以定稿原型为准：`design/prototype/index.html` + `design-system/living-stage/MASTER.md`；5 条决策（双主题默认夜幕、右栏默认收起顶栏打开、右栏三 Tab、状态变化入口只在回合上、模型设置顶栏弹层）见 `design/prototype/NOTES.md` 与 `ROADMAP.md` 决策记录。改 UI 先读这两份。
-- 模型网关默认读取本机 `.env.local`（`MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 等，已 gitignore），界面不回显密钥。
+- 模型网关默认读取本机 `.env.local`（`BASE_URL` / `API_KEY` 等，已 gitignore），界面不回显密钥。
 - 分层：`packages/engine` **纯 TS、零 IO、零环境依赖**（状态投影、校验、上下文编译、检索）；`packages/server` 负责落库、事务、LLM 适配；`packages/web`（M1）只消费引擎与 server。同一语义只写一份实现。
 - 状态变更必须走 `Repo.appendEvent` / `TurnRunner` 同一事务入口，事件**只追加**；回退/撤销写成新的 system 事件，不删历史；分支互不影响。
 - 动态状态的唯一真源是事件流投影（`replay`）。改状态字段时必须同时改 `types.ts`、`state.ts`（`applyOne`/`diffOperations`）、`validate.ts`、`repo.ts`（`rollback` 差异）并补测试。

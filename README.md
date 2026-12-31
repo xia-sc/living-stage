@@ -105,7 +105,7 @@
 
 - **Node.js ≥ 22.18**（推荐 22 LTS 或更新版本，内置 `node:sqlite` 与原生 TypeScript 运行支持）
 - 现代浏览器（Chrome / Edge / Firefox / Safari）
-- 可选：任意 OpenAI 兼容模型网关（如本机 Magpie，或其他兼容 `/v1/chat/completions` 的服务）
+- 可选：任意兼容 OpenAI `/v1/chat/completions` 的模型网关或云服务
 
 ### 快速开始
 
@@ -138,8 +138,8 @@ cp .env.example .env.local
 填写：
 
 ```env
-MAGPIE_BASE_URL=http://127.0.0.1:3425/v1
-MAGPIE_API_KEY=你的密钥
+BASE_URL=http://127.0.0.1:3425/v1
+API_KEY=你的密钥
 # 可选：三档模型与生成参数
 LIVING_STAGE_STAGE_MODEL=deepseek/deepseek-flash
 LIVING_STAGE_SCRIBE_MODEL=deepseek/deepseek-flash
@@ -151,7 +151,7 @@ LIVING_STAGE_REASONING=
 
 也可以在界面顶栏「设置 → 模型与网关」里配置网关、三档模型、`max_tokens`、推理强度与连接测试；界面输入的 API key 只对当前进程生效、不写入数据库，持久保存请写入 `.env.local` 或环境变量。
 
-> `MAGPIE_BASE_URL` 可以指向任意兼容 OpenAI 的接口；`MAGPIE_API_KEY` 不要提交到版本库。`.env.local` 与 `data/` 已在 `.gitignore` 中忽略。
+> `BASE_URL` 可以指向任意兼容 OpenAI 的接口，`API_KEY` 对应其访问密钥；不要把真实密钥提交到版本库。`.env.local` 与 `data/` 已在 `.gitignore` 中忽略。
 
 ### 第一次使用
 
@@ -210,7 +210,7 @@ npm run perf:workshop-matrix -- --real --stage m1
 | `PORT` | 服务端口（默认 `4173`） |
 | `LIVING_STAGE_DATA_DIR` | 数据目录（默认 `./data`） |
 | `LIVING_STAGE_NO_BROWSER` | `start.bat` 专用：设为 `1` 不自动打开浏览器 |
-| `MAGPIE_BASE_URL` / `MAGPIE_API_KEY` | OpenAI 兼容模型网关地址与密钥 |
+| `BASE_URL` / `API_KEY` | OpenAI 兼容模型网关地址与密钥 |
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | 主演出 / 场记 / 摘要档位模型 |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | 输出上限（≤0 不传）与 `reasoning_effort`（low / medium / high） |
 | `LIVING_STAGE_LLM=scripted` | 使用脚本化假适配器（离线演示 / 自动化） |

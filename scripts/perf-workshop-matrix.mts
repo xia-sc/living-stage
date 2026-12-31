@@ -211,7 +211,7 @@ async function main(): Promise<number> {
   const runs = args.runs || preset.runs;
   const length = preset.length;
   const probe = baseConfig(models[0]!);
-  if (!probe.baseUrl) { console.error("缺少模型网关配置（MAGPIE_BASE_URL / 设置）；无法运行。"); return 1; }
+  if (!probe.baseUrl) { console.error("缺少模型网关配置（BASE_URL / 设置）；无法运行。"); return 1; }
   const startedAt = new Date().toISOString();
   const rows: RunRow[] = [];
   for (const model of models) {

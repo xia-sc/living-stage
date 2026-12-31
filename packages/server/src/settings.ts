@@ -45,7 +45,7 @@ export function getModelSettings(repo: Repo): ModelSettings {
   const env = readDotEnvLocal();
   const stored = (repo.getSetting("model") || {}) as Partial<ModelSettings>;
   const memKey = memoryApiKeys.get(repo);
-  const envKey = envValue(env, "MAGPIE_API_KEY");
+  const envKey = envValue(env, "API_KEY");
   const apiKey = typeof memKey === "string" && memKey.trim() ? memKey : (typeof envKey === "string" && envKey.trim() ? envKey : DEFAULTS.apiKey);
   const pick = (field: keyof ModelSettings, envKey: string, fallback: string): string => {
     const s = stored[field]; if (typeof s === "string" && s.trim()) return s;
@@ -61,7 +61,7 @@ export function getModelSettings(repo: Repo): ModelSettings {
   const rEnv = String(envValue(env, "LIVING_STAGE_REASONING") || "").trim().toLowerCase();
   const reasoning = rStored ? rStored : rEnv;
   return {
-    baseUrl: pick("baseUrl", "MAGPIE_BASE_URL", DEFAULTS.baseUrl).replace(/\/$/, ""),
+    baseUrl: pick("baseUrl", "BASE_URL", DEFAULTS.baseUrl).replace(/\/$/, ""),
     apiKey,
     stageModel: pick("stageModel", "LIVING_STAGE_STAGE_MODEL", DEFAULTS.stageModel),
     scribeModel: pick("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", DEFAULTS.scribeModel),
