@@ -57,6 +57,34 @@ function Icon({ name, sm, lg, className }: { name: string; sm?: boolean; lg?: bo
   return <svg className={"icon" + (sm ? " sm" : "") + (lg ? " lg" : "") + (className ? " " + className : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
 }
 
+function BrandMark() {
+  // 应用图标 D「双幕」：金色幕布 + 四角星 + 脚灯（与 public/favicon.svg 同步）
+  return (
+    <svg className="brand-svg" viewBox="0 0 128 128" aria-hidden="true">
+      <defs>
+        <linearGradient id="brandGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#f3c964" /><stop offset="1" stopColor="#b9780e" /></linearGradient>
+        <clipPath id="brandClip"><rect width="128" height="128" rx="28" /></clipPath>
+      </defs>
+      <g clipPath="url(#brandClip)">
+        <rect width="128" height="128" fill="#131228" />
+        <rect x="1.5" y="1.5" width="125" height="125" rx="26.5" fill="none" stroke="#2c2c52" strokeWidth="3" />
+        <circle cx="64" cy="46" r="17" fill="#e9b949" opacity=".16" />
+        <path d="M64 28 L69.5 40.5 L82 46 L69.5 51.5 L64 64 L58.5 51.5 L46 46 L58.5 40.5 Z" fill="#fff3d0" />
+        <path d="M24 24 Q24 14 34 14 H48 Q52 14 52 24 V82 Q46 94 40 84 Q34 94 28 84 Q24 92 24 86 Z" fill="url(#brandGold)" />
+        <path d="M35 18 V86 M44 18 V86" stroke="#7a5310" strokeWidth="2" opacity=".38" />
+        <g transform="translate(128 0) scale(-1 1)">
+          <path d="M24 24 Q24 14 34 14 H48 Q52 14 52 24 V82 Q46 94 40 84 Q34 94 28 84 Q24 92 24 86 Z" fill="url(#brandGold)" />
+          <path d="M35 18 V86 M44 18 V86" stroke="#7a5310" strokeWidth="2" opacity=".38" />
+        </g>
+        <ellipse cx="64" cy="100" rx="26" ry="4" fill="#e9b949" opacity=".25" />
+        <circle cx="50" cy="101" r="3" fill="#e9b949" opacity=".85" />
+        <circle cx="64" cy="101" r="3" fill="#fff3d0" />
+        <circle cx="78" cy="101" r="3" fill="#e9b949" opacity=".85" />
+      </g>
+    </svg>
+  );
+}
+
 // 剧本介绍 Markdown 安全渲染：DOMPurify 默认配置之外再收紧——禁止 style 属性与表单/嵌入标签，
 // 图片只允许本机 data:image/(png|jpeg|webp|gif) 且 ≤2MB（防止不可信 .lspkg 的 intro 触发外链图片请求或全屏 UI 伪装）。
 const MD_SAFE_IMG_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -94,7 +122,7 @@ function HomeHeader({ crumb, onHome, onSettings }: { crumb: string; onHome: () =
   return (
     <header className="topbar">
       <button className="brand" type="button" onClick={onHome} aria-label={__t("返回剧本库")} style={{ background: "none", border: 0, padding: 0 }}>
-        <span className="brand-mark" aria-hidden="true">{__t("幕")}</span>
+        <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
         <span className="brand-text"><span className="brand-name">{__t("幕间")}</span><span className="brand-sub">Living Stage</span></span>
       </button>
       <nav className="crumb" aria-label={__t("当前位置")}><strong>{crumb}</strong></nav>
@@ -1596,7 +1624,7 @@ export function App() {
         <header className="topbar">
           <button className="iconbtn mobile-only" id="menuBtn" type="button" aria-label={__t("打开章场导航")} aria-controls="sidebar" aria-expanded={mobileNav} onClick={() => { setMobileNav(v => !v); if (narrow) setRailOpen(false); }}><Icon name="menu" /></button>
           <a className="brand" href="#" onClick={(e) => { e.preventDefault(); goHome(); }} title={__t("返回剧本库")}>
-            <span className="brand-mark" aria-hidden="true">{__t("幕")}</span>
+            <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
             <span className="brand-text"><span className="brand-name">{__t("幕间")}</span><span className="brand-sub">Living Stage</span></span>
           </a>
           <nav className="crumb" aria-label={__t("当前位置")}>

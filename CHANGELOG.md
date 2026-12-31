@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 应用图标 D「双幕」
+
+- 采用方案 D「双幕」（金色幕布 + 四角星 + 脚灯）：新增 `packages/web/public/favicon.svg`，`index.html` 改用该 SVG favicon（含 `theme-color`）；顶栏品牌标改为内联 `<BrandMark />`（首页与舞台同步），`.brand-mark` 样式改为容器阴影、SVG 自适应；`build:web` 已更新 `dist/favicon.svg`。
+
 ## 2026-12-31 · 缓存友好提示词顺序 + 缓存用量统计 + 运行日志
 
 - **提示词布局**：`buildContext` 段落输出顺序改为按变化频率 `rules → scene → threads → lore → summary → states → recent`（稳定前缀在前，每回合必变的 recent 在末尾）；`buildStagePrompt` 把稳定演出规则/格式/打磨/角色与视角约束放在上下文之前，随说者变化的「第二人称叙述」放到 system 末尾；严格知识模式单人调用同样指令前置（文案「以下列出的信息」）。

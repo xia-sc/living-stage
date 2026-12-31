@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="dGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3c964"/>
+      <stop offset="1" stop-color="#b9780e"/>
+    </linearGradient>
+    <clipPath id="dClip"><rect width="128" height="128" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#dClip)">
+    <rect width="128" height="128" fill="#131228"/>
+    <rect x="1.5" y="1.5" width="125" height="125" rx="26.5" fill="none" stroke="#2c2c52" stroke-width="3"/>
+    <circle cx="64" cy="46" r="17" fill="#e9b949" opacity=".16"/>
+    <path d="M64 28 L69.5 40.5 L82 46 L69.5 51.5 L64 64 L58.5 51.5 L46 46 L58.5 40.5 Z" fill="#fff3d0"/>
+    <path d="M24 24 Q24 14 34 14 H48 Q52 14 52 24 V82 Q46 94 40 84 Q34 94 28 84 Q24 92 24 86 Z" fill="url(#dGold)"/>
+    <path d="M35 18 V86 M44 18 V86" stroke="#7a5310" stroke-width="2" opacity=".38"/>
+    <g transform="translate(128 0) scale(-1 1)">
+      <path d="M24 24 Q24 14 34 14 H48 Q52 14 52 24 V82 Q46 94 40 84 Q34 94 28 84 Q24 92 24 86 Z" fill="url(#dGold)"/>
+      <path d="M35 18 V86 M44 18 V86" stroke="#7a5310" stroke-width="2" opacity=".38"/>
+    </g>
+    <ellipse cx="64" cy="100" rx="26" ry="4" fill="#e9b949" opacity=".25"/>
+    <circle cx="50" cy="101" r="3" fill="#e9b949" opacity=".85"/>
+    <circle cx="64" cy="101" r="3" fill="#fff3d0"/>
+    <circle cx="78" cy="101" r="3" fill="#e9b949" opacity=".85"/>
+  </g>
+</svg>
