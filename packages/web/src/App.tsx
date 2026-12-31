@@ -22,6 +22,7 @@ const ScriptEditorModal = lazy(() => import("./manage.tsx").then(m => ({ default
 const TurnEditModal = lazy(() => import("./manage.tsx").then(m => ({ default: m.TurnEditModal })));
 const Workshop = lazy(() => import("./workshop.tsx").then(m => ({ default: m.Workshop })));
 import { SPRITE } from "./sprite.ts";
+import { SelectCombo } from "./select-combo.tsx";
 import { MODEL_SUGGESTIONS, suggestedModels } from "./models.ts";
 import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
 import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, ContextBudgetPlan, InnerMonologue, ModelAssignment, ModelAssignments, ModelSettingsPublic, PublicProviderSettings, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
@@ -495,18 +496,13 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
             ] as const).map(([task, label, sub]) => (
               <div className="tier-row model-assign" key={task}>
                 <span className="tier-name">{label}<small>{sub}</small></span>
-                <select className="input" aria-label={__t("任务供应商")} value={assignments[task].providerId} onChange={e => setTier(task, { providerId: e.target.value })}>
-                  {providers.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
-                </select>
+                <SelectCombo ariaLabel={__t("任务供应商")} value={assignments[task].providerId} options={providers.map(p => ({ value: p.id, label: p.label || p.id }))} onChange={(v) => setTier(task, { providerId: v })} />
                 <ModelCombo value={assignments[task].model} options={allModelsFor(assignments[task].providerId, assignments[task].model)} ariaLabel={__t("任务模型")} onChange={(v) => setTier(task, { model: v })} />
               </div>
             ))}
             <div className="tier-row model-assign">
               <span className="tier-name">{__t("工坊（可选）")}<small>{__t("AI 工坊")}</small></span>
-              <select className="input" aria-label={__t("工坊供应商")} value={assignments.workshop?.providerId || ""} onChange={e => setWorkshopProvider(e.target.value)}>
-                <option value="">{__t("跟随摘要")}</option>
-                {providers.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
-              </select>
+              <SelectCombo ariaLabel={__t("工坊供应商")} value={assignments.workshop?.providerId || ""} options={[{ value: "", label: __t("跟随摘要") }, ...providers.map(p => ({ value: p.id, label: p.label || p.id }))]} onChange={(v) => setWorkshopProvider(v)} />
               <ModelCombo value={assignments.workshop?.model || ""} options={assignments.workshop ? allModelsFor(assignments.workshop.providerId, assignments.workshop.model) : []} ariaLabel={__t("工坊模型")} disabled={!assignments.workshop} placeholder={assignments.workshop ? undefined : __t("跟随摘要")} onChange={(v) => setAssignments(prev => prev.workshop ? { ...prev, workshop: { ...prev.workshop, model: v } } : prev)} />
             </div>
             <div className="help">{__t("AI 剧本工坊 Step 1 的「生成模型（可选）」是本次调用的模型覆盖；留空时使用这里的工坊档位（未指定则跟随摘要）。")}</div>
@@ -514,17 +510,17 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           </div>
           <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
-            <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><select className="input" aria-label={__t("推理强度")} value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">{__t("默认（不传）")}</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
+            <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><SelectCombo ariaLabel={__t("推理强度")} value={reasoning} options={[{ value: "", label: __t("默认（不传）") }, { value: "low", label: "low" }, { value: "medium", label: "medium" }, { value: "high", label: "high" }]} onChange={(v) => setReasoning(v)} /></div>
             <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。")}</div></div>
           <div className="field"><span className="flabel">{__t("上下文预算")}</span>
             <div className="tier-row model-assign">
               <span className="tier-name">{__t("档位")}</span>
-              <select className="input" aria-label={__t("上下文预算档位")} value={budgetPreset} onChange={e => chooseBudgetPreset(e.target.value as "3500" | "8000" | "16000" | "custom")}>
-                <option value="3500">{__t("精简（3500 token）")}</option>
-                <option value="8000">{__t("标准（8000 token）")}</option>
-                <option value="16000">{__t("长上下文（16000 token）")}</option>
-                <option value="custom">{__t("自定义")}</option>
-              </select>
+              <SelectCombo ariaLabel={__t("上下文预算档位")} value={budgetPreset} options={[
+                { value: "3500", label: __t("精简（3500 token）") },
+                { value: "8000", label: __t("标准（8000 token）") },
+                { value: "16000", label: __t("长上下文（16000 token）") },
+                { value: "custom", label: __t("自定义") },
+              ]} onChange={(v) => chooseBudgetPreset(v as "3500" | "8000" | "16000" | "custom")} />
             </div>
             {budgetPreset === "custom" ? (
               <div className="tier-row"><span className="tier-name">{__t("自定义上限")}<small>1500–64000</small></span><input className="input" type="number" min={1500} max={64000} step={500} aria-label={__t("自定义上下文 token 上限")} value={contextBudget} onChange={(e) => setContextBudget(e.target.value === "" ? 0 : Math.floor(Number(e.target.value) || 0))} /></div>
@@ -539,10 +535,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       {tab === "interface" ? (
         <>
           <div className="field"><span className="flabel">{__t("界面语言")}</span>
-            <select className="input" aria-label={__t("界面语言")} value={lang} onChange={(e) => onLangChange(e.target.value === "en" ? "en" : "zh")}>
-              <option value="zh">中文</option>
-              <option value="en">English</option>
-            </select>
+            <SelectCombo ariaLabel={__t("界面语言")} value={lang} options={[{ value: "zh", label: "中文" }, { value: "en", label: "English" }]} onChange={(v) => onLangChange(v === "en" ? "en" : "zh")} />
             <div className="help">{__t("切换界面语言只影响界面标签与提示；剧本内容、AI 输出与后端错误消息保持原文。设置保存在本机浏览器。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("主题")}</span>
@@ -787,7 +780,7 @@ function AutoRunNotice({ scriptId, sceneId, sceneTitle, isPlayerView, onClose, o
       <div className="auto-run-body">
         {phase === "setup" ? (<div>
           <div className="field"><label htmlFor="autoMaxTurns">{__t("最大回合数（硬停止）")}</label>
-            <select id="autoMaxTurns" className="input" aria-label={__t("自动演出最大回合数")} value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{__t("{0}回合", [n])}</option>)}</select>
+            <SelectCombo id="autoMaxTurns" ariaLabel={__t("自动演出最大回合数")} value={String(maxTurns)} options={[1, 2, 3, 4, 5].map(n => ({ value: String(n), label: __t("{0}回合", [n]) }))} onChange={(v) => setMaxTurns(Number(v))} />
             <div className="help">{__t("达到上限立即停止，不会再发起下一回合（可选 1–5）。")}</div></div>
           <div className="field"><span className="flabel">{__t("停止条件")}</span>
             <label className="check-row"><input type="checkbox" checked={stopOnGoal} onChange={(e) => setStopOnGoal(e.target.checked)} aria-label={__t("可收尾建议返回可收尾时停止")} /><span>{__t("场景目标达成：除最后一回合外，每回合后调用可收尾建议，若返回「可考虑收尾」则停止（不会自动结束本场；受每场 3 次评估上限影响）")}</span></label>

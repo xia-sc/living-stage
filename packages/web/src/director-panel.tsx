@@ -2,6 +2,7 @@
 import { t as __t } from "./i18n.ts";
 import { useEffect, useState } from "react";
 import { useApi } from "./api.ts";
+import { SelectCombo } from "./select-combo.tsx";
 import type { ChapterDraftPayload, ChapterSnapshot, DirectorDraft, SceneDraftPayload, ScriptSnapshot } from "./types.ts";
 
 function draftTitle(d: DirectorDraft): string {
@@ -128,15 +129,15 @@ export function DirectorPanel({ scriptId, snap, onReload, showToast }: { scriptI
           <div className="draft-form-head"><strong>{__t("下一场草案")}</strong><span className="lore-meta">{selected.edited ? __t("已编辑（重抽会另存新草案，不会覆盖）") : __t("AI 草案（未编辑）")}{selected.source && selected.source.baseSceneId ? __t(" · 基准场次：") + String(selected.source.baseSceneId) : ""}</span></div>
           <div className="manage-fields">
             <label>{__t("场次标题")}<input value={sceneForm.title} onChange={e => patchScene({ title: e.target.value })} aria-label={__t("草案场次标题")} /></label>
-            <label>{__t("所属章")}<select value={sceneForm.chapterId} onChange={e => patchScene({ chapterId: e.target.value })} aria-label={__t("草案所属章")}>
-              {sceneForm.chapterId && !snap.chapters.some(ch => ch.id === sceneForm.chapterId) ? <option value={sceneForm.chapterId}>{__t("已失效引用：{0}（请重选）", [sceneForm.chapterId])}</option> : null}
-              {snap.chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}{ch.origin === "generated" ? __t("（草案生成）") : ""}{ch.state === "done" ? __t("（已结束；确认后重开）") : ""}</option>)}
-            </select></label>
-            <label>{__t("地点")}<select value={sceneForm.locationId} onChange={e => patchScene({ locationId: e.target.value })} aria-label={__t("草案地点")}>
-              <option value="">{__t("（未指定地点）")}</option>
-              {sceneForm.locationId && !snap.locations.some(l => l.id === sceneForm.locationId) ? <option value={sceneForm.locationId}>{__t("已失效引用：{0}（请重选）", [sceneForm.locationId])}</option> : null}
-              {snap.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select></label>
+            <label>{__t("所属章")}<SelectCombo value={sceneForm.chapterId} onChange={v => patchScene({ chapterId: v })} ariaLabel={__t("草案所属章")} options={[
+              ...(sceneForm.chapterId && !snap.chapters.some(ch => ch.id === sceneForm.chapterId) ? [{ value: sceneForm.chapterId, label: __t("已失效引用：{0}（请重选）", [sceneForm.chapterId]) }] : []),
+              ...snap.chapters.map(ch => ({ value: ch.id, label: ch.title + (ch.origin === "generated" ? __t("（草案生成）") : "") + (ch.state === "done" ? __t("（已结束；确认后重开）") : "") })),
+            ]} /></label>
+            <label>{__t("地点")}<SelectCombo value={sceneForm.locationId} onChange={v => patchScene({ locationId: v })} ariaLabel={__t("草案地点")} options={[
+              { value: "", label: __t("（未指定地点）") },
+              ...(sceneForm.locationId && !snap.locations.some(l => l.id === sceneForm.locationId) ? [{ value: sceneForm.locationId, label: __t("已失效引用：{0}（请重选）", [sceneForm.locationId]) }] : []),
+              ...snap.locations.map(l => ({ value: l.id, label: l.name })),
+            ]} /></label>
             <label>{__t("时间")}<input value={sceneForm.time} onChange={e => patchScene({ time: e.target.value })} aria-label={__t("草案时间")} /></label>
             <label>{__t("氛围")}<input value={sceneForm.mood} onChange={e => patchScene({ mood: e.target.value })} aria-label={__t("草案氛围")} /></label>
             <label>{__t("目的")}<input value={sceneForm.goal} onChange={e => patchScene({ goal: e.target.value })} aria-label={__t("草案目的")} /></label>

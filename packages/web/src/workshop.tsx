@@ -5,6 +5,7 @@ import { t as __t } from "./i18n.ts";
 import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError, useApi } from "./api.ts";
 import { readStoredWorkshopModel, suggestedModels, writeStoredWorkshopModel, WORKSHOP_MODEL_EVENT } from "./models.ts";
 import { loadPreferences, updatePreferences } from "./preferences.ts";
+import { SelectCombo } from "./select-combo.tsx";
 import type {
   WorkshopDraft, WorkshopSeed, WorkshopPublicDraft, WorkshopCastDraft, WorkshopSection, WorkshopValidationResult,
   WorkshopPublishResult, WorkshopChecks, WorkshopChapterDraft, WorkshopSceneDraft, WorkshopBeat, WorkshopArcStage,
@@ -293,8 +294,8 @@ function CastEditor({ draft, mutate }: SecProps) {
               <TInput label={__t("说话风格")} value={c.speechStyle} maxLength={120} onChange={v => setCast(x => { x.speechStyle = v; }, i)} />
             </div>
             <div className="ws-grid3">
-              <label className="ws-field"><span>{__t("层级")}</span><select value={c.tier} onChange={(e) => setCast(x => { x.tier = e.target.value as WorkshopCastDraft["tier"]; }, i)}>{TIER_OPTIONS.map(t => <option key={t} value={t}>{__t(t === "lead" ? "主演" : t === "recurring" ? "常驻" : "章节人物")}</option>)}</select></label>
-              <label className="ws-field"><span>{__t("初始位置")}</span><select value={c.initialLocationRef} onChange={(e) => setCast(x => { x.initialLocationRef = e.target.value; }, i)}>{p.locations.map(l => <option key={l.ref} value={l.ref}>{l.name}</option>)}</select></label>
+              <label className="ws-field"><span>{__t("层级")}</span><SelectCombo ariaLabel={__t("层级")} value={c.tier} options={TIER_OPTIONS.map(t => ({ value: t, label: __t(t === "lead" ? "主演" : t === "recurring" ? "常驻" : "章节人物") }))} onChange={(v) => setCast(x => { x.tier = v as WorkshopCastDraft["tier"]; }, i)} /></label>
+              <label className="ws-field"><span>{__t("初始位置")}</span><SelectCombo ariaLabel={__t("初始位置")} value={c.initialLocationRef} options={p.locations.map(l => ({ value: l.ref, label: l.name }))} onChange={(v) => setCast(x => { x.initialLocationRef = v; }, i)} /></label>
               <TInput label={__t("初始情绪")} value={c.mood} maxLength={40} onChange={v => setCast(x => { x.mood = v; }, i)} />
             </div>
             <div className="ws-grid2">
@@ -316,11 +317,11 @@ function SceneFields({ draft, mutate, ci, si, showBeat }: { draft: WorkshopDraft
     <>
       <div className="ws-grid2">
         <TInput label={__t("场名")} value={s.title} maxLength={40} onChange={v => setS(x => { x.title = v; })} />
-        <label className="ws-field"><span>{__t("地点")}</span><select value={s.locationRef} onChange={(e) => setS(x => { x.locationRef = e.target.value; })}>{p.locations.map(l => <option key={l.ref} value={l.ref}>{l.name}</option>)}</select></label>
+        <label className="ws-field"><span>{__t("地点")}</span><SelectCombo ariaLabel={__t("地点")} value={s.locationRef} options={p.locations.map(l => ({ value: l.ref, label: l.name }))} onChange={(v) => setS(x => { x.locationRef = v; })} /></label>
       </div>
       {showBeat ? (
         <div className="ws-grid3">
-          <label className="ws-field"><span>{__t("结构节拍")}</span><select value={s.beat} onChange={(e) => setS(x => { x.beat = e.target.value as WorkshopBeat; })}>{BEATS.map(b => <option key={b} value={b}>{beatLabel(b)}</option>)}</select></label>
+          <label className="ws-field"><span>{__t("结构节拍")}</span><SelectCombo ariaLabel={__t("结构节拍")} value={s.beat} options={BEATS.map(b => ({ value: b, label: beatLabel(b) }))} onChange={(v) => setS(x => { x.beat = v as WorkshopBeat; })} /></label>
           <TInput label={__t("时间")} value={s.time} maxLength={60} onChange={v => setS(x => { x.time = v; })} />
           <TInput label={__t("氛围")} value={s.mood} maxLength={60} onChange={v => setS(x => { x.mood = v; })} />
         </div>
@@ -373,7 +374,7 @@ function SceneEditor({ draft, mutate }: SecProps) {
           <div className="ws-chapter-head"><strong>{__t("第 {0} 章", [ci + 1])}</strong><span className="ws-badge plain">{ch.ref}</span></div>
           <div className="ws-grid2">
             <TInput label={__t("章标题")} value={ch.title} maxLength={40} onChange={v => mutate(d => { const item = d.public.chapters[ci]; if (item) item.title = v; })} />
-            <label className="ws-field"><span>{__t("结构角色")}</span><select value={ch.arcStage} onChange={(e) => mutate(d => { const item = d.public.chapters[ci]; if (item) item.arcStage = e.target.value as WorkshopArcStage; })}>{ARC_STAGES.map(st => <option key={st} value={st}>{arcStageLabel(st)}</option>)}</select></label>
+            <label className="ws-field"><span>{__t("结构角色")}</span><SelectCombo ariaLabel={__t("结构角色")} value={ch.arcStage} options={ARC_STAGES.map(st => ({ value: st, label: arcStageLabel(st) }))} onChange={(v) => mutate(d => { const item = d.public.chapters[ci]; if (item) item.arcStage = v as WorkshopArcStage; })} /></label>
           </div>
           <TInput label={__t("章目标（公开向）")} value={ch.goal} maxLength={200} onChange={v => mutate(d => { const item = d.public.chapters[ci]; if (item) item.goal = v; })} />
           <TInput label={__t("公开梗概（不写反转与真相）")} value={ch.synopsis} maxLength={400} textarea rows={2} onChange={v => mutate(d => { const item = d.public.chapters[ci]; if (item) item.synopsis = v; })} />
@@ -438,7 +439,7 @@ function HiddenEditor({ draft, mutate, toggleLock }: SecProps & { toggleLock: (p
               <div className="ws-hidden-item" key={t.ref}>
                 <div className="ws-grid2">
                   <TInput label={__t("线索标题")} value={t.title} maxLength={60} onChange={v => mutate(d => { const item = d.hidden.threads[i]; if (item) item.title = v; })} />
-                  <label className="ws-field"><span>{__t("状态")}</span><select value={t.status} onChange={(e) => mutate(d => { const item = d.hidden.threads[i]; if (item) item.status = e.target.value as typeof t.status; })}>{THREAD_STATUS.map(s => <option key={s} value={s}>{__t(s === "open" ? "未结" : s === "advanced" ? "推进" : s === "resolved" ? "已解决" : "搁置")}</option>)}</select></label>
+                  <label className="ws-field"><span>{__t("状态")}</span><SelectCombo ariaLabel={__t("状态")} value={t.status} options={THREAD_STATUS.map(sv => ({ value: sv, label: __t(sv === "open" ? "未结" : sv === "advanced" ? "推进" : sv === "resolved" ? "已解决" : "搁置") }))} onChange={(v) => mutate(d => { const item = d.hidden.threads[i]; if (item) item.status = v as typeof t.status; })} /></label>
                 </div>
                 <TInput label={__t("真相备注（我的视角隐藏）")} value={t.note} maxLength={300} textarea rows={2} onChange={v => mutate(d => { const item = d.hidden.threads[i]; if (item) item.note = v; })} />
                 <RefChips label={__t("关联人物")} cast={cast} value={t.relatedRefs} onChange={next => mutate(d => { const item = d.hidden.threads[i]; if (item) item.relatedRefs = next; })} />
@@ -450,7 +451,7 @@ function HiddenEditor({ draft, mutate, toggleLock }: SecProps & { toggleLock: (p
             <div className="ws-subhead">{__t("人物秘密（{0}）", [h.secrets.length])}</div>
             {h.secrets.map((s, i) => (
               <div className="ws-hidden-item" key={s.ref}>
-                <label className="ws-field"><span>{__t("秘密关于谁")}</span><select value={s.subjectRef} onChange={(e) => mutate(d => { const item = d.hidden.secrets[i]; if (item) item.subjectRef = e.target.value; })}>{cast.map(c => <option key={c.ref} value={c.ref}>{c.name}</option>)}</select></label>
+                <label className="ws-field"><span>{__t("秘密关于谁")}</span><SelectCombo ariaLabel={__t("秘密关于谁")} value={s.subjectRef} options={cast.map(c => ({ value: c.ref, label: c.name }))} onChange={(v) => mutate(d => { const item = d.hidden.secrets[i]; if (item) item.subjectRef = v; })} /></label>
                 <TInput label={__t("秘密内容")} value={s.text} maxLength={300} textarea rows={2} onChange={v => mutate(d => { const item = d.hidden.secrets[i]; if (item) item.text = v; })} />
                 <RefChips label={__t("谁知道（不得含可扮演人物）")} cast={cast} value={s.knownByRefs} onChange={next => mutate(d => { const item = d.hidden.secrets[i]; if (item) item.knownByRefs = next; })} />
                 <button className="btn sm ghost" type="button" onClick={() => toggleLock("hidden.secrets." + i)}>{__t("锁定此项")}</button>
@@ -465,12 +466,12 @@ function HiddenEditor({ draft, mutate, toggleLock }: SecProps & { toggleLock: (p
               const sceneRefs = isArc ? p.chapters.flatMap(c => c.scenes.map(s => s.ref)) : [];
               return (
                 <div className={"ws-grid3" + (isArc ? " ws-reveal-arc" : "")} key={i}>
-                  <label className="ws-field"><span>{__t("阶段")}</span><select value={r.stage} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.stage = e.target.value; })}>{REVEAL_STAGES.map(s => <option key={s} value={s}>{__t(s === "hook" ? "钩子" : s === "mid" ? "中段" : s === "twist" ? "反转" : "收束")}</option>)}</select></label>
+                  <label className="ws-field"><span>{__t("阶段")}</span><SelectCombo ariaLabel={__t("阶段")} value={r.stage} options={REVEAL_STAGES.map(sv => ({ value: sv, label: __t(sv === "hook" ? "钩子" : sv === "mid" ? "中段" : sv === "twist" ? "反转" : "收束") }))} onChange={(v) => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.stage = v; })} /></label>
                   <TInput label={__t("节奏内容")} value={r.text} maxLength={200} onChange={v => mutate(d => { const item = d.hidden.revealPlan[i]; if (item) item.text = v; })} />
                   {isArc ? (
                     <>
-                      <label className="ws-field"><span>{__t("所属章（可选）")}</span><select value={r.chapterRef || ""} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (!item) return; if (e.target.value) item.chapterRef = e.target.value; else delete item.chapterRef; })}><option value="">{__t("（不指定）")}</option>{chapterRefs.map(ref => <option key={ref} value={ref}>{ref}</option>)}</select></label>
-                      <label className="ws-field"><span>{__t("所属场（可选）")}</span><select value={r.sceneRef || ""} onChange={(e) => mutate(d => { const item = d.hidden.revealPlan[i]; if (!item) return; if (e.target.value) item.sceneRef = e.target.value; else delete item.sceneRef; })}><option value="">{__t("（不指定）")}</option>{sceneRefs.map(ref => <option key={ref} value={ref}>{ref}</option>)}</select></label>
+                      <label className="ws-field"><span>{__t("所属章（可选）")}</span><SelectCombo ariaLabel={__t("所属章（可选）")} value={r.chapterRef || ""} options={[{ value: "", label: __t("（不指定）") }, ...chapterRefs.map(ref => ({ value: ref, label: ref }))]} onChange={(v) => mutate(d => { const item = d.hidden.revealPlan[i]; if (!item) return; if (v) item.chapterRef = v; else delete item.chapterRef; })} /></label>
+                      <label className="ws-field"><span>{__t("所属场（可选）")}</span><SelectCombo ariaLabel={__t("所属场（可选）")} value={r.sceneRef || ""} options={[{ value: "", label: __t("（不指定）") }, ...sceneRefs.map(ref => ({ value: ref, label: ref }))]} onChange={(v) => mutate(d => { const item = d.hidden.revealPlan[i]; if (!item) return; if (v) item.sceneRef = v; else delete item.sceneRef; })} /></label>
                     </>
                   ) : null}
                 </div>
@@ -867,10 +868,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
               </div>
               <div className="ws-field">
                 <label className="ws-field"><span>{__t("生成模型（可选）")}</span>
-                  <select value={modelChoice} aria-label={__t("生成模型（可选）")} onChange={(e) => changeModel(e.target.value)}>
-                    <option value="">{defaultModel ? __t("留空使用摘要档位模型（{0}）", [defaultModel]) : __t("留空使用摘要档位模型")}</option>
-                    {modelList.map(m => <option key={m} value={m}>{m}</option>)}
-                  </select>
+                  <SelectCombo ariaLabel={__t("生成模型（可选）")} value={modelChoice} options={[{ value: "", label: defaultModel ? __t("留空使用摘要档位模型（{0}）", [defaultModel]) : __t("留空使用摘要档位模型") }, ...modelList.map(m => ({ value: m, label: m }))]} onChange={(v) => changeModel(v)} />
                 </label>
                 <span className="ws-hint">{__t("抽卡与重抽都会使用这个模型；留空沿用模型设置里的摘要档位模型。只影响本次工坊调用。")}</span>
               </div>

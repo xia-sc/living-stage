@@ -7,6 +7,7 @@ import { AMBIENT_PRESETS, BACKGROUND_PRESETS, backgroundImageFor } from "./atmos
 import { readCoverFromPackageBytes } from "./archive.ts";
 import { safeImageSrc } from "./safe.ts";
 import { DirectorPanel } from "./director-panel.tsx";
+import { SelectCombo } from "./select-combo.tsx";
 import { PERFORMANCE_TEMPLATES } from "./polish.ts";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot } from "./types.ts";
 
@@ -45,7 +46,7 @@ export function AddCharacterModal({ scriptId, scene, onClose, onSaved, showToast
       <div className="manage-fields">
         <label>{__t("人物名")}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={__t("如：老周、酒保")} /></label>
         <label>{__t("身份 / 职业")}<input value={role} onChange={(e) => setRole(e.target.value)} placeholder={__t("如：码头更夫")} /></label>
-        <label>{__t("层级")}<select value={tier} onChange={(e) => setTier(e.target.value)}><option value="bit">{__t("场次人物（默认）")}</option><option value="arc">{__t("章节人物")}</option><option value="recurring">{__t("常驻")}</option><option value="lead">{__t("主演")}</option></select></label>
+        <label>{__t("层级")}<SelectCombo ariaLabel={__t("层级")} value={tier} options={[{ value: "bit", label: __t("场次人物（默认）") }, { value: "arc", label: __t("章节人物") }, { value: "recurring", label: __t("常驻") }, { value: "lead", label: __t("主演") }]} onChange={(v) => setTier(v)} /></label>
         <label>{__t("一句话目的")}<input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder={__t("可选")} /></label>
         <label className="mf-full" style={{ flexDirection: "row", alignItems: "center", gap: "6px" }}><input type="checkbox" checked={addToScene} onChange={(e) => setAddToScene(e.target.checked)} style={{ width: "auto" }} /><span>{__t("创建后加入当前场次（{0}）", [scene ? scene.title : __t("无场次")])}</span></label>
       </div>
@@ -126,7 +127,7 @@ export function RegenerateModal({ scriptId, turn, scene, characters, playerId, i
       footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? __t("主演出与场记生成中…（约几十秒）") : __t("重生成")}</button></>}>
       {error ? <div className="error-banner" role="alert">{error}</div> : null}
       <div className="field"><label htmlFor="regen-input">{__t("本轮输入（可修改）")}</label><textarea id="regen-input" className="input" style={{ height: "86px", padding: "8px 10px", lineHeight: 1.6 }} value={input} onChange={(e) => setInput(e.target.value)}></textarea></div>
-      <div className="field"><label htmlFor="regen-speaker">{__t("说者")}</label><select id="regen-speaker" className="input" value={speaker} onChange={(e) => setSpeaker(e.target.value)}>{opts.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
+      <div className="field"><label htmlFor="regen-speaker">{__t("说者")}</label><SelectCombo id="regen-speaker" ariaLabel={__t("说者")} value={speaker} options={opts.map(o => ({ value: o.id, label: o.label }))} onChange={(v) => setSpeaker(v)} /></div>
     </Dlg>
   );
 }
@@ -305,8 +306,8 @@ export function TurnEditModal({ scriptId, turn, isLatest, sceneDone, characters,
         {draft.map((b, i) => (
           <div className="te-block" key={i} data-block={i}>
             <div className="te-row">
-              <select aria-label={__t("第 ") + (i + 1) + __t(" 块类型")} value={b.kind} onChange={(e) => setKind(i, e.target.value)}><option value="narration">{__t("旁白")}</option><option value="dialogue">{__t("对白")}</option><option value="action">{__t("舞台说明")}</option></select>
-              {b.kind === "dialogue" ? <select aria-label={__t("第 ") + (i + 1) + __t(" 块角色")} value={b.characterId || ""} onChange={(e) => updateBlock(i, { characterId: e.target.value })}>{characters.map(c => <option key={c.id} value={c.id}>{c.name}（{c.id}）</option>)}</select> : <span className="te-hint">{b.kind === "narration" ? __t("旁白（无角色）") : __t("舞台说明（无角色）")}</span>}
+              <SelectCombo size="sm" ariaLabel={__t("第 ") + (i + 1) + __t(" 块类型")} value={b.kind} options={[{ value: "narration", label: __t("旁白") }, { value: "dialogue", label: __t("对白") }, { value: "action", label: __t("舞台说明") }]} onChange={(v) => setKind(i, v)} />
+              {b.kind === "dialogue" ? <SelectCombo size="sm" ariaLabel={__t("第 ") + (i + 1) + __t(" 块角色")} value={b.characterId || ""} options={characters.map(c => ({ value: c.id, label: c.name + "（" + c.id + "）" }))} onChange={(v) => updateBlock(i, { characterId: v })} /> : <span className="te-hint">{b.kind === "narration" ? __t("旁白（无角色）") : __t("舞台说明（无角色）")}</span>}
               <span className="spacer"></span>
               <button className="btn sm ghost" type="button" disabled={i === 0} onClick={() => move(i, -1)} title={__t("上移")}>↑</button>
               <button className="btn sm ghost" type="button" disabled={i === draft.length - 1} onClick={() => move(i, 1)} title={__t("下移")}>↓</button>
@@ -477,9 +478,9 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             </div>
             <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{__t("模板只填充「文风」与「旁白口吻」两个字段，不修改规则、人物或已有事件；保存后主演出提示词与后续回合采用新的演出口径。")}</span>
           </div>
-          <label className="mf-full">{__t("剧本类型")}<select name="mode" defaultValue={snap.script.mode === "immersive" ? "immersive" : "director"}><option value="director">{__t("导演剧本（全知视角）")}</option><option value="immersive">{__t("沉浸剧本（以我的角色为中心）")}</option></select></label>
+          <label className="mf-full">{__t("剧本类型")}<SelectCombo name="mode" defaultValue={snap.script.mode === "immersive" ? "immersive" : "director"} options={[{ value: "director", label: __t("导演剧本（全知视角）") }, { value: "immersive", label: __t("沉浸剧本（以我的角色为中心）") }]} /></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("剧本类型用于剧本库标记与筛选（导演 / 沉浸）。沉浸剧本建议同时设置「我的角色」；动态章节导演草案在「动态导演」分区生成、编辑，确认后才落库。")}</div>
-          <label className="mf-full">{__t("我的角色（只有你能扮演；AI 不会替 ta 说话或做决定）")}<select name="playerCharacterId" defaultValue={snap.script.playerCharacterId || ""}><option value="">{__t("不设置（只当导演或旁观）")}</option>{snap.characters.map(c => <option key={c.id} value={c.id}>{c.name}{c.tier === "bit" ? __t("（场次人物）") : ""}</option>)}</select></label>
+          <label className="mf-full">{__t("我的角色（只有你能扮演；AI 不会替 ta 说话或做决定）")}<SelectCombo name="playerCharacterId" defaultValue={snap.script.playerCharacterId || ""} options={[{ value: "", label: __t("不设置（只当导演或旁观）") }, ...snap.characters.map(c => ({ value: c.id, label: c.name + (c.tier === "bit" ? __t("（场次人物）") : "") }))]} /></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("选中后，说者行会显示「我 · 角色名」；该人物需在当前场出场才能发言（可在右栏人物表召回或加入本场）。主演出与场记不会替 ta 发言或决定 ta 的行动；历史回合不受影响。")}</div>
           <label className="check-row mf-full"><input type="checkbox" name="suggestionsEnabled" defaultChecked={snap.script.suggestionsEnabled !== false} /><span>{__t("启用本剧行动建议")}</span></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("关闭后本剧本每轮结束不再请求或显示「轮到你了 · 行动建议」；设置里的全局行动建议开关仍然有效；不影响已有回合与历史数据。")}</div>
@@ -508,9 +509,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
                 </div>
               ); })()}
               <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                <select aria-label={__t("角色卡导出格式：") + c.name} value={cardFormats[c.id] || "png"} onChange={(e) => setCardFormats(prev => ({ ...prev, [c.id]: e.target.value }))} style={{ width: "auto", height: "28px" }}>
-                  <option value="png">{__t("PNG 角色卡")}</option><option value="charx">{__t("CHARX 角色卡")}</option><option value="json">CCv3 JSON</option>
-                </select>
+                <SelectCombo size="sm" ariaLabel={__t("角色卡导出格式：") + c.name} value={cardFormats[c.id] || "png"} options={[{ value: "png", label: __t("PNG 角色卡") }, { value: "charx", label: __t("CHARX 角色卡") }, { value: "json", label: "CCv3 JSON" }]} onChange={(v) => setCardFormats(prev => ({ ...prev, [c.id]: v }))} />
                 <a className="btn sm" href={"/api/scripts/" + encodeURIComponent(scriptId) + "/characters/" + encodeURIComponent(c.id) + "/card?format=" + (cardFormats[c.id] || "png")} download aria-label={__t("导出角色卡：") + c.name}>{__t("导出角色卡")}</a>
               </span>
             </div>
@@ -531,10 +530,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
               <span>{__t("章幕背景（可选：内置素材或本机图片，≤2MB；无素材时保持现样式）")}</span>
               <div className="atmo-row">
                 <div className={"atmo-preview" + (backgroundImageFor(ch.background) ? " has-image" : "")} style={backgroundImageFor(ch.background) ? { backgroundImage: backgroundImageFor(ch.background) } : undefined}>{!backgroundImageFor(ch.background) ? <span>{__t("默认")}</span> : null}</div>
-                <select aria-label={__t("章幕背景预设")} value={ch.background && ch.background.startsWith("preset:") ? ch.background : ""} onChange={(e) => { const v = e.target.value; void act(() => api.updateChapter(scriptId, ch.id, { background: v }), v ? __t("章幕背景已设置") : __t("章幕背景已移除")); }}>
-                  <option value="">{__t("无背景 / 默认样式")}</option>
-                  {BACKGROUND_PRESETS.map(p => <option key={p.id} value={p.value}>{__t(p.label)}</option>)}
-                </select>
+                <SelectCombo size="sm" className="atmo-select" ariaLabel={__t("章幕背景预设")} value={ch.background && ch.background.startsWith("preset:") ? ch.background : ""} options={[{ value: "", label: __t("无背景 / 默认样式") }, ...BACKGROUND_PRESETS.map(p => ({ value: p.value, label: __t(p.label) }))]} onChange={(v) => { void act(() => api.updateChapter(scriptId, ch.id, { background: v }), v ? __t("章幕背景已设置") : __t("章幕背景已移除")); }} />
                 <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", position: "relative", flexDirection: "row" }}>{__t("上传图片")}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label={__t("上传章幕背景图片")} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files && e.target.files[0]; const inp = e.currentTarget; if (f) void uploadAtmo("chapter", ch.id, f, inp); }} />
                 </label>
                 {ch.background ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateChapter(scriptId, ch.id, { background: "" }), __t("章幕背景已移除"))}>{__t("移除背景")}</button> : null}
@@ -565,8 +561,8 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           <div className="manage-row" data-row key={sc.id}><div className="manage-fields">
             <div className="mf-full director-origin">{__t("来源：{0}", [sc.origin === "generated" ? __t("草案生成（generated）") : __t("手动创建（manual）")])}</div>
             <label>{__t("场次标题")}<input name="title" defaultValue={sc.title} /></label>
-            <label>{__t("所属章")}<select name="chapterId" defaultValue={sc.chapterId}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select></label>
-            <label>{__t("地点")}<select name="locationId" defaultValue={sc.locationId}>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+            <label>{__t("所属章")}<SelectCombo name="chapterId" defaultValue={sc.chapterId} options={chapters.map(ch => ({ value: ch.id, label: ch.title }))} /></label>
+            <label>{__t("地点")}<SelectCombo name="locationId" defaultValue={sc.locationId} options={locations.map(l => ({ value: l.id, label: l.name }))} /></label>
             <label>{__t("时间")}<input name="time" defaultValue={sc.time} /></label>
             <label>{__t("氛围")}<input name="mood" defaultValue={sc.mood} /></label>
             <label className="mf-full">{__t("目的")}<input name="goal" defaultValue={sc.goal} /></label>
@@ -576,18 +572,12 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
               <span>{__t("场头背景（可选：内置素材或本机图片，≤2MB；无素材时保持现样式）")}</span>
               <div className="atmo-row">
                 <div className={"atmo-preview" + (backgroundImageFor(sc.background) ? " has-image" : "")} style={backgroundImageFor(sc.background) ? { backgroundImage: backgroundImageFor(sc.background) } : undefined}>{!backgroundImageFor(sc.background) ? <span>{__t("默认")}</span> : null}</div>
-                <select aria-label={__t("场头背景预设")} value={sc.background && sc.background.startsWith("preset:") ? sc.background : ""} onChange={(e) => { const v = e.target.value; void act(() => api.updateScene(scriptId, sc.id, { background: v }), v ? __t("场头背景已设置") : __t("场头背景已移除")); }}>
-                  <option value="">{__t("无背景 / 默认样式")}</option>
-                  {BACKGROUND_PRESETS.map(p => <option key={p.id} value={p.value}>{__t(p.label)}</option>)}
-                </select>
+                <SelectCombo size="sm" className="atmo-select" ariaLabel={__t("场头背景预设")} value={sc.background && sc.background.startsWith("preset:") ? sc.background : ""} options={[{ value: "", label: __t("无背景 / 默认样式") }, ...BACKGROUND_PRESETS.map(p => ({ value: p.value, label: __t(p.label) }))]} onChange={(v) => { void act(() => api.updateScene(scriptId, sc.id, { background: v }), v ? __t("场头背景已设置") : __t("场头背景已移除")); }} />
                 <label className="btn sm" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", position: "relative", flexDirection: "row" }}>{__t("上传图片")}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label={__t("上传场头背景图片")} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files && e.target.files[0]; const inp = e.currentTarget; if (f) void uploadAtmo("scene", sc.id, f, inp); }} />
                 </label>
                 {sc.background ? <button className="btn sm ghost" type="button" onClick={() => void act(() => api.updateScene(scriptId, sc.id, { background: "" }), __t("场头背景已移除"))}>{__t("移除背景")}</button> : null}
               </div>
-              <label style={{ margin: 0, flexDirection: "row", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>{__t("环境音（内置合成，无外链，默认关，一键静音）")}<select aria-label={__t("场次环境音")} value={sc.ambient || ""} onChange={(e) => { const v = e.target.value; void act(() => api.updateScene(scriptId, sc.id, { ambient: v }), v ? __t("环境音已设置") : __t("环境音已关闭")); }}>
-                  <option value="">{__t("无环境音（默认关）")}</option>
-                  {AMBIENT_PRESETS.map(p => <option key={p.id} value={p.id}>{__t(p.label)}</option>)}
-                </select>
+              <label style={{ margin: 0, flexDirection: "row", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>{__t("环境音（内置合成，无外链，默认关，一键静音）")}<SelectCombo size="sm" className="atmo-select" ariaLabel={__t("场次环境音")} value={sc.ambient || ""} options={[{ value: "", label: __t("无环境音（默认关）") }, ...AMBIENT_PRESETS.map(p => ({ value: p.id, label: __t(p.label) }))]} onChange={(v) => { void act(() => api.updateScene(scriptId, sc.id, { ambient: v }), v ? __t("环境音已设置") : __t("环境音已关闭")); }} />
               </label>
             </div>
             <div className="mf-full recap-block" data-recap="scene" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -605,7 +595,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScene(sc.id, e.currentTarget.closest("[data-row]") as HTMLElement)}>{__t("保存")}</button><button className="btn sm danger" type="button" onClick={() => { if (window.confirm(__t("删除场次「") + sc.title + __t("」？（已有回合的场次不能删除）"))) void act(() => api.deleteScene(scriptId, sc.id), __t("场次已删除")); }}>{__t("删除")}</button></div>
           </div></div>
           ); })}
-        <div className="manage-add"><input name="newTitle" placeholder={__t("新场次标题")} /><select name="newChapterId" className="input" style={{ width: "auto", height: "32px" }}>{chapters.map(ch => <option key={ch.id} value={ch.id}>{ch.title}</option>)}</select><button className="btn sm" type="button" onClick={(e) => addScene(e.currentTarget.closest(".manage-add") as HTMLElement)}>{__t("新增场次")}</button></div>
+        <div className="manage-add"><input name="newTitle" placeholder={__t("新场次标题")} /><SelectCombo size="sm" name="newChapterId" defaultValue={chapters[0]?.id || ""} options={chapters.map(ch => ({ value: ch.id, label: ch.title }))} /><button className="btn sm" type="button" onClick={(e) => addScene(e.currentTarget.closest(".manage-add") as HTMLElement)}>{__t("新增场次")}</button></div>
       </div>) : null}
 
       {tab === "locations" ? (<div role="tabpanel" id={panelId("locations")} aria-labelledby={tabId("locations")}>
@@ -636,7 +626,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
         {snap.threads.map(t => (
           <div className="manage-row" data-row key={t.id}><div className="manage-fields">
             <label>{__t("线索标题")}<input name="title" defaultValue={t.title} /></label>
-            <label>{__t("状态")}<select name="status" defaultValue={t.status}><option value="open">{__t("open · 进行中")}</option><option value="advanced">{__t("advanced · 已推进")}</option><option value="resolved">{__t("resolved · 已解决")}</option><option value="abandoned">{__t("abandoned · 放弃")}</option></select></label>
+            <label>{__t("状态")}<SelectCombo name="status" defaultValue={t.status} options={[{ value: "open", label: __t("open · 进行中") }, { value: "advanced", label: __t("advanced · 已推进") }, { value: "resolved", label: __t("resolved · 已解决") }, { value: "abandoned", label: __t("abandoned · 放弃") }]} /></label>
             <label className="mf-full">{__t("备注")}<textarea name="note" defaultValue={t.note}></textarea></label>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; void act(() => api.updateThread(scriptId, t.id, { title: rv(row, "title"), status: rv(row, "status"), note: rv(row, "note") }), __t("线索已保存")); }}>{__t("保存")}</button></div>
           </div></div>
