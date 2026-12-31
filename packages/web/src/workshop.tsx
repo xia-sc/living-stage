@@ -859,9 +859,11 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
               </div>
               <div className="ws-field">
                 <label className="ws-field"><span>{__t("生成模型（可选）")}</span>
-                  <input list="ws-model-options" value={modelChoice} maxLength={200} placeholder={defaultModel ? __t("留空使用摘要档位模型（{0}）", [defaultModel]) : __t("留空使用摘要档位模型")} aria-label={__t("生成模型（可选）")} onChange={(e) => changeModel(e.target.value)} />
+                  <select value={modelChoice} aria-label={__t("生成模型（可选）")} onChange={(e) => changeModel(e.target.value)}>
+                    <option value="">{defaultModel ? __t("留空使用摘要档位模型（{0}）", [defaultModel]) : __t("留空使用摘要档位模型")}</option>
+                    {modelList.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
                 </label>
-                <datalist id="ws-model-options">{modelList.map(m => <option key={m} value={m} />)}</datalist>
                 <span className="ws-hint">{__t("抽卡与重抽都会使用这个模型；留空沿用模型设置里的摘要档位模型。只影响本次工坊调用。")}</span>
               </div>
               <div className="ws-actions">

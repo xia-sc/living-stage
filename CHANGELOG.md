@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 「生成模型（可选）」改为与上面三档一致的下拉列表
+
+- **现象**：设置 → 模型与网关里「生成模型（可选）」是带 datalist 的文本输入框，UI 与上方主演出 / 场记 / 摘要三个 select 不一致；工坊第 1 步同样不是下拉。
+- **修法**：设置弹层与工坊第 1 步的该字段都改为原生 `<select className="input">` / `<select>`：首项为「留空使用摘要档位模型（{当前摘要模型}）」，其余选项为预置模型 + 当前三档模型 + 已存值（`suggestedModels` 合并去重）；共享偏好存储与 `lsp-workshop-model-change` 同步逻辑不变。`npm test`（171 项）/ `typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 外部 Agent 配置支持 DeepSeek Harness (dsh) 与 Magpie
 
 - **需求**：设置的「外部 Agent」Tab 与安装器支持 dsh 和 magpie。
