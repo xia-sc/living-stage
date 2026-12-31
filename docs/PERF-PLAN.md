@@ -2,6 +2,7 @@
 
 > 基线来自真实模型实测：[docs/audit/2026-12-31-perf-hotspots.md](audit/2026-12-31-perf-hotspots.md)（Magpie · `deepseek/deepseek-flash`，内存库，单次参考值）。本文件只排优先级与验收口径；具体实施逐项提交并补实测记录。
 > 已落地：严格知识模式角色单人调用与主演出并发（2 角色严格回合 10.7 s → 9.4 s，`9e8ad0b`）。
+> PERF-1 收尾（模型对比 + truth 并行拆分）的详细规划见 [docs/PERF-1-PLAN.md](PERF-1-PLAN.md)。
 
 ## 基线速览
 

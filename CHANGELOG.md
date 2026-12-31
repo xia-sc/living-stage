@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · PERF-1 收尾规划（文档）
+
+- 新增 `docs/PERF-1-PLAN.md`：先做同 seed 模型对比（`scripts/perf-workshop-matrix.mts`、3 个固定 seed、M1 冒烟 / M2 轻量矩阵 / M3 两章复核、P50/P90 与校验通过率门槛）；仅在不达标时把 truth 拆为 `core(facts/threads/secrets)` 与 `reveal(revealPlan/ending)` 两个并行子调用，走同一套归一化 / 校验 / 回退，不动重抽与 SSE 阶段；含适配器接口、测试清单与不做边界；PERF-PLAN / ROADMAP 已链接。
+
 ## 2026-12-31 · PERF-6 前端拆包（首屏 chunk < 500 kB）
 
 - `packages/web/src/App.tsx`：`Workshop` 与 `manage.tsx` 的 7 个弹层（编辑器 / 导入 / 添加人物 / 结束本场 / 事件 / 分支回放 / 重生成 / 回合编辑）改为 `React.lazy` 按需加载，分别放入 `Suspense`（工坊首载显示「加载幕间…」，弹层 fallback `null`）；事件抽屉 `EventsPanel` 同样按需加载。

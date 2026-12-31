@@ -292,7 +292,7 @@ npm run audit:source -- <SillyTavern 仓库路径>
 
 > 真实模型实测见 [docs/audit/2026-12-31-perf-hotspots.md](docs/audit/2026-12-31-perf-hotspots.md)；完整优先级 / 验收口径见 [docs/PERF-PLAN.md](docs/PERF-PLAN.md)。已落地：严格知识模式角色调用与主演出并发（`9e8ad0b`）。
 
-- [~] **PERF-1（P1）工坊抽卡延迟**（第一轮：truth 提示词只送必要公开字段 + 篇幅精简；实测轻量 45.1 s / 两章 65.2 s；待做：模型对比、必要时拆并行）：truth 单次 ~48 s / 轻量总 ~70.6 s 是最大热点；先补两章基线与模型对比，再压缩 truth 提示词 / 安全输出预算，仍慢时评估拆并行子调用；目标同模型 P50 降 ≥30%，不升校验失败率。
+- [~] **PERF-1（P1）工坊抽卡延迟**（第一轮：truth 提示词只送必要公开字段 + 篇幅精简；实测轻量 45.1 s / 两章 65.2 s；收尾规划见 [docs/PERF-1-PLAN.md](docs/PERF-1-PLAN.md)：先同 seed 模型对比，仍不达标再评估 truth 拆两路并行）：truth 单次 ~48 s / 轻量总 ~70.6 s 是最大热点；先补两章基线与模型对比，再压缩 truth 提示词 / 安全输出预算，仍慢时评估拆并行子调用；目标同模型 P50 降 ≥30%，不升校验失败率。
 - [x] **PERF-2（P1）可复现基准 + 回合 timings**：`scripts/perf-bench.mts`（显式开关才调真实模型、内存库、不写 data/）+ 回合 manifest 可选耗时字段。
 - [x] **PERF-3（P1）严格模式并发上限 / 退避**：并发角色调用限制（建议 4）与 429 / 网络失败轻量退避，补 4–6 NPC 实测与确定性 mock 测试。
 - [~] **PERF-4（P2）核心回合提示词瘦身 / 流式体验**（第一轮：场记 / 主演出提示词瘦身，prompt tokens -11%、total -15%；`max_tokens` / `reasoning` 已有配置；前缀缓存网关未暴露 cached tokens，不改）：场记 / 主演出 token 与提示词可无损压缩项、`max_tokens` / `reasoning` 配置验证、前缀缓存调查；不并行主演出与场记。
