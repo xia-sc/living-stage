@@ -2,9 +2,11 @@
 //   node scripts/living-stage-author.mts validate <draft.json> [--json]
 //   node scripts/living-stage-author.mts preview <draft.json>
 //   node scripts/living-stage-author.mts import <draft.json> [--url http://127.0.0.1:4173]
+//   node scripts/living-stage-author.mts update <scriptId> <draft.json> --confirm [--url http://127.0.0.1:4173]
+//   node scripts/living-stage-author.mts delete <scriptId> --confirm [--url http://127.0.0.1:4173]
 //   node scripts/living-stage-author.mts guide
 import { readFile } from "node:fs/promises";
-import { validateDraftLocal, importDraftHttp } from "../packages/mcp/src/client.ts";
+import { validateDraftLocal, importDraftHttp, updateDraftHttp, deleteImportedScriptHttp } from "../packages/mcp/src/client.ts";
 import { AUTHORING_GUIDE } from "../packages/mcp/src/guide.ts";
 
 function usage(): string {
@@ -15,8 +17,11 @@ function usage(): string {
     "  node scripts/living-stage-author.mts validate <draft.json> [--json]",
     "  node scripts/living-stage-author.mts preview <draft.json>",
     "  node scripts/living-stage-author.mts import <draft.json> [--url http://127.0.0.1:4173]",
+    "  node scripts/living-stage-author.mts update <scriptId> <draft.json> --confirm [--url http://127.0.0.1:4173]",
+    "  node scripts/living-stage-author.mts delete <scriptId> --confirm [--url http://127.0.0.1:4173]",
     "  node scripts/living-stage-author.mts guide",
     "",
+    "更新 / 删除为破坏性操作，必须加 --confirm（表示用户已知情并同意）。",
     "环境变量：LIVING_STAGE_URL（默认 http://127.0.0.1:4173）",
   ].join("\n");
 }
@@ -39,17 +44,40 @@ async function main(): Promise<number> {
   const cmd = argv[0] || "";
   let url: string | undefined;
   let jsonOut = false;
+  let confirmed = false;
   const positional: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--json") jsonOut = true;
+    else if (a === "--confirm" || a === "--yes") confirmed = true;
     else if (a === "--url") { url = argv[++i]; if (!url) throw new Error("--url 需要参数"); }
     else if (a.startsWith("--url=")) url = a.slice(6);
     else positional.push(a);
   }
   if (!cmd || cmd === "-h" || cmd === "--help" || cmd === "help") { console.log(usage()); return cmd ? 0 : 1; }
   if (cmd === "guide") { console.log(AUTHORING_GUIDE); return 0; }
-  if (cmd !== "validate" && cmd !== "preview" && cmd !== "import") { console.error("未知命令：" + cmd + "\n\n" + usage()); return 1; }
+  if (!["validate", "preview", "import", "update", "delete"].includes(cmd)) { console.error("未知命令：" + cmd + "\n\n" + usage()); return 1; }
+
+  if (cmd === "update") {
+    const scriptId = positional[0];
+    if (!scriptId) throw new Error("update 需要 <scriptId> <draft.json>");
+    if (!confirmed) { console.error("更新已有剧本是破坏性操作：会覆盖剧本资料与初始实体（草案中省略的实体会被移除）。请先向用户确认，再加 --confirm 重试。未执行任何操作。"); return 1; }
+    const draft = await readDraft(positional[1]);
+    const local = validateDraftLocal(draft);
+    if (!local.ok) { console.error("校验未通过，未更新：\n" + local.errors.slice(0, 30).join("\n")); return 1; }
+    const r = await updateDraftHttp(scriptId, draft, url ? { baseUrl: url } : {});
+    console.log(JSON.stringify(r.data, null, 2));
+    return 0;
+  }
+  if (cmd === "delete") {
+    const scriptId = positional[0];
+    if (!scriptId) throw new Error("delete 需要 <scriptId>");
+    if (!confirmed) { console.error("删除导入剧本不可恢复。请先向用户确认，再加 --confirm 重试。未执行任何操作。"); return 1; }
+    const r = await deleteImportedScriptHttp(scriptId, url ? { baseUrl: url } : {});
+    console.log(JSON.stringify(r.data, null, 2));
+    return 0;
+  }
+
   const draft = await readDraft(positional[0]);
   if (cmd === "validate") {
     const r = validateDraftLocal(draft);

@@ -244,3 +244,173 @@ test("Authoring Draft ⑥ .lspkg 导出 / 导入保留 authoring 元数据与初
   const zhou = snap.json.characters.find((c: any) => c.name === "周伯");
   assert.ok(zhou.state.knows.includes(scaleId));
 });
+
+const TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+test("Authoring Draft ⑦ 图片资产：封面 / 头像 / 章场背景 / 环境音校验并写入快照；非法资产拒绝", async (t) => {
+  const { db, repo, server, call } = await boot(); cleanup(t, server, db as never);
+  const draft = clone(exampleDraft());
+  draft.cover = TINY_PNG;
+  draft.characters[0].avatar = TINY_PNG;
+  draft.chapters[0].background = "preset:ember";
+  draft.chapters[0].scenes[0].background = TINY_PNG;
+  draft.chapters[0].scenes[0].ambient = "rain";
+  const parsed = validateAuthoringDraft(draft);
+  assert.equal(parsed.ok, true, parsed.errors.join("; "));
+  const prev = previewAuthoringDraft(draft);
+  assert.ok(prev.markdown.includes("封面：已内嵌图片"));
+  assert.ok(prev.markdown.includes("preset:ember"));
+  assert.ok(prev.markdown.includes("环境音 rain"));
+  assert.ok(prev.markdown.includes("头像：已内嵌图片"));
+
+  // 非法资产：外链 / 非白名单 MIME / 非法预设 / 非法环境音 / 超过 2MB
+  const badCover = clone(draft); badCover.cover = "https://example.com/cover.png";
+  let r = validateAuthoringDraft(badCover);
+  assert.ok(r.errors.some((e: string) => e.includes("cover") && e.includes("data URL")));
+  const badAvatar = clone(draft); badAvatar.characters[0].avatar = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+  r = validateAuthoringDraft(badAvatar);
+  assert.ok(r.errors.some((e: string) => e.includes("characters[0].avatar")));
+  const badBg = clone(draft); badBg.chapters[0].scenes[0].background = "preset:Bad_ID";
+  r = validateAuthoringDraft(badBg);
+  assert.ok(r.errors.some((e: string) => e.includes("scenes[0].background")));
+  const badAmbient = clone(draft); badAmbient.chapters[0].scenes[0].ambient = "music";
+  r = validateAuthoringDraft(badAmbient);
+  assert.ok(r.errors.some((e: string) => e.includes("ambient") && e.includes("fog / rain / drone")));
+  const huge = clone(draft); huge.cover = "data:image/png;base64," + "A".repeat(2_800_000);
+  r = validateAuthoringDraft(huge);
+  assert.ok(r.errors.some((e: string) => e.includes("图片过大") || e.includes("2MB")));
+
+  // 导入后快照携带资产字段；未设置的保持空
+  const imp = await call("POST", "/api/authoring/import", { draft });
+  assert.equal(imp.status, 201, imp.text);
+  const snap = await call("GET", "/api/scripts/" + encodeURIComponent(imp.json.scriptId));
+  const s = snap.json;
+  assert.equal(s.script.cover, TINY_PNG);
+  const lin = s.characters.find((c: any) => c.name === "林砚");
+  const zhou = s.characters.find((c: any) => c.name === "周伯");
+  assert.equal(lin.avatar, TINY_PNG); assert.equal(zhou.avatar, "");
+  assert.equal(s.chapters[0].background, "preset:ember");
+  assert.equal(s.scenes[0].background, TINY_PNG); assert.equal(s.scenes[0].ambient, "rain");
+  assert.equal(s.scenes[1].background, ""); assert.equal(s.scenes[1].ambient, "");
+  assert.ok(s.script.authoring.refs && s.script.authoring.refs.characters.lin === lin.id, "导入时记录 ref 映射");
+});
+
+test("Authoring Draft ⑧ 增量更新：同 ref 保留 id、新实体新建、省略实体移除、需用户确认；有回合/事件后拒绝", async (t) => {
+  const { db, repo, server, call } = await boot(); cleanup(t, server, db as never);
+  const draft = exampleDraft();
+  const imp = await call("POST", "/api/authoring/import", { draft });
+  assert.equal(imp.status, 201, imp.text);
+  const scriptId = imp.json.scriptId;
+  const before = (await call("GET", "/api/scripts/" + encodeURIComponent(scriptId))).json;
+  const linId = before.characters.find((c: any) => c.name === "林砚").id;
+  const s1Id = before.scenes[0].id;
+
+  const v2 = clone(draft);
+  v2.draftId = draft.draftId + "-v2";
+  v2.title = "退潮的钟楼 · 修订";
+  v2.cover = TINY_PNG;
+  v2.characters.push({ ref: "newcomer", name: "新来客", tier: "bit", initial: {} });
+  v2.chapters[0].scenes[0].cast.push("newcomer");
+  v2.chapters[0].scenes[1].title = "旧码头 · 修订";
+  v2.lore = v2.lore.slice(0, 1);
+  v2.facts = v2.facts.filter((f: any) => f.ref !== "fact-truth");
+
+  // 未确认：400 不执行
+  const noConfirm = await call("POST", "/api/authoring/update", { scriptId, draft: v2 });
+  assert.equal(noConfirm.status, 400, noConfirm.text);
+  assert.ok(String(noConfirm.json.error).includes("确认"));
+  assert.equal((await call("GET", "/api/scripts/" + encodeURIComponent(scriptId))).json.script.title, "退潮的钟楼");
+  // 校验失败：422 不执行
+  const bad = clone(v2); bad.chapters[0].scenes[0].cast = [];
+  assert.equal((await call("POST", "/api/authoring/update", { scriptId, draft: bad, confirmed: true })).status, 422);
+  // 成功更新
+  const up = await call("POST", "/api/authoring/update", { scriptId, draft: v2, confirmed: true });
+  assert.equal(up.status, 200, up.text);
+  assert.equal(up.json.updated, true); assert.equal(up.json.created, false); assert.equal(up.json.scriptId, scriptId);
+  assert.equal(up.json.title, "退潮的钟楼 · 修订");
+  assert.equal(up.json.characterCount, 5); assert.equal(up.json.loreCount, 1); assert.equal(up.json.factCount, 5);
+  const after = (await call("GET", "/api/scripts/" + encodeURIComponent(scriptId))).json;
+  assert.equal(after.script.id, scriptId);
+  assert.equal(after.script.title, "退潮的钟楼 · 修订");
+  assert.equal(after.script.cover, TINY_PNG);
+  assert.equal(after.script.authoring.draftId, draft.draftId + "-v2");
+  assert.equal(after.script.authoring.importedAt, before.script.authoring.importedAt, "保留原 importedAt");
+  assert.ok(after.script.authoring.updatedAt, "记录 updatedAt");
+  assert.equal(after.characters.find((c: any) => c.name === "林砚").id, linId, "同 ref 保留人物 id");
+  assert.notEqual(after.characters.find((c: any) => c.name === "新来客").id, linId);
+  assert.equal(after.scenes[0].id, s1Id, "同 ref 保留场次 id");
+  assert.equal(after.scenes[1].title, "旧码头 · 修订");
+  assert.equal(after.lore.length, 1); assert.equal(after.facts.length, 5);
+  assert.equal(after.turns.length, 0); assert.equal(after.events.length, 0); assert.equal(after.branches.length, 1);
+  assert.equal(after.script.playerCharacterId, linId);
+  assert.equal(after.characters.find((c: any) => c.name === "林砚").state.locationId, before.characters.find((c: any) => c.name === "林砚").state.locationId, "初始位置按 ref 映射保留");
+  assert.equal(after.script.authoring.refs.scenes.s1, s1Id);
+  // 另一个剧本占用同 draftId：409
+  const other = clone(draft); other.draftId = "other-draft-1";
+  const impOther = await call("POST", "/api/authoring/import", { draft: other });
+  assert.equal(impOther.status, 201, impOther.text);
+  const conflict = await call("POST", "/api/authoring/update", { scriptId, draft: other, confirmed: true });
+  assert.equal(conflict.status, 409, conflict.text);
+  // 非 Authoring 剧本：400；不存在：404；缺 scriptId：400
+  const blank = await call("POST", "/api/scripts", { template: "blank", title: "手写剧本" });
+  assert.equal(blank.status, 201, blank.text);
+  assert.equal((await call("POST", "/api/authoring/update", { scriptId: blank.json.scriptId, draft: v2, confirmed: true })).status, 400);
+  assert.equal((await call("POST", "/api/authoring/update", { scriptId: "missing", draft: v2, confirmed: true })).status, 404);
+  assert.equal((await call("POST", "/api/authoring/update", { draft: v2, confirmed: true })).status, 400);
+  // 有事件后拒绝更新（409）
+  repo.appendEvent(after.branchId, null, "system", []);
+  const blocked = await call("POST", "/api/authoring/update", { scriptId, draft: v2, confirmed: true });
+  assert.equal(blocked.status, 409, blocked.text);
+  assert.ok(String(blocked.json.error).includes("回合"));
+});
+
+test("Authoring Draft ⑨ 删除导入剧本：需 confirmed；仅限 Authoring 导入剧本；未知 404", async (t) => {
+  const { db, repo, server, call } = await boot(); cleanup(t, server, db as never);
+  const draft = exampleDraft();
+  const imp = await call("POST", "/api/authoring/import", { draft });
+  assert.equal(imp.status, 201, imp.text);
+  const scriptId = imp.json.scriptId;
+  const noConfirm = await call("POST", "/api/authoring/delete", { scriptId });
+  assert.equal(noConfirm.status, 400, noConfirm.text); assert.ok(String(noConfirm.json.error).includes("确认"));
+  assert.ok(repo.getScript(scriptId), "未确认不删除");
+  const blank = await call("POST", "/api/scripts", { template: "blank", title: "手写剧本" });
+  assert.equal(blank.status, 201, blank.text);
+  const notAuthoring = await call("POST", "/api/authoring/delete", { scriptId: blank.json.scriptId, confirmed: true });
+  assert.equal(notAuthoring.status, 400, notAuthoring.text);
+  assert.ok(repo.getScript(blank.json.scriptId), "非 Authoring 剧本不被删除");
+  const del = await call("POST", "/api/authoring/delete", { scriptId, confirmed: true });
+  assert.equal(del.status, 200, del.text);
+  assert.equal(del.json.ok, true); assert.equal(del.json.scriptId, scriptId); assert.equal(del.json.draftId, draft.draftId);
+  assert.equal(repo.getScript(scriptId), null);
+  assert.equal(repo.listScripts().length, 1, "只剩手写剧本");
+  assert.equal((await call("POST", "/api/authoring/delete", { scriptId, confirmed: true })).status, 404);
+  assert.equal((await call("POST", "/api/authoring/delete", { confirmed: true })).status, 400);
+});
+
+test("Authoring Draft ⑩ .lspkg 往返保留资产（封面 / 头像 / 背景 / 环境音）与 authoring 映射", async (t) => {
+  const { db, repo, server, base, call } = await boot(); cleanup(t, server, db as never);
+  const draft = clone(exampleDraft());
+  draft.cover = TINY_PNG; draft.characters[0].avatar = TINY_PNG; draft.chapters[0].background = "preset:snow";
+  draft.chapters[0].scenes[0].background = TINY_PNG; draft.chapters[0].scenes[0].ambient = "fog";
+  const imp = await call("POST", "/api/authoring/import", { draft });
+  assert.equal(imp.status, 201, imp.text);
+  const id = imp.json.scriptId;
+  const v2 = clone(draft); v2.draftId = draft.draftId + "-v2"; v2.characters[0].avatar = TINY_PNG;
+  const up = await call("POST", "/api/authoring/update", { scriptId: id, draft: v2, confirmed: true });
+  assert.equal(up.status, 200, up.text);
+  const updatedAt = (await call("GET", "/api/scripts/" + encodeURIComponent(id))).json.script.authoring.updatedAt;
+  assert.ok(updatedAt);
+  const exp = await fetch(base + "/api/scripts/" + encodeURIComponent(id) + "/export");
+  assert.equal(exp.status, 200);
+  const bytes = new Uint8Array(await exp.arrayBuffer());
+  const res = await fetch(base + "/api/scripts/import/package", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: Buffer.from(bytes) });
+  const text = await res.text(); const json = JSON.parse(text);
+  assert.equal(res.status, 201, text);
+  const snap = (await call("GET", "/api/scripts/" + encodeURIComponent(json.scriptId))).json;
+  assert.equal(snap.script.cover, TINY_PNG);
+  assert.equal(snap.script.authoring.updatedAt, updatedAt);
+  assert.ok(snap.script.authoring.refs && snap.script.authoring.refs.characters.lin);
+  assert.equal(snap.characters.find((c: any) => c.name === "林砚").avatar, TINY_PNG);
+  assert.equal(snap.chapters[0].background, "preset:snow");
+  assert.equal(snap.scenes[0].background, TINY_PNG); assert.equal(snap.scenes[0].ambient, "fog");
+});

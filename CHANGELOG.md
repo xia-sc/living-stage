@@ -2,6 +2,18 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · Authoring 扩展：图片资产、更新 / 删除导入剧本、内嵌 HTTP MCP、安装器
+
+- **需求**：完成 Authoring Draft 列出的四项后续可选扩展——图片资产、MCP 更新 / 删除（需用户确认）、把 MCP 内嵌到幕间服务的 Streamable HTTP 端点、一键安装 Skill / MCP 配置脚本。
+- **改法**：
+  - 资产：`packages/engine/src/authoring.ts` 新增 `cover` / `characters[].avatar` / `chapters[].background` / `scenes[].background` / `scenes[].ambient` 解析校验（png/jpeg/webp/gif base64 data URL ≤2MB 或 `preset:<id>`；环境音 `""|fog|rain|drone`），预览标注，`materializeAuthoringDraft` 写入快照字段；`Repo.createScript` 插入 avatar / background / ambient / origin；导入记录 `ScriptMeta.authoring.refs` 映射（`package.ts` 支持 `updatedAt` / `refs` 往返）。
+  - 更新 / 删除：`packages/server/src/authoring.ts` 新增 `updateAuthoringDraft`（校验、draftId 冲突 409、有回合/事件/额外分支 409、同 ref 保留 id、整体替换）与 `deleteAuthoringScript`（仅 authoring 剧本）；`Repo.replaceScriptContent` 单事务替换内容 / 初始状态 / 基线 / seq 0 / FTS；HTTP `POST /api/authoring/update`、`POST /api/authoring/delete` 均要求 `confirmed: true`；authoring JSON 请求体上限 32MB。
+  - MCP / CLI：新增 `living_stage_update_imported_script`、`living_stage_delete_imported_script`（`confirm: true` 前本地拒绝不发请求）；CLI 加 `update` / `delete --confirm`。
+  - HTTP MCP：`packages/server/src/server.ts` 新增 `POST /mcp`（无状态 Streamable HTTP，复用 `handleRpcMessage` / `TOOLS`；通知 202；GET 405；DELETE 200；沿用本地安全边界与 32MB 上限）。
+  - 安装器：`packages/mcp/src/install.ts` + `scripts/author-install.mts` + `npm run author:install`（opencode / claude / cursor；user / project；http / stdio；合并保留原配置、幂等、dry-run、非法 JSON 保护）。
+  - 文档 / Skill：`docs/AUTHORING.md`、`skills/living-stage-author/SKILL.md`、`references/authoring-draft.md`、`packages/mcp/src/guide.ts`、AGENTS / ROADMAP / README 同步；更新 README / ROADMAP 中的扩展状态。
+  - 测试：`tests/mx-authoring.test.mts`（⑦–⑩ 资产 / 更新 / 删除 / lspkg 资产往返）、`tests/mx-mcp.test.mts`（④ 更新删除确认门禁、⑤ 内嵌 `/mcp`）、新增 `tests/mx-install.test.mts`；`npm test` / `typecheck` 通过。
+
 ## 2026-12-31 · 外部 Agent 写剧本并导入：Authoring Draft + Skill + MCP + CLI
 
 - **需求**：让通用 Agent 能为幕间写剧本并直接导入幕间；评估方案后落地「一份 Authoring Draft 契约 + 纯校验核心 + Skill / MCP / CLI 三个薄入口」。

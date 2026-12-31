@@ -1,5 +1,5 @@
 // MCP 工具定义与调用分发：校验 / 预览 / 导入 / 读取。核心逻辑全部在 engine 与 client，MCP 只是薄封装。
-import { validateDraftLocal, importDraftHttp, listScriptsHttp, getScriptHttp, healthHttp, type ClientOptions } from "./client.ts";
+import { validateDraftLocal, importDraftHttp, updateDraftHttp, deleteImportedScriptHttp, listScriptsHttp, getScriptHttp, healthHttp, type ClientOptions } from "./client.ts";
 import { AUTHORING_GUIDE } from "./guide.ts";
 
 export interface McpTool {
@@ -39,6 +39,31 @@ export const TOOLS: McpTool[] = [
     name: "living_stage_import_draft",
     description: "校验并把 Authoring Draft v1 一次性事务导入幕间（新建剧本，0 回合 0 事件；同一 draftId 重复导入幂等返回已有剧本）。需要幕间服务已启动（默认 http://127.0.0.1:4173，或环境变量 LIVING_STAGE_URL）。",
     inputSchema: { type: "object", properties: { draft: DRAFT_SCHEMA }, required: ["draft"] },
+  },
+  {
+    name: "living_stage_update_imported_script",
+    description: "用新 Authoring Draft v1 整体更新一个由 Authoring Draft 导入、且尚无回合 / 事件 / 额外分支的剧本（同 ref 保留原内部 id；新 ref 新建；草案中省略的实体会被移除）。破坏性操作：必须先向用户说明将覆盖的内容并获得明确同意，再传 confirm: true；未确认时不会执行任何操作。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scriptId: { type: "string" },
+        draft: DRAFT_SCHEMA,
+        confirm: { type: "boolean", description: "必须为 true，表示用户已明确同意更新该剧本" },
+      },
+      required: ["scriptId", "draft", "confirm"],
+    },
+  },
+  {
+    name: "living_stage_delete_imported_script",
+    description: "删除一个由 Authoring Draft 导入的剧本及其全部附属数据（不可恢复；非 Authoring 导入剧本会被服务端拒绝）。破坏性操作：必须先向用户说明并获得明确同意，再传 confirm: true；未确认时不会执行任何操作。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scriptId: { type: "string" },
+        confirm: { type: "boolean", description: "必须为 true，表示用户已明确同意删除该剧本" },
+      },
+      required: ["scriptId", "confirm"],
+    },
   },
   {
     name: "living_stage_list_scripts",
@@ -88,6 +113,19 @@ export async function callTool(name: string, rawArgs: unknown, opts: ClientOptio
       case "living_stage_import_draft": {
         if (!("draft" in args)) return fail("缺少参数 draft");
         const r = await importDraftHttp(args.draft, opts);
+        return ok(JSON.stringify({ status: r.status, ...(r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data as object : { data: r.data }) }, null, 2));
+      }
+      case "living_stage_update_imported_script": {
+        if (args.confirm !== true) return fail("需要用户明确确认：请先向用户说明将用新草案整体更新剧本 " + (typeof args.scriptId === "string" ? args.scriptId : "（缺少 scriptId）") + "（会覆盖剧本资料与初始实体，省略的实体会被移除），获得同意后以 confirm: true 重试。未执行任何操作。");
+        if (typeof args.scriptId !== "string" || !args.scriptId.trim()) return fail("缺少参数 scriptId");
+        if (!("draft" in args)) return fail("缺少参数 draft");
+        const r = await updateDraftHttp(args.scriptId.trim(), args.draft, opts);
+        return ok(JSON.stringify({ status: r.status, ...(r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data as object : { data: r.data }) }, null, 2));
+      }
+      case "living_stage_delete_imported_script": {
+        if (args.confirm !== true) return fail("需要用户明确确认：删除不可恢复。请先向用户确认要删除导入剧本 " + (typeof args.scriptId === "string" ? args.scriptId : "（缺少 scriptId）") + "，获得同意后以 confirm: true 重试。未执行任何操作。");
+        if (typeof args.scriptId !== "string" || !args.scriptId.trim()) return fail("缺少参数 scriptId");
+        const r = await deleteImportedScriptHttp(args.scriptId.trim(), opts);
         return ok(JSON.stringify({ status: r.status, ...(r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data as object : { data: r.data }) }, null, 2));
       }
       case "living_stage_list_scripts": {

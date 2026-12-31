@@ -135,5 +135,5 @@ scripts/m0-acceptance.mts
 
 - M2 已完成；M3 建议 1（我的视角 / 导演视角）、建议 2（第二人称叙述 +「你的」状态变化）、建议 3（每轮「轮到你了」+ 可点选行动）、建议 4/5（用户 persona 与内心独白）、建议 7（章末第一人称回顾）、建议 10（场景氛围层）已完成——沉浸感与玩家视角建议 1–10 全部完成；
 - **M4 剧本工坊 MVP 已完成**（2026-12-30）：[设计文档](docs/M4-WORKSHOP.md)（五步流程 / 公开引子与隐藏真相隔离 / `playable` 约束 / §14 已确认决策）；实现：`packages/engine/src/workshop.ts`、`packages/server/src/workshop.ts`、`packages/web/src/workshop.tsx`、`tests/m4-workshop.test.mts`；首页「新建剧本 → AI 剧本工坊」进入；未确认前不写库，抽卡公开区 + 隐藏区分离，我的角色仅可从 playable 选择，发布为事务（1 章 1 场、0 回合 0 事件），`.lspkg` 保留 `source / tags / workshop`。设计图仍见 `design/prototype/m4-workshop.html` 与截图。
-- **外部 Agent 写剧本已完成**（2026-12-31，见本文件末尾「追加：外部 Agent 写剧本」与 [docs/AUTHORING.md](docs/AUTHORING.md)）：通用 Agent 按 Authoring Draft v1 契约写 JSON → 纯校验 / 预览 / 导入；提供 Skill、零依赖 stdio MCP server 与 CLI。
+- **外部 Agent 写剧本已完成**（2026-12-31，见本文件末尾「追加：外部 Agent 写剧本」与 [docs/AUTHORING.md](docs/AUTHORING.md)）：通用 Agent 按 Authoring Draft v1 契约写 JSON → 纯校验 / 预览 / 导入；提供 Skill、零依赖 stdio MCP server 与 CLI；支持图片资产、更新 / 删除导入剧本（需确认）、内嵌 `POST /mcp` Streamable HTTP 端点与 `npm run author:install` 一键安装。
 - 仍为后置：防技术型剧透（后端按视角过滤、隐藏检查器全知内容、防泄露校验等，产品稳定后再评估，不是明确不做）+ 原有后置项。

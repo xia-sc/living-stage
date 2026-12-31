@@ -1,7 +1,7 @@
 // 外部 Agent 写剧本的 Authoring Draft（v1）：纯校验 / 归一化 / 预览 / 生成创建计划。
 // 零 IO、零环境依赖；ref 之间只在各自命名空间内唯一，导入时由 server 映射为内部 id 并一次性事务写入。
 import type {
-  ChapterMeta, CharacterAliveStatus, CharacterLifecycle, CharacterScope, CharacterTier, FactMeta, LocationMeta, LoreEntry,
+  AuthoringRefMap, ChapterMeta, CharacterAliveStatus, CharacterLifecycle, CharacterScope, CharacterTier, FactMeta, LocationMeta, LoreEntry,
   SceneMeta, ScriptMeta, Stance, ThreadMeta,
 } from "./types.ts";
 
@@ -17,13 +17,16 @@ export interface AuthoringCharacterInitial {
 export interface AuthoringCharacter {
   ref: string; name: string; aliases: string[]; tier: CharacterTier; scope: CharacterScope; scopeRef: string | null;
   lifecycle: CharacterLifecycle; purpose: string; profile: Record<string, unknown>; relatedThreadRefs: string[];
+  /** 头像 / 立绘：png/jpeg/webp/gif base64 data URL（≤2MB）；空串 = 无 */ avatar: string;
   initial: AuthoringCharacterInitial;
 }
 export interface AuthoringScene {
   ref: string; title: string; locationRef: string; time: string; mood: string; goal: string;
   entryCondition: string; exitCondition: string; cast: string[]; ensemble: string[];
+  /** 场头背景：preset:<id> 或图片 data URL；空串 = 无 */ background: string;
+  /** 场次环境音："" | fog | rain | drone */ ambient: string;
 }
-export interface AuthoringChapter { ref: string; title: string; goal: string; synopsis: string; scenes: AuthoringScene[] }
+export interface AuthoringChapter { ref: string; title: string; goal: string; synopsis: string; /** 章幕背景：preset:<id> 或图片 data URL；空串 = 无 */ background: string; scenes: AuthoringScene[] }
 export interface AuthoringLore { ref: string; title: string; content: string; keys: string[]; constant: boolean }
 export interface AuthoringThread { ref: string; title: string; status: ThreadMeta["status"]; note: string; relatedCharacterRefs: string[] }
 /** knownByRefs = null 表示所有人物初始就知道（公开事实）；[] 表示初始无人知道；数组表示只有列出的人物知道。 */
@@ -37,6 +40,8 @@ export interface AuthoringDraft {
   intro: string;
   mode: AuthoringMode;
   playerCharacterRef: string | null;
+  /** 首页封面：png/jpeg/webp/gif base64 data URL（≤2MB）；空串 = 无 */
+  cover: string;
   tags: string[];
   style: string;
   narratorTone: string;
@@ -60,7 +65,7 @@ export const AUTHORING_LIMITS = {
   relationshipsMax: 30, trustMin: -100, trustMax: 100,
   loreMax: 60, loreTitle: 200, loreContent: 20000, loreKeysMax: 50, loreKey: 100,
   threadsMax: 40, threadTitle: 200, threadNote: 4000, threadRelatedMax: 30,
-  factsMax: 80, factContent: 4000, ref: 40,
+  factsMax: 80, factContent: 4000, ref: 40, assetBytes: 2 * 1024 * 1024,
 } as const;
 
 export interface AuthoringSummary {
@@ -81,21 +86,22 @@ export interface AuthoringCreatePlan {
       relationships: { target: string; stance: Stance; trust: number }[]; knows: string[];
     };
     tier: CharacterTier; scope: CharacterScope; scopeRef: string | null; lifecycle: CharacterLifecycle;
-    aliases: string[]; purpose: string; relatedThreads: string[];
+    aliases: string[]; purpose: string; relatedThreads: string[]; avatar: string;
   }[];
   locations: LocationMeta[];
-  chapters: ChapterMeta[];
-  scenes: SceneMeta[];
+  chapters: (ChapterMeta & { background: string })[];
+  scenes: (SceneMeta & { background: string; ambient: string })[];
   lore: LoreEntry[];
   threads: ThreadMeta[];
   facts: FactMeta[];
+  refs: Required<AuthoringRefMap>;
 }
 
-const TOP_KEYS = ["version", "draftId", "title", "premise", "intro", "mode", "playerCharacterRef", "tags", "style", "narratorTone", "rules", "notes", "locations", "characters", "chapters", "lore", "threads", "facts"] as const;
+const TOP_KEYS = ["version", "draftId", "title", "premise", "intro", "cover", "mode", "playerCharacterRef", "tags", "style", "narratorTone", "rules", "notes", "locations", "characters", "chapters", "lore", "threads", "facts"] as const;
 const LOC_KEYS = ["ref", "name", "description", "exits", "conditions"] as const;
-const CHAPTER_KEYS = ["ref", "title", "goal", "synopsis", "scenes"] as const;
-const SCENE_KEYS = ["ref", "title", "locationRef", "time", "mood", "goal", "entryCondition", "exitCondition", "cast", "ensemble"] as const;
-const CHAR_KEYS = ["ref", "name", "aliases", "tier", "scope", "scopeRef", "lifecycle", "purpose", "profile", "relatedThreadRefs", "initial"] as const;
+const CHAPTER_KEYS = ["ref", "title", "goal", "synopsis", "background", "scenes"] as const;
+const SCENE_KEYS = ["ref", "title", "locationRef", "time", "mood", "goal", "entryCondition", "exitCondition", "cast", "ensemble", "background", "ambient"] as const;
+const CHAR_KEYS = ["ref", "name", "aliases", "tier", "scope", "scopeRef", "lifecycle", "purpose", "profile", "relatedThreadRefs", "avatar", "initial"] as const;
 const INITIAL_KEYS = ["aliveStatus", "locationRef", "mood", "goals", "conditions", "inventory", "relationships"] as const;
 const REL_KEYS = ["targetRef", "stance", "trust"] as const;
 const LORE_KEYS = ["ref", "title", "content", "keys", "constant"] as const;
@@ -208,6 +214,40 @@ function readProfile(v: unknown, path: string, errors: string[]): Record<string,
   try { return JSON.parse(JSON.stringify(v)) as Record<string, unknown>; } catch { return {}; }
 }
 
+const COVER_DATA_URL_RE = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
+const BACKGROUND_PRESET_RE = /^preset:[a-z0-9-]{1,24}$/;
+const AMBIENT_IDS = ["", "fog", "rain", "drone"] as const;
+function base64DecodedBytes(b64: string): number {
+  const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+  return Math.floor(b64.length * 3 / 4) - pad;
+}
+/** 图片 data URL（png/jpeg/webp/gif，≤2MB）；空 / 缺省返回 ""。 */
+function readImageDataUrl(v: unknown, path: string, errors: string[]): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string") { pushErr(errors, path, "需为 png/jpeg/webp/gif 的 base64 data URL 字符串"); return ""; }
+  const s = v.trim();
+  if (!s) return "";
+  const m = COVER_DATA_URL_RE.exec(s);
+  if (!m) { pushErr(errors, path, "需为 png/jpeg/webp/gif 的 base64 data URL（不支持 http 外链 / SVG / 本地路径）"); return ""; }
+  if (base64DecodedBytes(m[2]!) > AUTHORING_LIMITS.assetBytes) { pushErr(errors, path, "图片过大（解码后最多 2MB）"); return ""; }
+  return s;
+}
+/** 背景：内置预设 preset:<id> 或图片 data URL；空 / 缺省返回 ""。 */
+function readBackground(v: unknown, path: string, errors: string[]): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string") { pushErr(errors, path, "需为 preset:<id> 或 png/jpeg/webp/gif 的 base64 data URL 字符串"); return ""; }
+  const s = v.trim();
+  if (!s) return "";
+  if (BACKGROUND_PRESET_RE.test(s)) return s;
+  return readImageDataUrl(s, path, errors);
+}
+/** 场次环境音："" | fog | rain | drone；缺省 ""。 */
+function readAmbient(v: unknown, path: string, errors: string[]): string {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v !== "string" || !(AMBIENT_IDS as readonly string[]).includes(v)) { pushErr(errors, path, "不在允许范围（空 / fog / rain / drone）：" + String(v).slice(0, 60)); return ""; }
+  return v;
+}
+
 function firstSceneOfDraft(draft: Pick<AuthoringDraft, "chapters">): AuthoringScene | null { return draft.chapters[0]?.scenes[0] ?? null; }
 function defaultScope(tier: CharacterTier): CharacterScope { return tier === "arc" ? "chapter" : tier === "bit" ? "scene" : "script"; }
 function emptySummary(): AuthoringSummary {
@@ -237,6 +277,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
   const title = readStr(raw.title, "title", errors, AUTHORING_LIMITS.title, { required: true });
   const premise = readStr(raw.premise, "premise", errors, AUTHORING_LIMITS.premise, { required: true });
   const intro = readStr(raw.intro, "intro", errors, AUTHORING_LIMITS.intro);
+  const cover = readImageDataUrl(raw.cover, "cover", errors);
   const mode = readEnum(raw.mode, MODES, "mode", errors, "director");
   const tags = readStrArr(raw.tags, "tags", errors, AUTHORING_LIMITS.tagsMax, AUTHORING_LIMITS.tag);
   const style = readStr(raw.style, "style", errors, AUTHORING_LIMITS.style);
@@ -282,6 +323,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
       const chTitle = readStr(item.title, p + ".title", errors, AUTHORING_LIMITS.chapterTitle, { required: true });
       const goal = readStr(item.goal, p + ".goal", errors, AUTHORING_LIMITS.chapterField);
       const synopsis = readStr(item.synopsis, p + ".synopsis", errors, AUTHORING_LIMITS.chapterField);
+      const chapterBackground = readBackground(item.background, p + ".background", errors);
       const scenes: AuthoringScene[] = [];
       if (!Array.isArray(item.scenes) || !item.scenes.length) { pushErr(errors, p + ".scenes", "至少需要 1 场"); }
       else {
@@ -302,10 +344,12 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
           const exitCondition = readStr(s.exitCondition, sp + ".exitCondition", errors, AUTHORING_LIMITS.sceneField);
           const cast = readRefArr(s.cast, sp + ".cast", errors, AUTHORING_LIMITS.charactersMax);
           const ensemble = readStrArr(s.ensemble, sp + ".ensemble", errors, AUTHORING_LIMITS.ensembleMax, AUTHORING_LIMITS.ensembleItem);
-          scenes.push({ ref: sref, title: stitle, locationRef, time, mood, goal: sgoal, entryCondition, exitCondition, cast, ensemble });
+          const background = readBackground(s.background, sp + ".background", errors);
+          const ambient = readAmbient(s.ambient, sp + ".ambient", errors);
+          scenes.push({ ref: sref, title: stitle, locationRef, time, mood, goal: sgoal, entryCondition, exitCondition, cast, ensemble, background, ambient });
         }
       }
-      chapters.push({ ref, title: chTitle, goal, synopsis, scenes });
+      chapters.push({ ref, title: chTitle, goal, synopsis, background: chapterBackground, scenes });
     }
     if (totalScenes > AUTHORING_LIMITS.scenesTotalMax) pushErr(errors, "chapters", "总场次不能超过 " + AUTHORING_LIMITS.scenesTotalMax);
   }
@@ -332,6 +376,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
       const purpose = readStr(item.purpose, p + ".purpose", errors, AUTHORING_LIMITS.purpose);
       const profile = readProfile(item.profile, p + ".profile", errors);
       const relatedThreadRefs = readRefArr(item.relatedThreadRefs, p + ".relatedThreadRefs", errors, AUTHORING_LIMITS.threadsMax);
+      const avatar = readImageDataUrl(item.avatar, p + ".avatar", errors);
       let initRaw: Record<string, unknown> = {};
       if (item.initial !== undefined && item.initial !== null) {
         if (!isPlainObject(item.initial)) pushErr(errors, p + ".initial", "需为对象");
@@ -363,7 +408,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
         }
       }
       characters.push({
-        ref, name, aliases, tier, scope, scopeRef: scopeRefRaw || null, lifecycle, purpose, profile, relatedThreadRefs,
+        ref, name, aliases, tier, scope, scopeRef: scopeRefRaw || null, lifecycle, purpose, profile, relatedThreadRefs, avatar,
         initial: { aliveStatus, locationRef: locationRefRaw, mood, goals, conditions, inventory, relationships },
       });
     }
@@ -513,7 +558,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
 
   if (errors.length) return fail();
   const draft: AuthoringDraft = {
-    version: AUTHORING_VERSION, draftId: draftIdRaw, title, premise, intro, mode, playerCharacterRef, tags, style, narratorTone, rules, notes,
+    version: AUTHORING_VERSION, draftId: draftIdRaw, title, premise, intro, cover, mode, playerCharacterRef, tags, style, narratorTone, rules, notes,
     locations, characters, chapters, lore, threads, facts,
   };
   return { ok: true, errors, warnings, draft, summary: summarize(draft) };
@@ -533,6 +578,7 @@ export function buildAuthoringPreview(draft: AuthoringDraft): string {
   lines.push("");
   lines.push("- 模式：" + (draft.mode === "immersive" ? "沉浸剧本" : "导演剧本") + (draft.playerCharacterRef ? " · 我的角色：" + char(draft.playerCharacterRef) + "（" + draft.playerCharacterRef + "）" : ""));
   lines.push("- 一句话前提：" + draft.premise);
+  if (draft.cover) lines.push("- 封面：已内嵌图片（" + Math.round(base64DecodedBytes((COVER_DATA_URL_RE.exec(draft.cover)?.[2] || "")) / 1024) + " KB）");
   if (draft.tags.length) lines.push("- 标签：" + draft.tags.join(" / "));
   if (draft.style) lines.push("- 演出风格：" + draft.style);
   if (draft.narratorTone) lines.push("- 旁白基调：" + draft.narratorTone);
@@ -544,6 +590,7 @@ export function buildAuthoringPreview(draft: AuthoringDraft): string {
     const knows = draft.facts.filter(f => f.knownByRefs === null || f.knownByRefs.includes(c.ref)).map(f => f.ref);
     lines.push("- **" + c.name + "**（" + c.ref + "）· " + c.tier + "/" + c.scope + (c.scopeRef ? ":" + c.scopeRef : "") + " · " + c.lifecycle + " · " + init.aliveStatus + " @ " + loc(init.locationRef) + (init.mood ? " · 情绪：" + init.mood : ""));
     if (c.purpose) lines.push("  - 目的：" + c.purpose);
+    if (c.avatar) lines.push("  - 头像：已内嵌图片");
     if (c.aliases.length) lines.push("  - 别名：" + c.aliases.join("、"));
     if (init.goals.length) lines.push("  - 目标：" + init.goals.join("；"));
     if (init.inventory.length) lines.push("  - 携带：" + init.inventory.join("、"));
@@ -555,11 +602,12 @@ export function buildAuthoringPreview(draft: AuthoringDraft): string {
   }
   lines.push("", "## 章节与场次（" + draft.chapters.length + " 章 · " + draft.chapters.reduce((n, ch) => n + ch.scenes.length, 0) + " 场）");
   for (const ch of draft.chapters) {
-    lines.push("", "### " + ch.title + "（" + ch.ref + "）" + (ch.goal ? " · 章目标：" + ch.goal : ""));
+    lines.push("", "### " + ch.title + "（" + ch.ref + "）" + (ch.goal ? " · 章目标：" + ch.goal : "") + (ch.background ? " · 章幕背景：" + (ch.background.startsWith("preset:") ? ch.background : "已内嵌图片") : ""));
     if (ch.synopsis) lines.push(ch.synopsis);
     for (const sc of ch.scenes) {
       lines.push("- **" + sc.title + "**（" + sc.ref + "）@ " + loc(sc.locationRef) + (sc.time ? " · " + sc.time : "") + (sc.mood ? " · " + sc.mood : ""));
       lines.push("  - 在场：" + sc.cast.map(char).join("、") + (sc.ensemble.length ? " · 群像：" + sc.ensemble.join("、") : ""));
+      if (sc.background || sc.ambient) lines.push("  - 氛围：" + (sc.background ? "背景 " + (sc.background.startsWith("preset:") ? sc.background : "已内嵌图片") : "") + (sc.background && sc.ambient ? " · " : "") + (sc.ambient ? "环境音 " + sc.ambient : ""));
       if (sc.goal) lines.push("  - 场目标：" + sc.goal);
       if (sc.entryCondition || sc.exitCondition) lines.push("  - 进入条件：" + (sc.entryCondition || "—") + " → 退出条件：" + (sc.exitCondition || "—"));
     }
@@ -590,16 +638,20 @@ export function previewAuthoringDraft(raw: unknown): AuthoringPreviewResult {
 }
 
 /** 将归一化草案映射为 repo.createScript 可直接消费的结构（所有 ref → 新内部 id，一次性事务落库）。 */
-export function materializeAuthoringDraft(draft: AuthoringDraft, opts: { scriptId: string; now: string; newId: (prefix: string) => string }): AuthoringCreatePlan {
+export function materializeAuthoringDraft(draft: AuthoringDraft, opts: { scriptId: string; now: string; newId: (prefix: string, ref?: string) => string }): AuthoringCreatePlan {
   const charId = new Map<string, string>(); const locId = new Map<string, string>(); const chapterId = new Map<string, string>();
   const sceneId = new Map<string, string>(); const loreId = new Map<string, string>(); const threadId = new Map<string, string>();
   const factId = new Map<string, string>();
-  for (const c of draft.characters) charId.set(c.ref, opts.newId("char"));
-  for (const l of draft.locations) locId.set(l.ref, opts.newId("loc"));
-  for (const ch of draft.chapters) { chapterId.set(ch.ref, opts.newId("ch")); for (const sc of ch.scenes) sceneId.set(sc.ref, opts.newId("sc")); }
-  for (const l of draft.lore) loreId.set(l.ref, opts.newId("lore"));
-  for (const t of draft.threads) threadId.set(t.ref, opts.newId("thread"));
-  for (const f of draft.facts) factId.set(f.ref, opts.newId("fact"));
+  for (const c of draft.characters) charId.set(c.ref, opts.newId("char", c.ref));
+  for (const l of draft.locations) locId.set(l.ref, opts.newId("loc", l.ref));
+  for (const ch of draft.chapters) { chapterId.set(ch.ref, opts.newId("ch", ch.ref)); for (const sc of ch.scenes) sceneId.set(sc.ref, opts.newId("sc", sc.ref)); }
+  for (const l of draft.lore) loreId.set(l.ref, opts.newId("lore", l.ref));
+  for (const t of draft.threads) threadId.set(t.ref, opts.newId("thread", t.ref));
+  for (const f of draft.facts) factId.set(f.ref, opts.newId("fact", f.ref));
+  const refs: Required<AuthoringRefMap> = {
+    characters: Object.fromEntries(charId), locations: Object.fromEntries(locId), chapters: Object.fromEntries(chapterId),
+    scenes: Object.fromEntries(sceneId), lore: Object.fromEntries(loreId), threads: Object.fromEntries(threadId), facts: Object.fromEntries(factId),
+  };
 
   const knowsByChar = new Map<string, string[]>();
   for (const c of draft.characters) knowsByChar.set(c.ref, []);
@@ -610,16 +662,16 @@ export function materializeAuthoringDraft(draft: AuthoringDraft, opts: { scriptI
   }
 
   const meta: ScriptMeta = {
-    id: opts.scriptId, title: draft.title, premise: draft.premise, intro: draft.intro, mode: draft.mode,
+    id: opts.scriptId, title: draft.title, premise: draft.premise, intro: draft.intro, ...(draft.cover ? { cover: draft.cover } : {}), mode: draft.mode,
     ...(draft.playerCharacterRef ? { playerCharacterId: charId.get(draft.playerCharacterRef) || "" } : {}),
     style: draft.style, narratorTone: draft.narratorTone, rules: draft.rules.slice(), source: "manual", tags: draft.tags.slice(),
-    authoring: { version: AUTHORING_VERSION, draftId: draft.draftId, importedAt: opts.now, ...(draft.notes ? { notes: draft.notes } : {}) },
+    authoring: { version: AUTHORING_VERSION, draftId: draft.draftId, importedAt: opts.now, ...(draft.notes ? { notes: draft.notes } : {}), refs },
   };
   const characters: AuthoringCreatePlan["characters"] = draft.characters.map(c => ({
     id: charId.get(c.ref)!, name: c.name, profile: c.profile,
     tier: c.tier, scope: c.scope,
     scopeRef: c.scope === "chapter" ? (chapterId.get(c.scopeRef || "") || null) : c.scope === "scene" ? (sceneId.get(c.scopeRef || "") || null) : null,
-    lifecycle: c.lifecycle, aliases: c.aliases.slice(), purpose: c.purpose,
+    lifecycle: c.lifecycle, aliases: c.aliases.slice(), purpose: c.purpose, avatar: c.avatar,
     relatedThreads: c.relatedThreadRefs.map(r => threadId.get(r) || "").filter(Boolean),
     state: {
       aliveStatus: c.initial.aliveStatus, locationId: locId.get(c.initial.locationRef) || "", mood: c.initial.mood,
@@ -629,12 +681,12 @@ export function materializeAuthoringDraft(draft: AuthoringDraft, opts: { scriptI
     },
   }));
   const locations: LocationMeta[] = draft.locations.map(l => ({ id: locId.get(l.ref)!, name: l.name, description: l.description, exits: l.exits.map(e => locId.get(e) || "").filter(Boolean), conditions: l.conditions.slice() }));
-  const chapters: ChapterMeta[] = draft.chapters.map(ch => ({ id: chapterId.get(ch.ref)!, scriptId: opts.scriptId, title: ch.title, goal: ch.goal, synopsis: ch.synopsis, state: "open", summary: "" }));
+  const chapters: AuthoringCreatePlan["chapters"] = draft.chapters.map(ch => ({ id: chapterId.get(ch.ref)!, scriptId: opts.scriptId, title: ch.title, goal: ch.goal, synopsis: ch.synopsis, state: "open", summary: "", background: ch.background }));
   let order = 0;
-  const scenes: SceneMeta[] = draft.chapters.flatMap(ch => ch.scenes.map(sc => ({
+  const scenes: AuthoringCreatePlan["scenes"] = draft.chapters.flatMap(ch => ch.scenes.map(sc => ({
     id: sceneId.get(sc.ref)!, scriptId: opts.scriptId, chapterId: chapterId.get(ch.ref)!, title: sc.title,
     locationId: locId.get(sc.locationRef) || "", time: sc.time, mood: sc.mood, goal: sc.goal, entryCondition: sc.entryCondition, exitCondition: sc.exitCondition,
-    cast: sc.cast.map(r => charId.get(r) || "").filter(Boolean), ensemble: sc.ensemble.slice(), state: "open", summary: "", order: order++,
+    cast: sc.cast.map(r => charId.get(r) || "").filter(Boolean), ensemble: sc.ensemble.slice(), state: "open", summary: "", order: order++, background: sc.background, ambient: sc.ambient,
   })));
   const lore: LoreEntry[] = draft.lore.map(l => ({ id: loreId.get(l.ref)!, scriptId: opts.scriptId, title: l.title, content: l.content, keys: l.keys.slice(), constant: l.constant }));
   const threads: ThreadMeta[] = draft.threads.map(t => ({
@@ -642,5 +694,5 @@ export function materializeAuthoringDraft(draft: AuthoringDraft, opts: { scriptI
     relatedCharacters: t.relatedCharacterRefs.map(r => charId.get(r) || "").filter(Boolean),
   }));
   const facts: FactMeta[] = draft.facts.map(f => ({ id: factId.get(f.ref)!, scriptId: opts.scriptId, content: f.content, certainty: f.certainty, sourceTurnId: null }));
-  return { meta, characters, locations, chapters, scenes, lore, threads, facts };
+  return { meta, characters, locations, chapters, scenes, lore, threads, facts, refs };
 }

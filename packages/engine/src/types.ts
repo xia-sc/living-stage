@@ -41,8 +41,18 @@ export interface SummaryMeta {
 /** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
 export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
 export interface WorkshopMeta { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean; ending?: { text: string; goal?: string }; revealPlan?: { stage: string; text: string; chapterId?: string; sceneId?: string }[] }
+/** Authoring Draft ref → 内部 id 映射（增量更新时保留同 ref 实体 id；随 .lspkg 往返） */
+export interface AuthoringRefMap {
+  characters?: Record<string, string>;
+  locations?: Record<string, string>;
+  chapters?: Record<string, string>;
+  scenes?: Record<string, string>;
+  lore?: Record<string, string>;
+  threads?: Record<string, string>;
+  facts?: Record<string, string>;
+}
 /** 外部 Agent Authoring Draft 导入记录（不参与游玩；随 .lspkg 导出；draftId 用于导入幂等） */
-export interface AuthoringMeta { version: number; draftId: string; importedAt?: string; notes?: string }
+export interface AuthoringMeta { version: number; draftId: string; importedAt?: string; updatedAt?: string; notes?: string; refs?: AuthoringRefMap }
 export interface ScriptMeta {
   id: string; title: string; premise: string; intro?: string;
   /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string;

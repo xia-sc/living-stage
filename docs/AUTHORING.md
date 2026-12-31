@@ -16,18 +16,22 @@
                     └──────┬───────────────┬───────┘
               ┌────────────▼───┐     ┌─────▼──────────────┐
               │ MCP server      │     │ CLI                 │
-              │ (stdio 薄封装)  │     │ scripts/living-stage-author.mts │
-              └────────┬───────┘     └─────┬──────────────┘
+              │ (stdio 或将   │     │ scripts/living-stage-author.mts │
+              │ MCP 内嵌 /mcp) │     └─────┬──────────────┘
+              └────────┬───────┘           │
                        │ HTTP JSON API     │
                     ┌──▼───────────────────▼──┐
                     │ 幕间 server              │
-                    │ POST /api/authoring/validate │
-                    │ POST /api/authoring/import   │ → repo.createScript 单事务（0 回合 0 事件）
+                    │ POST /api/authoring/validate       │
+                    │ POST /api/authoring/import  │ → repo.createScript 单事务（0 回合 0 事件）
+                    │ POST /api/authoring/update  │ → 仅无回合/事件/额外分支时原地更新
+                    │ POST /api/authoring/delete  │ → 仅 Authoring 导入剧本（需确认）
+                    │ POST /mcp                   │ → 内嵌 MCP Streamable HTTP（无状态）
                     └─────────────────────────┘
 ```
 
 - **Skill 负责“写得好”**：教 Agent 幕间的章 / 场 / 人物表 / 知识分布 / 隐藏真相 / 场次卡设计，以及校验–修正–导入的流程。Skill 源文件在 `skills/living-stage-author/`（`SKILL.md` + `references/authoring-draft.md` + `references/craft.md` + `examples/example-draft.json`）。
-- **MCP 负责“写得对、导得进”**：把校验 / 预览 / 导入 / 查剧本暴露成有 schema 的工具，Agent 不必手拼 curl 或猜字段。
+- **MCP 负责“写得对、导得进”**：把校验 / 预览 / 导入 / 更新 / 删除 / 查剧本暴露成有 schema 的工具，Agent 不必手拼 curl 或猜字段。
 - **CLI 是可移植兜底**：与 MCP 共用同一个 client 和校验器；没有 MCP 支持的宿主（只要能跑命令）照样走完整流程。
 - **Authoring Draft v1** 是 Agent 写的唯一产物：ref 化、无内部 id、无事件 / 回合；导入时由 server 翻译成内部 id 并一次性写入，失败不产生半成品，重复导入按 `draftId` 幂等。
 
@@ -51,15 +55,18 @@
 - `locations[]`（含 `exits`）、`chapters[].scenes[]`（场次卡：`locationRef` / `time` / `mood` / `goal` / `entryCondition` / `exitCondition` / `cast` / `ensemble`）。
 - `characters[]`：四级 `tier`、`scope` / `scopeRef`、`lifecycle`、`aliases`、`purpose`、自由 `profile`（约定含 `role` / `description` / `personality` / `speechStyle` / `privateNotes`）、`relatedThreadRefs`、`initial`（`aliveStatus` / `locationRef` / `mood` / `goals` / `conditions` / `inventory` / `relationships`）。
 - `lore[]`、`threads[]`、`facts[]`；事实的 `knownByRefs` 直接表达知识分布：省略 / `null` = 所有人物初始知道（公开），数组 = 仅列出人物知道，`[]` = 初始无人知道（隐藏真相）。人物初始 `knows` 由事实自动推导，避免两处不一致。
-- 所有引用使用 Agent 自定的 ASCII `ref`（各集合独立命名空间），导入时映射内部 id；不写内部 id、回合、事件、状态变更历史。
+- **图片资产（可选）**：顶层 `cover`（首页封面）、`characters[].avatar`（头像）、`chapters[].background`（章幕背景）、`scenes[].background`（场头背景，`preset:<id>` 或 data URL）、`scenes[].ambient`（`"" | fog | rain | drone`）。图片只接受 png/jpeg/webp/gif 的 base64 data URL，单张解码后 ≤2MB（不支持 http 外链 / SVG / 本地路径）；与既有封面 / 头像 / 背景校验规则一致，导入后直接可见，也可继续在幕间编辑器修改。
+- 所有引用使用 Agent 自定的 ASCII `ref`（各集合独立命名空间），导入时映射内部 id，并把 `ref → id` 映射记入 `ScriptMeta.authoring.refs`；不写内部 id、回合、事件、状态变更历史。
 - 未知字段直接报错并可定位路径；错误返回 `路径: 原因`，便于 Agent 自动修正。warnings 不阻断（如隐藏事实初始无人知道、第一场 cast 含归档 / 昏迷人物、人物未出现在任何场次）。
 - 默认值友好：`mode` 默认 `director`；`tier` 默认 `recurring`；`arc` / `bit` 的 `scopeRef` 缺省指向第一章 / 第一场；场次地点、人物初始位置缺省指向第一个地点 / 第一场地点；`facts[].certainty` 默认 `0.8`。
-- 硬校验：每场 `cast` 至少 1 人；所有引用存在；沉浸剧本必须有 `playerCharacterRef` 且在第一场 `cast` 中；`scope=script` 不能带 `scopeRef`；关系不能指向自己；`profile` 不允许 `__proto__` / `constructor` / `prototype` 键。
-- v1 不包含封面 / 头像 / 场景背景图片（导入后可在幕间编辑器设置），也不包含回合 / 事件 / 摘要 / 工坊字段。
+- 硬校验：每场 `cast` 至少 1 人；所有引用存在；沉浸剧本必须有 `playerCharacterRef` 且在第一场 `cast` 中；`scope=script` 不能带 `scopeRef`；关系不能指向自己；`profile` 不允许 `__proto__` / `constructor` / `prototype` 键；图片资产格式与大小校验。
+- 不包含回合 / 事件 / 摘要 / 工坊字段。
 
 ## 服务端接口
 
-实现：`packages/engine/src/authoring.ts`（纯函数：`parseAuthoringDraft` / `validateAuthoringDraft` / `buildAuthoringPreview` / `materializeAuthoringDraft`）与 `packages/server/src/authoring.ts`（幂等 + 事务）。
+实现：`packages/engine/src/authoring.ts`（纯函数：`parseAuthoringDraft` / `validateAuthoringDraft` / `buildAuthoringPreview` / `materializeAuthoringDraft`）与 `packages/server/src/authoring.ts`（幂等 + 事务 + 更新 / 删除）。
+
+含内嵌图片的 Authoring Draft JSON 请求体上限放宽到 **32MB**（默认 API 8MB）。
 
 ### `POST /api/authoring/validate`
 
@@ -84,12 +91,31 @@ Body：`{ "draft": <AuthoringDraft> }`。
 - 校验失败 → 422（不写库）。
 - 新 `draftId` → `201`，`{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, created: true, warnings }`。
 - 已有同 `draftId` 的剧本（`ScriptMeta.authoring.draftId`）→ `200`，返回已有剧本的结果与 `created: false`，不改动已有内容。
-- 导入走 `repo.createScript` 单事务：meta（`source: "manual"`, `authoring: { version: 1, draftId, importedAt, notes? }`）、全部人物初始状态（位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / `knows`）、地点（含 `exits`）、章、场（`order` 按全局顺序）、设定（同步建 FTS 索引）、线索、事实；0 回合 0 事件 1 条主线分支。`authoring` 元数据随 `.lspkg` 导出 / 导入往返保留（`package.ts` 的 `SCRIPT_FIELDS` 已加入 `authoring`）。
-- HTTP 写请求沿用既有本地安全边界：非浏览器客户端 `Content-Type: application/json`、Host 仅本机回环；MCP / CLI 用 `127.0.0.1` 直接调用，无需额外鉴权（与幕间现有本地 API 模型一致）。
+- 导入走 `repo.createScript` 单事务：meta（`source: "manual"`, `cover?`, `authoring: { version: 1, draftId, importedAt, notes?, refs }`）、全部人物初始状态（位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / `knows` / 头像）、地点（含 `exits`）、章（含背景）、场（`order` 按全局顺序、背景与环境音）、设定（同步建 FTS 索引）、线索、事实；0 回合 0 事件 1 条主线分支。`authoring` 元数据（含 `updatedAt` / `refs`）随 `.lspkg` 导出 / 导入往返保留（`package.ts` 的 `SCRIPT_FIELDS` 已加入 `authoring`）。
 
-## MCP server
+### `POST /api/authoring/update`
 
-位置：`packages/mcp/`（`@living-stage/mcp`）。Node ≥22 直接运行 `.ts`，**无第三方依赖**（stdio 上 newline-delimited JSON-RPC 2.0 的最小实现，支持 `initialize` / `notifications/initialized` / `ping` / `tools/list` / `tools/call`）。环境变量 `LIVING_STAGE_URL` 覆盖服务地址（默认 `http://127.0.0.1:4173`）。
+Body：`{ "scriptId": "…", "confirmed": true, "draft": <AuthoringDraft> }`。
+
+- `confirmed` 必须严格为 `true`（未带 → 400），用于配合用户确认，避免 Agent 误覆盖。
+- 只允许更新 `ScriptMeta.authoring` 存在的剧本（否则 400）；剧本不存在 → 404；校验失败 → 422；新 `draftId` 被其他剧本占用 → 409。
+- 仅允许**尚无回合 / 事件 / 额外分支**（主线分支之外无分支）的剧本（否则 409，请用新 `draftId` 导入新剧本）。
+- 用新草案**整体替换**内容：同 `ref` 的实体保留原内部 id（依赖 `authoring.refs` 映射），新 `ref` 新建 id，草案中省略的实体会被移除；重建初始状态、主线基线状态与 seq 0 快照、FTS；保留原 `importedAt`，写 `updatedAt` 与新的 `refs`，`draftId` 更新为新草案的 `draftId`。
+- 成功返回 `200`，与 import 相同计数 + `created: false, updated: true, warnings`。
+
+### `POST /api/authoring/delete`
+
+Body：`{ "scriptId": "…", "confirmed": true }`。
+
+- `confirmed` 必须严格为 `true`（否则 400）。
+- 只能删除 `ScriptMeta.authoring` 存在的剧本（非 Authoring 导入剧本 → 400，请用户在幕间界面删除）；不存在 → 404；同时清理该剧本的 autoRun 标记。
+- 事务级联删除整本剧本及全部附属数据（同 `Repo.deleteScript`）；成功返回 `200 { ok: true, scriptId, title, draftId }`。不可恢复。
+
+HTTP 写请求沿用既有本地安全边界：非浏览器客户端 `Content-Type: application/json`、Host 仅本机回环；MCP / CLI 用 `127.0.0.1` 直接调用，无需额外鉴权（与幕间现有本地 API 模型一致）。
+
+## MCP server（stdio 与内嵌 Streamable HTTP）
+
+位置：`packages/mcp/`（`@living-stage/mcp`）。Node ≥22 直接运行 `.ts`，**无第三方依赖**（最小 JSON-RPC 2.0 实现，支持 `initialize` / `notifications/initialized` / `ping` / `tools/list` / `tools/call`）。环境变量 `LIVING_STAGE_URL` 覆盖服务地址（默认 `http://127.0.0.1:4173`）。
 
 | 工具 | 作用 | 是否写库 / 需要服务 |
 | --- | --- | --- |
@@ -97,17 +123,61 @@ Body：`{ "draft": <AuthoringDraft> }`。
 | `living_stage_validate_draft` | 离线校验草案，返回 `ok / errors / warnings / summary / preview` | 否 |
 | `living_stage_preview_draft` | 作者侧 Markdown 预览 | 否 |
 | `living_stage_import_draft` | 本地预检 → `POST /api/authoring/import` 事务导入（幂等） | 是，需要幕间运行 |
+| `living_stage_update_imported_script` | 本地预检 → `POST /api/authoring/update` 整体更新导入剧本；`confirm: true` 前直接拒绝 | 是，需要幕间运行 |
+| `living_stage_delete_imported_script` | `POST /api/authoring/delete` 删除 Authoring 导入剧本；`confirm: true` 前直接拒绝 | 是，需要幕间运行 |
 | `living_stage_list_scripts` | 列出剧本（核对结果 / 查重名） | 否（只读服务） |
 | `living_stage_get_script` | 读取剧本快照（省略回合 / 事件正文，只给计数） | 否（只读服务） |
 | `living_stage_health` | 检查幕间服务在线 | 否（只读服务） |
 
-启动命令：
+更新 / 删除工具在参数 `confirm !== true` 时**本地直接返回错误说明，不发送任何 HTTP 请求**；服务端接口也再次要求 `confirmed: true`。工具说明要求 Agent 先向用户说明影响并获得明确同意，再传 `confirm: true`。
+
+### 方式一：内嵌 Streamable HTTP 端点（推荐，免一层 stdio 进程）
+
+幕间服务本身提供无状态 **Streamable HTTP** MCP 端点：`POST http://127.0.0.1:4173/mcp`。
+
+- 接收单条或批量 JSON-RPC 2.0（`Content-Type: application/json`），直接复用与 stdio 相同的 `handleRpcMessage` / `TOOLS`；工具内部访问本服务时自动用当前 `Host` 作为 base URL。
+- 仅通知的请求返回 `202` 空 body；普通请求返回 `200 application/json`（单条返回对象、批量返回数组）；`DELETE /mcp` 返回 `{ ok: true }`（无状态无会话）；`GET /mcp` 返回 `405`（不支持服务端推送流）。
+- 与 `/api/*` 相同的本地安全边界：仅回环 Host、写请求同源 / `Content-Type: application/json`（非 JSON → 415）；请求体上限 32MB（支持内嵌图片草案）。
+
+客户端配置示例：
+
+OpenCode（`~/.config/opencode/opencode.json`，`mcp.servers` 结构与本机现有配置一致）：
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "living-stage": {
+        "type": "remote",
+        "url": "http://127.0.0.1:4173/mcp"
+      }
+    }
+  }
+}
+```
+
+Claude Code / 通用 `mcpServers`（`~/.claude.json` 或项目 `.mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "living-stage": {
+      "type": "http",
+      "url": "http://127.0.0.1:4173/mcp"
+    }
+  }
+}
+```
+
+Cursor（`~/.cursor/mcp.json` 或项目 `.cursor/mcp.json`）同样使用 `mcpServers.living-stage = { "type": "http", "url": "http://127.0.0.1:4173/mcp" }`。
+
+### 方式二：stdio 进程
 
 ```bash
 node packages/mcp/src/server.ts     # 或 npm run mcp
 ```
 
-MCP 客户端配置示例（Claude Code / Claude Desktop / Cursor 风格；路径改成你的幕间目录）：
+stdio 配置示例（路径改成你的幕间目录）：
 
 ```json
 {
@@ -121,23 +191,7 @@ MCP 客户端配置示例（Claude Code / Claude Desktop / Cursor 风格；路�
 }
 ```
 
-OpenCode 的 `opencode.json`（mcp.servers 结构，字段名以你的客户端版本为准）：
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "living-stage": {
-        "type": "local",
-        "command": ["node", "E:/git/living-stage/packages/mcp/src/server.ts"],
-        "environment": { "LIVING_STAGE_URL": "http://127.0.0.1:4173" }
-      }
-    }
-  }
-}
-```
-
-写工具不会新增 / 删除已有剧本；`import` 只新建（或幂等返回同 `draftId` 的已有剧本）。如需修改已导入剧本，用新 `draftId` 再导入一版，在幕间界面里取舍，避免 Agent 误删用户数据。
+OpenCode stdio 形态：`mcp.servers["living-stage"] = { "type": "local", "command": ["node", "E:/git/living-stage/packages/mcp/src/server.ts"], "environment": { "LIVING_STAGE_URL": "http://127.0.0.1:4173" } }`。
 
 ## CLI（无 MCP 时）
 
@@ -145,12 +199,35 @@ OpenCode 的 `opencode.json`（mcp.servers 结构，字段名以你的客户端�
 node scripts/living-stage-author.mts validate <draft.json> [--json]
 node scripts/living-stage-author.mts preview <draft.json>
 node scripts/living-stage-author.mts import <draft.json> [--url http://127.0.0.1:4173]
+node scripts/living-stage-author.mts update <scriptId> <draft.json> --confirm [--url http://127.0.0.1:4173]
+node scripts/living-stage-author.mts delete <scriptId> --confirm [--url http://127.0.0.1:4173]
 node scripts/living-stage-author.mts guide
 ```
 
-`validate` / `preview` / `import` 共用 `packages/mcp/src/client.ts` 的本地校验与 HTTP 导入；文件参数支持 `-` 从 stdin 读取。`import` 前会先本地校验，校验失败不请求服务。
+`validate` / `preview` / `import` / `update` 共用 `packages/mcp/src/client.ts` 的本地校验与 HTTP 接口；文件参数支持 `-` 从 stdin 读取。`import` / `update` 前会先本地校验，校验失败不请求服务。`update` / `delete` 未带 `--confirm` 时直接拒绝并打印说明，不执行任何操作。
 
-## 安装 Skill
+## 安装 Skill 与 MCP（一键 / 手动）
+
+### 一键安装脚本 `npm run author:install`
+
+实现：`packages/mcp/src/install.ts`（纯函数核心）+ `scripts/author-install.mts`（薄 CLI）。
+
+```bash
+npm run author:install
+npm run author:install -- --clients opencode,claude --transport http --url http://127.0.0.1:4173
+npm run author:install -- --scope project --transport stdio
+npm run author:install -- --dry-run
+```
+
+- 默认（`--scope user`）把 `skills/living-stage-author/` 复制到 `~/.config/opencode/skills/living-stage-author`（OpenCode）与 `~/.claude/skills/living-stage-author`（Claude Code），并合并写入 MCP 配置：
+  - OpenCode：`~/.config/opencode/opencode.json` → `mcp.servers.living-stage`
+  - Claude：`~/.claude.json` → `mcpServers.living-stage`
+  - Cursor：`~/.cursor/mcp.json` → `mcpServers.living-stage`（Cursor 不使用 `SKILL.md`，Skill 项显示 skipped 并提示）
+- 默认 `--transport http` 写入内嵌端点 `http://127.0.0.1:4173/mcp`（OpenCode 为 `{ "type": "remote", "url": … }`；Claude / Cursor 为 `{ "type": "http", "url": … }`）；`--transport stdio` 写入 `node <仓库>/packages/mcp/src/server.ts` 与 `LIVING_STAGE_URL`（OpenCode 为 `{ "type": "local", "command": [...], "environment": … }`；其他为 `{ "command": "node", "args": [...], "env": … }`）。
+- `--scope project` 写到项目目录（`.opencode/skills/`、`.claude/skills/`、`opencode.json`、`.mcp.json`、`.cursor/mcp.json`）；`--clients` 限定客户端；`--skills-only` / `--mcp-only` 只做对应部分；`--dry-run` 只打印不写文件；`--home` / `--project` 覆盖目录（测试用）。
+- 合并配置时保留原有其他字段与其他 MCP 服务；已存在且相同的条目报告 `unchanged`（幂等）；配置文件可含 JSONC 注释 / 尾随逗号（写入时规范化为标准 JSON）；原配置文件不是合法 JSON 时报错且**不修改**原文件。重启已打开的客户端会话后生效。
+
+### 手动安装 Skill
 
 Skill 源目录：`skills/living-stage-author/`（`SKILL.md` 为入口，`references/` 与 `examples/` 随目录携带）。
 
@@ -163,19 +240,18 @@ Skill 中同时写了 MCP 优先与 CLI 兜底两种调用方式；未安装 MCP
 ## 端到端使用（给用户 / Agent）
 
 1. 启动幕间：在幕间目录 `npm start`（默认 `http://127.0.0.1:4173`）。
-2. 确认 Agent 会话已加载 `living-stage-author` Skill 与（可选）`living-stage` MCP。
+2. 运行 `npm run author:install`（或手动安装），重启 Agent 会话让它加载 `living-stage-author` Skill 与 `living-stage` MCP。
 3. 对 Agent 说：“给幕间写一个两章的海港悬疑沉浸剧本，我做归乡的调查者。”
 4. Agent 会按 Skill 流程：定边界 → 写 Authoring Draft JSON → `living_stage_validate_draft` 循环修正 → `living_stage_import_draft` → 报告 `scriptId`。
-5. 打开幕间首页即可看到新剧本并进入第一场。
+5. 打开幕间首页即可看到新剧本并进入第一场。要修改尚未游玩的导入剧本，可让 Agent 修订草案后用 `living_stage_update_imported_script`（需你确认）；要删除可用 `living_stage_delete_imported_script`（需你确认）。
 
 ## 测试
 
-- `tests/mx-authoring.test.mts`：示例校验 / 预览 / 错误与默认值 / HTTP 校验与导入全量状态断言 / 幂等与 422 不落库 / `.lspkg` 往返保留 `authoring`。
-- `tests/mx-mcp.test.mts`：JSON-RPC 协议分发、离线工具、服务未启动提示、真实本地服务上的 health / import / 幂等 / list / get。
+- `tests/mx-authoring.test.mts`：示例校验 / 预览 / 错误与默认值 / 图片资产（封面 / 头像 / 背景 / 环境音）校验与落库 / HTTP 校验与导入全量状态断言 / 幂等与 422 不落库 / 增量更新（同 ref 保留 id、省略移除、新实体、确认门禁、有回合后 409）/ 删除（确认门禁、仅 Authoring 剧本）/ `.lspkg` 往返保留 `authoring` 与资产。
+- `tests/mx-mcp.test.mts`：JSON-RPC 协议分发、离线工具、服务未启动提示、真实本地服务上的 health / import / 幂等 / list / get、更新 / 删除工具的确认门禁、内嵌 Streamable HTTP `/mcp` 端点（initialize / 通知 202 / tools / 批量 / 415 / 405 / DELETE）。
+- `tests/mx-install.test.mts`：一键安装器（默认用户级三客户端、配置合并保留其他服务、幂等 unchanged、项目级 + stdio、dry-run、skills-only / mcp-only、非法 JSON 保护）。
 
-## 后续可选扩展（未做）
+## 边界与后续
 
-- MCP 增加“更新已有剧本 / 增量 patch”和“删除导入版本”工具（需配合用户确认，当前刻意不做以免误删）。
-- Authoring Draft 支持封面 / 头像 / 场景背景资产（目前导入后在编辑器设置）。
-- 把 MCP 直接内嵌为幕间服务器上的 Streamable HTTP 端点，省去一层 stdio 进程。
-- 提供一键安装 Skill / 写入各客户端 MCP 配置的 `npm run author:install` 脚本。
+- **已实现**：Authoring Draft v1 图片资产（封面 / 头像 / 章幕与场头背景 / 环境音；仅 base64 data URL ≤2MB 或内置背景预设，不接受外链 / SVG / 本地文件）；MCP / CLI / HTTP 的更新导入剧本（整体替换，仅无回合 / 事件 / 额外分支时允许，同 ref 保留 id）与删除导入剧本（仅 Authoring 导入剧本），均需用户确认（`confirm: true` / `confirmed: true` / `--confirm`）；内嵌无状态 Streamable HTTP MCP 端点 `POST /mcp`；`npm run author:install` 一键安装 Skill 与写入 opencode / claude / cursor 配置。
+- **边界 / 未做**：更新不是字段级增量 patch——会按新草案重建初始实体，不保留用户在编辑器里对这些实体的后续改动；已有演出（回合 / 事件 / 分支）的剧本不能更新 / 用该工具删除，请用新 `draftId` 导入新剧本并在幕间界面取舍。内嵌 `/mcp` 无状态（不提供 GET SSE 推送流 / 会话恢复），返回 JSON 而非 SSE 流。安装器只支持 opencode / claude / cursor（user / project 两种作用域），不自动探测其他客户端。图片资产不读取本地文件路径；大图片会增大草案 JSON（请求体上限 32MB）。

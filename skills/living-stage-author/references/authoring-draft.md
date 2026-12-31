@@ -16,6 +16,7 @@ Authoring Draft 是一个 JSON 对象，描述一本尚未导入的幕间剧本�
 | `title` | string | 是 | — | 剧本标题，≤120 字符 |
 | `premise` | string | 是 | — | 一句话前提，≤2000 字符 |
 | `intro` | string | 否 | `""` | 公开 Markdown 剧本介绍（首页介绍页展示；**不要剧透隐藏真相**），≤100000 字符 |
+| `cover` | string | 否 | `""` | 首页封面图：`data:image/(png\|jpeg\|webp\|gif);base64,…`，解码后 ≤2MB；不支持外链 / SVG / 本地路径 |
 | `mode` | `"director"` \| `"immersive"` | 否 | `"director"` | 导演剧本 / 沉浸剧本 |
 | `playerCharacterRef` | ref \| null | 否 | `null` | 我的角色（人物 ref）。沉浸剧本必填；设置后该角色**必须在第一场 `cast` 中** |
 | `tags` | string[] | 否 | `[]` | ≤20 条，每条 ≤40 字符 |
@@ -50,6 +51,7 @@ Chapter：
 | `title` | string | 是 | — | ≤80 字符 |
 | `goal` | string | 否 | `""` | 本章目标，≤4000 字符 |
 | `synopsis` | string | 否 | `""` | 本章梗概（作者侧），≤4000 字符 |
+| `background` | string | 否 | `""` | 章幕背景：内置预设 `preset:<id>`（如 `preset:ember`）或图片 data URL（png/jpeg/webp/gif，≤2MB） |
 | `scenes` | Scene[] | 是 | — | 至少 1 场，≤20 场 |
 
 Scene：
@@ -66,6 +68,8 @@ Scene：
 | `exitCondition` | string | 否 | `""` | 本场结束 / 转场的条件，≤500 字符 |
 | `cast` | ref[] | 是 | — | 在场人物 ref；**至少 1 位**，必须存在 |
 | `ensemble` | string[] | 否 | `[]` | 群像 / 背景人群描述（**不是人物**），≤12 条，每条 ≤60 字符 |
+| `background` | string | 否 | `""` | 场头背景：`preset:<id>` 或图片 data URL（png/jpeg/webp/gif，≤2MB） |
+| `ambient` | `""` \| `"fog"` \| `"rain"` \| `"drone"` | 否 | `""` | 场次环境音（本地合成；空 = 关） |
 
 ## Character（`characters[]`）
 
@@ -81,6 +85,7 @@ Scene：
 | `purpose` | string | 否 | `""` | 叙事功能，≤500 字符 |
 | `profile` | object | 否 | `{}` | 自由档案对象，JSON ≤16000 字符；不能含 `__proto__` / `constructor` / `prototype` 键。约定字段：`role`、`description`、`personality`、`speechStyle`、`privateNotes`（作者私记 / 秘密，不主动公开） |
 | `relatedThreadRefs` | ref[] | 否 | `[]` | 相关线索 ref，必须存在 |
+| `avatar` | string | 否 | `""` | 头像 / 立绘：图片 data URL（png/jpeg/webp/gif，≤2MB）；不支持外链 / SVG |
 | `initial` | object | 否 | 见下 | 导入时的初始状态 |
 
 `initial`：
@@ -151,13 +156,22 @@ Relationship：`{ "targetRef": ref, "stance": "ally" | "friendly" | "neutral" | 
 | `scope=script 时 scopeRef 必须为空` | 删掉 script 级人物的 `scopeRef`，或改 scope |
 | `不能把关系目标设为本人` | 关系只能指向其他人物 |
 | `包含不安全的键` | `profile` 里删掉 `__proto__` / `constructor` / `prototype` |
+| `cover / avatar / background: 需为 … base64 data URL` | 只接受 png/jpeg/webp/gif 的 data URL（不支持 http 外链 / SVG / 本地路径）；背景可用 `preset:<id>` |
+| `图片过大（解码后最多 2MB）` | 缩小 / 压缩图片后重新 base64；单张 ≤2MB，草案 JSON 含图片后总请求体 ≤32MB |
+| `ambient: 不在允许范围` | 只能是 `""` / `"fog"` / `"rain"` / `"drone"` |
 
-## v1 明确不包含
+## 更新与删除已有导入剧本
+
+- `living_stage_update_imported_script` / CLI `update <scriptId> <draft.json> --confirm`：用新草案**整体替换**一个由 Authoring Draft 导入的剧本（同 `ref` 的实体保留原内部 id，新 ref 新建，草案里省略的实体被移除；保留 `importedAt`，写 `updatedAt` 与 `refs` 映射）。仅允许尚无回合 / 事件 / 额外分支的剧本；否则返回 409，请用新 `draftId` 导入新剧本。
+- `living_stage_delete_imported_script` / CLI `delete <scriptId> --confirm`：删除一个由 Authoring Draft 导入的剧本及其全部数据（不可恢复）；非 Authoring 导入的剧本返回 400，由用户在幕间界面删除。
+- 两者都必须先向用户说明并获得明确同意，再传 `confirm: true`（CLI 加 `--confirm`）；未确认时不会发请求 / 不执行。
+
+## 明确不包含
 
 - 不写回合、事件、分支、摘要、心声、状态变更历史（导入后由幕间产生）。
-- 不支持封面 / 头像 / 背景图 data URL（导入后可在幕间编辑器设置封面、头像与场景氛围）。
+- 不读取本地图片文件或 http 外链；图片资产只接受内嵌 base64 data URL（≤2MB）或内置背景预设 `preset:<id>`。
 - 不支持工坊的 `seed` / `hidden.revealPlan` / `ending` 字段；需要隐藏真相用 `facts[].knownByRefs`、`profile.privateNotes` 与 `notes` 表达。
-- 不修改已有剧本；更新请用新 `draftId` 导入新版本，再在幕间界面里取舍。
+- 更新不支持增量 patch / 保留用户对初始实体的后续编辑器改动：更新会按新草案整体重建内容（仅无回合 / 事件 / 额外分支时可更新）；已有演出的剧本请用新 `draftId` 导入新版本，再在幕间界面里取舍。
 
 ## 最小可用例子
 

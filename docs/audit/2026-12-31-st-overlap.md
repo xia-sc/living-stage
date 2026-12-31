@@ -10,17 +10,17 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 本仓库文本文件 | 107（排除锁文件与 `docs/audit/`） |
+| 本仓库文本文件 | 110（排除锁文件与 `docs/audit/`） |
 | ST 文件 | 870（7 个目录） |
 | 单文件上限 / 跳过 | 2MB；跳过 2 个超大文件（ST），二进制跳过 0 |
 | 逐行长行命中 | 6 |
-| token 12-gram 基数 | 本仓库 236299 / ST 1465385 |
+| token 12-gram 基数 | 本仓库 245088 / ST 1465385 |
 | token 12-gram 命中 | 10 |
 | 本仓库媒体文件 | 无（`mediaFilesInOurRepo: []`） |
 
 ## 新改动命中情况
 
-- 本次新增文件（`packages/engine/src/authoring.ts`、`packages/server/src/authoring.ts`、`packages/mcp/`、`scripts/living-stage-author.mts`、`skills/living-stage-author/`、`docs/AUTHORING.md`、`tests/mx-authoring.test.mts`、`tests/mx-mcp.test.mts`）逐行命中 0、token n-gram 命中 0。
+- 本次新增 / 修改的 Authoring 相关文件（`packages/engine/src/authoring.ts`、`packages/server/src/authoring.ts`、`packages/mcp/src/*`、`scripts/living-stage-author.mts`、`scripts/author-install.mts`、`skills/living-stage-author/`、`docs/AUTHORING.md`、`tests/mx-authoring.test.mts`、`tests/mx-mcp.test.mts`、`tests/mx-install.test.mts`，含 2026-12-31 的图片资产 / 更新删除 / HTTP MCP / 安装器扩展）逐行命中 0、token n-gram 命中 0。
 - 逐行命中 6 处均在既有文件中：
   - `design-system/living-stage/MASTER.md`：`backdrop-filter: blur(4px);`（通用 CSS 声明）
   - `packages/server/src/llm.ts`：`const { done, value } = await reader.read();`（Web Streams 标准解构）

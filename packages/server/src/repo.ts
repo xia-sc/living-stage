@@ -45,7 +45,7 @@ export interface InnerMonologueRecord { id: string; scriptId: string; branchId: 
 export interface CharacterSeed {
   id: string; name: string; profile: Record<string, unknown>; state: Partial<CharacterState>;
   tier?: CharacterTier; scope?: CharacterScope; scopeRef?: string | null; lifecycle?: CharacterLifecycle;
-  aliases?: string[]; purpose?: string; relatedThreads?: string[];
+  aliases?: string[]; purpose?: string; relatedThreads?: string[]; avatar?: string;
 }
 export interface CreateScriptInput {
   meta: ScriptMeta;
@@ -62,9 +62,7 @@ export class Repo {
   db: Db;
   constructor(db: Db) { this.db = db; }
 
-  createScript(input: CreateScriptInput): { scriptId: string; branchId: string } {
-    const scriptId = input.meta.id || newId("script");
-    const branchId = newId("branch");
+  private buildInitialState(input: CreateScriptInput): WorldState {
     const state: WorldState = emptyState();
     for (const c of input.characters) {
       state.characters[c.id] = initCharacter(c.id, { ...c.state, locationId: c.state.locationId || input.locations[0]?.id || "" });
@@ -72,46 +70,87 @@ export class Repo {
     for (const l of input.locations) state.locations[l.id] = { conditions: l.conditions.slice() };
     for (const f of input.facts || []) state.facts[f.id] = { content: f.content, certainty: f.certainty };
     for (const t of input.threads || []) state.threads[t.id] = { status: t.status, note: t.note };
+    return state;
+  }
+
+  /** 插入剧本内容行（人物 / 地点 / 章 / 场 / 设定 + FTS / 线索 / 事实）；createScript 与 replaceScriptContent 共用。 */
+  private insertScriptContent(scriptId: string, input: CreateScriptInput, state: WorldState): void {
+    for (const c of input.characters) {
+      const tier: CharacterTier = c.tier || "lead";
+      const scope: CharacterScope = c.scope || (tier === "arc" ? "chapter" : tier === "bit" ? "scene" : "script");
+      this.db.prepare("INSERT INTO characters(id, script_id, name, profile_json, initial_state_json, tier, scope, scope_ref, lifecycle, aliases_json, purpose, related_threads_json, avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(c.id, scriptId, c.name, JSON.stringify(c.profile || {}), JSON.stringify(state.characters[c.id]), tier, scope, c.scopeRef || null, c.lifecycle || "active", JSON.stringify(c.aliases || []), c.purpose || "", JSON.stringify(c.relatedThreads || []), c.avatar || "");
+    }
+    for (const l of input.locations) {
+      this.db.prepare("INSERT INTO locations(id, script_id, name, description, exits_json, conditions_json) VALUES(?,?,?,?,?,?)")
+        .run(l.id, scriptId, l.name, l.description || "", JSON.stringify(l.exits || []), JSON.stringify(l.conditions || []));
+    }
+    (input.chapters || []).forEach((ch, i) => {
+      this.db.prepare("INSERT INTO chapters(id, script_id, title, goal, synopsis, state, summary, ord, background, origin) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run(ch.id, scriptId, ch.title, ch.goal || "", ch.synopsis || "", ch.state || "open", ch.summary || "", i, ch.background || "", ch.origin === "generated" ? "generated" : "manual");
+    });
+    (input.scenes || []).forEach((sc, i) => {
+      this.db.prepare("INSERT INTO scenes(id, script_id, chapter_id, title, location_id, time, mood, goal, entry_condition, exit_condition, cast_json, ensemble_json, state, summary, ord, background, ambient, origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(sc.id, scriptId, sc.chapterId, sc.title, sc.locationId || "", sc.time || "", sc.mood || "", sc.goal || "", sc.entryCondition || "", sc.exitCondition || "", JSON.stringify(sc.cast || []), JSON.stringify(sc.ensemble || []), sc.state || "open", sc.summary || "", sc.order ?? i, sc.background || "", sc.ambient || "", sc.origin === "generated" ? "generated" : "manual");
+    });
+    for (const e of input.lore || []) {
+      this.db.prepare("INSERT INTO lore_entries(id, script_id, title, content, keys_json, constant) VALUES(?,?,?,?,?,?)")
+        .run(e.id, scriptId, e.title, e.content, JSON.stringify(e.keys || []), e.constant ? 1 : 0);
+      this.upsertSearchDoc(scriptId, "lore", e.id, e.title + " " + (e.keys || []).join(" ") + " " + e.content);
+    }
+    for (const t of input.threads || []) {
+      this.db.prepare("INSERT INTO threads(id, script_id, title, status, note, related_json) VALUES(?,?,?,?,?,?)")
+        .run(t.id, scriptId, t.title, t.status || "open", t.note || "", JSON.stringify(t.relatedCharacters || []));
+    }
+    for (const f of input.facts || []) {
+      this.db.prepare("INSERT INTO facts(id, script_id, content, certainty, source_turn_id) VALUES(?,?,?,?,?)")
+        .run(f.id, scriptId, f.content, f.certainty, f.sourceTurnId);
+    }
+  }
+
+  createScript(input: CreateScriptInput): { scriptId: string; branchId: string } {
+    const scriptId = input.meta.id || newId("script");
+    const branchId = newId("branch");
+    const state = this.buildInitialState(input);
     const meta = { ...input.meta, id: scriptId };
     return inTransaction(this.db, () => {
       this.db.prepare("INSERT INTO scripts(id, meta_json, initial_state_json, created_at) VALUES(?,?,?,?)")
         .run(scriptId, JSON.stringify(meta), JSON.stringify(state), nowIso());
       this.db.prepare("INSERT INTO branches(id, script_id, name, from_seq, base_state_json, created_at) VALUES(?,?,?,?,?,?)")
         .run(branchId, scriptId, "main", 0, JSON.stringify(state), nowIso());
-      for (const c of input.characters) {
-        const tier: CharacterTier = c.tier || "lead";
-        const scope: CharacterScope = c.scope || (tier === "arc" ? "chapter" : tier === "bit" ? "scene" : "script");
-        this.db.prepare("INSERT INTO characters(id, script_id, name, profile_json, initial_state_json, tier, scope, scope_ref, lifecycle, aliases_json, purpose, related_threads_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-          .run(c.id, scriptId, c.name, JSON.stringify(c.profile || {}), JSON.stringify(state.characters[c.id]), tier, scope, c.scopeRef || null, c.lifecycle || "active", JSON.stringify(c.aliases || []), c.purpose || "", JSON.stringify(c.relatedThreads || []));
-      }
-      for (const l of input.locations) {
-        this.db.prepare("INSERT INTO locations(id, script_id, name, description, exits_json, conditions_json) VALUES(?,?,?,?,?,?)")
-          .run(l.id, scriptId, l.name, l.description || "", JSON.stringify(l.exits || []), JSON.stringify(l.conditions || []));
-      }
-      (input.chapters || []).forEach((ch, i) => {
-        this.db.prepare("INSERT INTO chapters(id, script_id, title, goal, synopsis, state, summary, ord) VALUES(?,?,?,?,?,?,?,?)")
-          .run(ch.id, scriptId, ch.title, ch.goal || "", ch.synopsis || "", ch.state || "open", ch.summary || "", i);
-      });
-      (input.scenes || []).forEach((sc, i) => {
-        this.db.prepare("INSERT INTO scenes(id, script_id, chapter_id, title, location_id, time, mood, goal, entry_condition, exit_condition, cast_json, ensemble_json, state, summary, ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .run(sc.id, scriptId, sc.chapterId, sc.title, sc.locationId || "", sc.time || "", sc.mood || "", sc.goal || "", sc.entryCondition || "", sc.exitCondition || "", JSON.stringify(sc.cast || []), JSON.stringify(sc.ensemble || []), sc.state || "open", sc.summary || "", i);
-      });
-      for (const e of input.lore || []) {
-        this.db.prepare("INSERT INTO lore_entries(id, script_id, title, content, keys_json, constant) VALUES(?,?,?,?,?,?)")
-          .run(e.id, scriptId, e.title, e.content, JSON.stringify(e.keys || []), e.constant ? 1 : 0);
-        this.upsertSearchDoc(scriptId, "lore", e.id, e.title + " " + (e.keys || []).join(" ") + " " + e.content);
-      }
-      for (const t of input.threads || []) {
-        this.db.prepare("INSERT INTO threads(id, script_id, title, status, note, related_json) VALUES(?,?,?,?,?,?)")
-          .run(t.id, scriptId, t.title, t.status || "open", t.note || "", JSON.stringify(t.relatedCharacters || []));
-      }
-      for (const f of input.facts || []) {
-        this.db.prepare("INSERT INTO facts(id, script_id, content, certainty, source_turn_id) VALUES(?,?,?,?,?)")
-          .run(f.id, scriptId, f.content, f.certainty, f.sourceTurnId);
-      }
+      this.insertScriptContent(scriptId, input, state);
       this.db.prepare("INSERT INTO state_snapshots(branch_id, seq, state_json) VALUES(?,?,?)")
         .run(branchId, 0, JSON.stringify(state));
       return { scriptId, branchId };
+    });
+  }
+
+  /** Authoring 增量更新：仅允许无回合 / 事件 / 额外分支的剧本原地替换内容（保留 scriptId 与主线分支，重置初始状态与快照 0）。 */
+  replaceScriptContent(scriptId: string, input: CreateScriptInput): { scriptId: string; branchId: string } {
+    if (!this.getScript(scriptId)) throw new RepoNotFoundError("剧本不存在：" + scriptId);
+    const branch = this.getMainBranch(scriptId);
+    const count = (table: string) => Number((this.db.prepare("SELECT COUNT(*) AS n FROM " + table + " WHERE script_id = ?").get(scriptId) as { n?: number } | undefined)?.n || 0);
+    if (count("turns") > 0 || count("events") > 0 || count("branches") > 1) throw new RepoConflictError("该剧本已有回合、事件或分支，不能整体替换内容");
+    const state = this.buildInitialState(input);
+    const meta = { ...input.meta, id: scriptId };
+    return inTransaction(this.db, () => {
+      this.db.prepare("UPDATE scripts SET meta_json = ?, initial_state_json = ? WHERE id = ?").run(JSON.stringify(meta), JSON.stringify(state), scriptId);
+      this.db.prepare("DELETE FROM search_fts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM inner_monologues WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM director_drafts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM summaries WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM characters WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM locations WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM chapters WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM scenes WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM lore_entries WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM threads WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM facts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("UPDATE branches SET base_state_json = ?, from_seq = 0 WHERE id = ?").run(JSON.stringify(state), branch.id);
+      this.db.prepare("DELETE FROM state_snapshots WHERE branch_id = ?").run(branch.id);
+      this.db.prepare("INSERT INTO state_snapshots(branch_id, seq, state_json) VALUES(?,?,?)").run(branch.id, 0, JSON.stringify(state));
+      this.insertScriptContent(scriptId, input, state);
+      return { scriptId, branchId: branch.id };
     });
   }
 

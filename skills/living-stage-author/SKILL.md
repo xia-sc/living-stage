@@ -21,6 +21,8 @@ description: "Write complete playable scripts for 幕间 (Living Stage), the loc
 - `living_stage_validate_draft` — 离线校验草案，返回 `ok / errors / warnings / summary / preview`（不写库）
 - `living_stage_preview_draft` — 输出作者侧 Markdown 预览（人物表 / 章场 / 事实知识分布）
 - `living_stage_import_draft` — 校验并事务导入幕间（按 `draftId` 幂等）
+- `living_stage_update_imported_script` — 用新草案整体更新一个 Authoring 导入剧本（同 ref 保留 id；仅无回合 / 事件 / 额外分支时允许）。**破坏性操作：必须先向用户说明并获得明确同意，再传 `confirm: true`**
+- `living_stage_delete_imported_script` — 删除一个 Authoring 导入剧本（不可恢复；仅限 Authoring 导入剧本）。**破坏性操作：必须先向用户说明并获得明确同意，再传 `confirm: true`**
 - `living_stage_health` / `living_stage_list_scripts` / `living_stage_get_script` — 检查服务、核对已有剧本与导入结果
 
 **没有 MCP 工具时，在幕间仓库根目录用 CLI（同一套校验器与导入接口）：**
@@ -28,9 +30,11 @@ description: "Write complete playable scripts for 幕间 (Living Stage), the loc
 node scripts/living-stage-author.mts validate <draft.json>
 node scripts/living-stage-author.mts preview <draft.json>
 node scripts/living-stage-author.mts import <draft.json> [--url http://127.0.0.1:4173]
+node scripts/living-stage-author.mts update <scriptId> <draft.json> --confirm [--url http://127.0.0.1:4173]
+node scripts/living-stage-author.mts delete <scriptId> --confirm [--url http://127.0.0.1:4173]
 node scripts/living-stage-author.mts guide
 ```
-（若不确定仓库路径，先找包含 `packages/server/src/server.ts` 的幕间目录；MCP 配置示例与安装说明见仓库 `docs/AUTHORING.md`。）
+（若不确定仓库路径，先找包含 `packages/server/src/server.ts` 的幕间目录；`npm run author:install` 可一键安装 Skill 并写入 opencode / claude / cursor 的 MCP 配置，MCP 可直接连幕间内嵌的 `http://127.0.0.1:4173/mcp` 端点；详见仓库 `docs/AUTHORING.md`。）
 
 **导入需要幕间本地服务运行中**（默认 `http://127.0.0.1:4173`；`npm start` 启动）。
 先用 `living_stage_health` / `curl http://127.0.0.1:4173/api/health` 检查；未启动时请用户启动幕间，或在用户允许下在幕间目录后台运行 `npm start`。不要把密钥写进草案或日志。
@@ -49,6 +53,7 @@ node scripts/living-stage-author.mts guide
    - 人物 4 级：`lead` / `recurring` / `arc` / `bit`；每场 `cast` 写真正在场互动的人（建议 2–4 人），背景人群放 `ensemble`（字符串数组，不是人物）。
    - 知识分层：`facts[].knownByRefs` 控制谁知道什么——省略/null = 公开事实（所有人物初始知道）；`["ref"]` = 仅这些人知道；`[]` = 无人知道（隐藏真相）。**不要把隐藏真相写进 `intro` 或公开简介**；作者侧秘密写进人物 `profile.privateNotes` 或顶层 `notes`。
    - 用 `threads`（未结线索）、`lore`（按关键词 / 常驻注入的设定）、`locations`（带 `exits` 的地点）把世界搭起来。
+   - 可选图片资产（直接用内嵌 base64 data URL：png/jpeg/webp/gif，单张解码后 ≤2MB；不支持外链 / 文件路径）：顶层 `cover` 封面、人物 `avatar` 头像、章 / 场 `background`（也可用内置预设 `preset:fog` / `preset:rain` / `preset:ember` / `preset:snow`）、场次 `ambient`（`fog` / `rain` / `drone`）。用户没提供图片时不要硬编图片；可用预设背景或省略。
 
 3. **写草案文件**
    - 存成工作区里的 JSON 文件（如 `drafts/<slug>.json` 或用户指定位置）；`draftId` 用稳定唯一值（如 `<slug>-v1`）。重复导入同一 `draftId` 会幂等返回已有剧本，不会创建第二份。
@@ -63,7 +68,7 @@ node scripts/living-stage-author.mts guide
 5. **导入并验证**
    - 调 `living_stage_import_draft`（或 CLI `import`）。成功返回 `scriptId`、`firstChapterId`、`firstSceneId`、计数与 `warnings`；`status: 201, created: true` 表示新建；`status: 200, created: false` 表示同 `draftId` 已存在（幂等命中）。
    - 可选用 `living_stage_list_scripts` / `living_stage_get_script` 核对导入结果。
-   - 若导入后发现要改：不要删除用户已有剧本。小幅文字可在幕间界面改；较大改动用新 `draftId` 再导入一版，并告知用户新旧两份的 `scriptId`，由用户决定保留哪份。
+   - 若导入后发现要改：**先问用户是否允许更新 / 删除**。只有由 Authoring Draft 导入、且尚无回合 / 事件 / 额外分支的剧本可用 `living_stage_update_imported_script`（或 CLI `update --confirm`）整体更新（同 ref 保留 id，草案里省略的实体会被移除）；删除用 `living_stage_delete_imported_script`（需用户确认，不可恢复）。没有用户明确同意时不要调用更新 / 删除。已有演出的剧本不要删除，改用新 `draftId` 再导入一版并告知用户新旧 `scriptId`，由用户决定保留哪份。
 
 6. **交付**
    - 告诉用户：标题、模式（导演 / 沉浸）、我的角色（如有）、章场人物计数、导入得到的 `scriptId`、草案文件路径、尚未消除的 warnings。

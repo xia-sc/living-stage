@@ -16,7 +16,8 @@ import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSumma
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { parseAuthoringDraft, buildAuthoringPreview } from "../../engine/src/authoring.ts";
-import { importAuthoringDraft, AuthoringImportError } from "./authoring.ts";
+import { importAuthoringDraft, updateAuthoringDraft, deleteAuthoringScript, AuthoringImportError } from "./authoring.ts";
+import { handleRpcMessage } from "../../mcp/src/server.ts";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
 import { getStrictMode, setStrictMode } from "./strict.ts";
@@ -41,6 +42,8 @@ const autoRuns = new Map<string, { scriptId: string; cancelled: boolean }>();
 
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_PACKAGE_BYTES = 32 * 1024 * 1024;
+/** Authoring Draft 可内嵌封面 / 头像 / 背景图（单张 ≤2MB），JSON 放宽到 32MB。 */
+const MAX_AUTHORING_JSON_BYTES = 32 * 1024 * 1024;
 const BASE_HEADERS: Record<string, string> = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
 const STATIC_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -337,7 +340,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const sfsRaw = req.headers["sec-fetch-site"]; const sfs = Array.isArray(sfsRaw) ? sfsRaw[0] : sfsRaw;
       if (sfs && sfs !== "same-origin" && sfs !== "none") throw new HttpError(403, "跨站写请求被拒绝");
     }
-    if ((method === "POST" || method === "PUT" || method === "PATCH") && path.startsWith("/api/")) {
+    if ((method === "POST" || method === "PUT" || method === "PATCH") && (path.startsWith("/api/") || path === "/mcp")) {
       const ct = contentTypeBase(req);
       // 浏览器上下文（Origin / Referer / Sec-Fetch-Site 任一存在）的写请求，即使没有 body 也必须显式 JSON Content-Type；
       // 防止跨站空表单 / no-cors 空 POST 利用“无 body 放行”触发默认动作（archive / end 等）。
@@ -349,6 +352,28 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       } else if (hasRequestBody(req) || browserRequest) {
         throw new HttpError(415, "写请求需使用 application/json");
       }
+    }
+    // ---- MCP Streamable HTTP（无状态）：POST /mcp 接收 JSON-RPC（单条或批量），复用 stdio 同一套 handleRpcMessage ----
+    if (path === "/mcp") {
+      if (method === "POST") {
+        const raw = await readRawBody(req, MAX_AUTHORING_JSON_BYTES);
+        let parsed: unknown;
+        try { parsed = raw.length ? JSON.parse(raw.toString("utf8")) : null; } catch { throw new HttpError(400, "请求体不是合法 JSON"); }
+        const host = req.headers.host || "127.0.0.1:4173";
+        const opts = { baseUrl: "http://" + host };
+        const items = Array.isArray(parsed) ? parsed : [parsed];
+        const out: unknown[] = [];
+        for (const item of items) { const r = await handleRpcMessage(item, opts); if (r) out.push(r); }
+        if (!out.length) { res.writeHead(202, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS }); res.end(); return; }
+        const body = Array.isArray(parsed) ? out : out[0];
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS });
+        res.end(JSON.stringify(body));
+        return;
+      }
+      if (method === "DELETE") { sendJson(res, 200, { ok: true }); return; }
+      res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "POST, DELETE", ...BASE_HEADERS });
+      res.end(JSON.stringify({ error: "此 MCP 端点为无状态 Streamable HTTP：请用 POST /mcp 发送 JSON-RPC（不支持 GET 推送流）" }));
+      return;
     }
     if (!path.startsWith("/api/")) {
       if (method === "GET" && await serveStatic(req, res, distDir)) return;
@@ -433,19 +458,38 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       }
       throw new HttpError(404, "未知接口");
     }
-    // ---- 外部 Agent Authoring Draft：离线校验 / 预览 / 事务导入（按 draftId 幂等；不写回合或事件） ----
+    // ---- 外部 Agent Authoring Draft：离线校验 / 预览 / 事务导入（按 draftId 幂等；更新 / 删除需 confirmed: true） ----
     if (seg[1] === "authoring") {
       if (seg.length === 3 && seg[2] === "validate" && method === "POST") {
-        const body = await readJson(req);
+        const body = await readJson(req, MAX_AUTHORING_JSON_BYTES);
         if (!("draft" in body)) throw new HttpError(400, "需要 draft");
         const parsed = parseAuthoringDraft(body.draft);
         sendJson(res, 200, { ok: parsed.ok, errors: parsed.errors, warnings: parsed.warnings, summary: parsed.summary, preview: parsed.draft ? buildAuthoringPreview(parsed.draft) : "" });
         return;
       }
       if (seg.length === 3 && seg[2] === "import" && method === "POST") {
-        const body = await readJson(req);
+        const body = await readJson(req, MAX_AUTHORING_JSON_BYTES);
         if (!("draft" in body)) throw new HttpError(400, "需要 draft");
         try { const r = importAuthoringDraft(repo, body.draft); sendJson(res, r.status, r.result); }
+        catch (e) { if (e instanceof AuthoringImportError) throw new HttpError(e.status, e.message); throw e; }
+        return;
+      }
+      if (seg.length === 3 && seg[2] === "update" && method === "POST") {
+        const body = await readJson(req, MAX_AUTHORING_JSON_BYTES);
+        if (body.confirmed !== true) throw new HttpError(400, "更新已有剧本需要用户确认（confirmed: true）");
+        if (!("draft" in body)) throw new HttpError(400, "需要 draft");
+        try { const r = updateAuthoringDraft(repo, body.scriptId, body.draft); sendJson(res, r.status, r.result); }
+        catch (e) { if (e instanceof AuthoringImportError) throw new HttpError(e.status, e.message); throw e; }
+        return;
+      }
+      if (seg.length === 3 && seg[2] === "delete" && method === "POST") {
+        const body = await readJson(req, MAX_AUTHORING_JSON_BYTES);
+        if (body.confirmed !== true) throw new HttpError(400, "删除导入剧本需要用户确认（confirmed: true）");
+        try {
+          const r = deleteAuthoringScript(repo, body.scriptId);
+          for (const [runId, run] of autoRuns) if (run.scriptId === r.scriptId) autoRuns.delete(runId);
+          sendJson(res, 200, r);
+        }
         catch (e) { if (e instanceof AuthoringImportError) throw new HttpError(e.status, e.message); throw e; }
         return;
       }

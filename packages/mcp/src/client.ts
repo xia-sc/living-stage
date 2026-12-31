@@ -51,6 +51,18 @@ export async function importDraftHttp(draft: unknown, opts: ClientOptions = {}):
   return fetchJson("POST", "/api/authoring/import", { draft }, opts);
 }
 
+/** 用新草案整体更新已有 Authoring 导入剧本（调用前必须已获得用户确认）。 */
+export async function updateDraftHttp(scriptId: string, draft: unknown, opts: ClientOptions = {}): Promise<{ status: number; data: unknown }> {
+  const local = validateDraftLocal(draft);
+  if (!local.ok) throw new Error("Authoring Draft 校验未通过，未调用更新接口：" + local.errors.slice(0, 8).join("；"));
+  return fetchJson("POST", "/api/authoring/update", { scriptId, draft, confirmed: true }, opts);
+}
+
+/** 删除一个 Authoring 导入剧本（调用前必须已获得用户确认）。 */
+export async function deleteImportedScriptHttp(scriptId: string, opts: ClientOptions = {}): Promise<{ status: number; data: unknown }> {
+  return fetchJson("POST", "/api/authoring/delete", { scriptId, confirmed: true }, opts);
+}
+
 export async function listScriptsHttp(opts: ClientOptions = {}): Promise<unknown> {
   const r = await fetchJson("GET", "/api/scripts", undefined, opts);
   return r.data;

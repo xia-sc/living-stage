@@ -5,7 +5,7 @@ import { inTransaction } from "./db.ts";
 import { applyOperations, hydrateState, initCharacter, isSafeId, getOwn, type WorldState } from "../../engine/src/state.ts";
 import { validateOperations } from "../../engine/src/validate.ts";
 import type { Repo } from "./repo.ts";
-import type { ScriptMeta, StageBlock } from "../../engine/src/types.ts";
+import type { AuthoringRefMap, ScriptMeta, StageBlock } from "../../engine/src/types.ts";
 import { getPersona, hasPersonaFields, normalizePersona, PERSONA_FIELDS } from "./persona.ts";
 import { normalizeEditedBlocks } from "./turn-edit.ts";
 
@@ -327,12 +327,39 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   let authoringMeta: ScriptMeta["authoring"] | undefined;
   if (scriptObj.authoring !== undefined) {
     const a = asObject(scriptObj.authoring, "script.json.authoring");
-    assertKnownFields(a, ["version", "draftId", "importedAt", "notes"], "script.json.authoring");
+    assertKnownFields(a, ["version", "draftId", "importedAt", "updatedAt", "notes", "refs"], "script.json.authoring");
     if (a.version !== 1) throw new Error("script.json.authoring.version 不合法");
     const draftId = asString(a.draftId, "script.json.authoring.draftId", true);
     const importedAt = a.importedAt === undefined ? undefined : asString(a.importedAt, "script.json.authoring.importedAt");
+    const updatedAt = a.updatedAt === undefined ? undefined : asString(a.updatedAt, "script.json.authoring.updatedAt");
     const notes = a.notes === undefined ? undefined : asString(a.notes, "script.json.authoring.notes");
-    authoringMeta = { version: 1, draftId, ...(importedAt !== undefined ? { importedAt } : {}), ...(notes !== undefined ? { notes } : {}) };
+    let refs: AuthoringRefMap | undefined;
+    if (a.refs !== undefined) {
+      const ro = asObject(a.refs, "script.json.authoring.refs");
+      const REF_KEYS = ["characters", "locations", "chapters", "scenes", "lore", "threads", "facts"] as const;
+      assertKnownFields(ro, REF_KEYS, "script.json.authoring.refs");
+      const clean: AuthoringRefMap = {};
+      for (const key of REF_KEYS) {
+        if (ro[key] === undefined) continue;
+        const m = asObject(ro[key], "script.json.authoring.refs." + key);
+        const out: Record<string, string> = Object.create(null) as Record<string, string>;
+        for (const [ref, id] of Object.entries(m)) {
+          if (ref === "__proto__" || ref === "constructor" || ref === "prototype") throw new Error("script.json.authoring.refs." + key + " 含不安全的键");
+          if (!ref) throw new Error("script.json.authoring.refs." + key + " 的 ref 不能为空");
+          if (typeof id !== "string" || !id.trim()) throw new Error("script.json.authoring.refs." + key + "." + ref + " 必须是字符串 id");
+          out[ref] = id;
+        }
+        clean[key] = JSON.parse(JSON.stringify(out)) as Record<string, string>;
+      }
+      refs = clean;
+    }
+    authoringMeta = {
+      version: 1, draftId,
+      ...(importedAt !== undefined ? { importedAt } : {}),
+      ...(updatedAt !== undefined ? { updatedAt } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+      ...(refs !== undefined ? { refs } : {}),
+    };
   }
 
   // ---- characters ----
