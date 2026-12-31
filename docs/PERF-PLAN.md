@@ -145,3 +145,9 @@
 - 实测结论（[docs/audit/2026-12-31-perf-workshop-matrix.md](audit/2026-12-31-perf-workshop-matrix.md)）：`deepseek/deepseek-flash` 仍是最佳（轻量 P50 40.3 s / truth P50 17.7 s / 首轮 100%；两章 P50 65.9 s）；openkodo 首轮 67% + P90 78.4 s，opencode-go 较慢，commandcode / auto 冒烟即淘汰。
 - truth 两路并行拆分经真实模型验证无稳定延迟收益（两章 truth P50 25.2 vs 24.4 s；轻量 23.7 vs 22.5 s），tokens 两章 +41%，已回退实验代码，保留单调用。
 - PERF-1 完成；前端提示 30–60 / 60–120 秒与实测一致。
+
+## 进展（第六轮 · PERF-7 实测完成，待决定是否优化）
+
+- 扩展 `scripts/perf-bench.mts` 场景 `end-scene`（本章最后一场 → 场摘要 + 章摘要）与 `end-scene-mid`（同章还有未结束场次 → 仅场摘要）；实测记录 [docs/audit/2026-12-31-perf-end-scene.md](audit/2026-12-31-perf-end-scene.md)。
+- 实测：普通结束等待 **1.87 s**（仅 `summary:scene` 1.87 s）；章末最后一场 **4.41 s**（`summary:scene` 1.19 s + `summary:chapter` 3.21 s 串行）；数据库事务可忽略。
+- 评估：章末停顿明显值得优化但本轮未改运行时代码；首选低风险并行化（场摘要与章摘要无数据依赖，`Promise.all` 预计 4.4 → ~3.2 s，API / `summaryErrors` 语义不变）；后台摘要需改同步响应语义与前端刷新路径，风险更高，后置。

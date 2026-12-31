@@ -1,5 +1,5 @@
 // 真实模型性能基准（默认不联网；需显式 --real 或 PERF_REAL=1）：
-//   npm run perf:bench -- --real [--model deepseek/deepseek-flash] [--scenarios turn,strict,suggestions,summary,wrap-hint,workshop] [--out docs/audit/perf-YYYYMMDD.md]
+//   npm run perf:bench -- --real [--model deepseek/deepseek-flash] [--scenarios turn,strict,suggestions,summary,wrap-hint,end-scene,end-scene-mid,workshop,workshop-arc] [--out docs/audit/perf-YYYYMMDD.md]
 // 使用内存 SQLite，不修改 data/；输出 Markdown 表便于对比优化前后。
 import { writeFileSync } from "node:fs";
 import type { Server } from "node:http";
@@ -9,7 +9,7 @@ import type { LLMAdapter, TokenUsage, OpenAIConfig } from "../packages/server/sr
 interface CallEvent { name: string; ms: number; usage?: TokenUsage; error?: string }
 interface ResultRow { scenario: string; status: string; wallMs: number; detail: string; calls: CallEvent[] }
 
-const ALL_SCENARIOS = ["turn", "strict", "suggestions", "summary", "wrap-hint", "workshop", "workshop-arc"] as const;
+const ALL_SCENARIOS = ["turn", "strict", "suggestions", "summary", "wrap-hint", "end-scene", "end-scene-mid", "workshop", "workshop-arc"] as const;
 type Scenario = typeof ALL_SCENARIOS[number];
 
 function usage(): string {
@@ -19,7 +19,7 @@ function usage(): string {
     "用法：npm run perf:bench -- --real [选项]",
     "  --real                 必须显式提供（或环境变量 PERF_REAL=1）才会调用真实模型",
     "  --model <id>           覆盖主演出 / 场记 / 摘要模型（默认使用当前设置 / .env.local）",
-    "  --scenarios <列表>     turn,strict,suggestions,summary,wrap-hint,workshop,workshop-arc 的子集（默认除两章外全部）",
+    "  --scenarios <列表>     turn,strict,suggestions,summary,wrap-hint,end-scene,end-scene-mid,workshop,workshop-arc 的子集",
     "  --out <file.md>        额外把结果写入 Markdown 文件（不覆盖已有文件）",
     "  -h, --help             显示帮助",
   ].join("\n");
@@ -28,7 +28,7 @@ function usage(): string {
 function parseArgs(argv: string[]): { real: boolean; model?: string; scenarios: Scenario[]; out?: string } {
   let real = process.env.PERF_REAL === "1";
   let model: string | undefined;
-  let scenarios: Scenario[] = ["turn", "strict", "suggestions", "summary", "wrap-hint", "workshop"];
+  let scenarios: Scenario[] = ["turn", "strict", "suggestions", "summary", "wrap-hint", "end-scene", "workshop"];
   let out: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -173,6 +173,10 @@ async function runScenario(scenario: Scenario, cfg: OpenAIConfig): Promise<Resul
   try {
     const setup = await new TurnRunner(repo, llm).runTurn({ scriptId, branchId, sceneId: "s1", speaker: "director", input: "推进时间：让旧码头的雾更浓、更冷，描写灯塔光束停转的异常节奏。", playerView: true });
     if (setup.status !== "ok") return { scenario, status: "setup-" + setup.status, wallMs: 0, detail: JSON.stringify(setup.errors || []), calls: events.slice() };
+    if (scenario === "end-scene-mid") {
+      const ch = repo.listChapters(scriptId)[0]!;
+      repo.addScene(scriptId, { chapterId: ch.id, title: "下一场（未结束）", locationId: "dock", cast: ["rai", "mira"] });
+    }
     ({ server, base } = await startHttp(repo, llm));
     events.length = 0;
     if (scenario === "suggestions") {
@@ -182,6 +186,10 @@ async function runScenario(scenario: Scenario, cfg: OpenAIConfig): Promise<Resul
     if (scenario === "summary") {
       const r = await httpJson(base, "POST", "/api/scripts/" + scriptId + "/scenes/s1/summary", {});
       return { scenario, status: String(r.status), wallMs: r.ms, detail: "chars=" + String(r.json?.summary || r.json?.error || "").length, calls: events.slice() };
+    }
+    if (scenario === "end-scene" || scenario === "end-scene-mid") {
+      const r = await httpJson(base, "POST", "/api/scripts/" + scriptId + "/scenes/s1/end", { decisions: [] });
+      return { scenario, status: String(r.status), wallMs: r.ms, detail: "state=" + String(r.json?.scene?.state ?? r.json?.error ?? "?") + " summaryChars=" + String(r.json?.summary || "").length + " chapterSummaryChars=" + String(r.json?.chapterSummary || "").length + " summaryErrors=" + JSON.stringify(r.json?.summaryErrors || []), calls: events.slice() };
     }
     const r = await httpJson(base, "POST", "/api/scripts/" + scriptId + "/scenes/s1/wrap-hint", {});
     return { scenario, status: String(r.status), wallMs: r.ms, detail: "ready=" + String(r.json?.result?.hint?.ready ?? r.json?.error ?? "?"), calls: events.slice() };

@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · PERF-7 结束本场等待实测
+
+- `scripts/perf-bench.mts` 新增 `end-scene` / `end-scene-mid` 场景（内存库不写 data/，默认不联网，仅 `--real` 调真实模型），用于量测结束本场 HTTP 墙钟与场末 / 章末摘要调用拆解。
+- 真实模型实测（`docs/audit/2026-12-31-perf-end-scene.md`）：`end-scene-mid` **1,874 ms**（`summary:scene` 1,869 ms）；`end-scene` 章末最后一场 **4,411 ms**（`summary:scene` 1,187 ms + `summary:chapter` 3,209 ms 串行 → 占 73%）。数据库事务可忽略。
+- 评估：章末停顿明显，首选低风险并行化（场摘要与章摘要无数据依赖，API / `summaryErrors` 语义不变，预计降至 ~3.2 s）；后台摘要需改响应语义与前端刷新，后置。本轮仅实测，未改运行时代码；PERF-PLAN / ROADMAP 已记录。
+
 ## 2026-12-31 · PERF-1 收尾：模型对比矩阵与 truth 并行拆分评估
 
 - 新增 `scripts/perf-workshop-matrix.mts`（`npm run perf:workshop-matrix -- --real --stage m1|m2|m3`）：固定 3 个 seed（harbor / tender / absurd）、内存库不写 `data/`、默认拒绝联网；记录逐次运行、失败重试、tokens、墙钟与 P50/P90 汇总。
