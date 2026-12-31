@@ -104,186 +104,39 @@
 - 模型选项来自 2026-12-29 对 Magpie `/v1/models` 的实测；密钥字段仅展示「已从本机环境加载（原型不回显）」。
 - 切剧本 / 切场次 / 分支 / 回退 / 结束本场 / 编辑角色等为占位入口（toast）。
 
-## 8. 截图（`shots/`）
+## 8. 原型截图（`shots/`，精选）
 
 - `shots/stage-dark-1440.png` 夜幕主界面（默认右栏收起，1440）
 - `shots/stage-paper-1440.png` 纸页主题（1440）
 - `shots/rail-roles-1440.png` 右栏·角色 Tab（在场卡片与层级徽章）
-- `shots/rail-people-1440.png` 右栏·角色 Tab 下半（其他人物、召回/提升、群像、场末确认条）
-- `shots/rail-lore-1440.png` 右栏·设定 Tab
-- `shots/rail-threads-1440.png` 右栏·线索与事实 Tab
 - `shots/diff-drawer-1440.png` 状态变化抽屉
-- `shots/inspector-1440.png` 上下文检查器（旧版列宽截图，实际以原型为准）
 - `shots/settings-modal-1440.png` 模型与网关弹层
-- `shots/import-modal-1440.png` CCv3 导入弹层
-- `shots/stage-demo-turn-1440.png` 发送演示回合（旧版带右栏截图）
 - `shots/stage-mobile-390.png` 移动端夜幕（390，默认收起右栏）
-- `shots/mobile-nav-390.png` 移动端左侧导航抽屉
-- `shots/mobile-rail-390.png` 移动端右栏活状态抽屉
 
 ## 9. 如何打开
 
 直接双击 `design/prototype/index.html`（`file://`）即可；或在本目录 `python -m http.server 4173` 后访问 `http://127.0.0.1:4173/index.html`。无需构建、无外链资源。
 
-## 10. M1 实测截图（真实 packages/web + Magpie）
+## 10. 精选实测截图（真实应用）
 
-- `shots/m1-app-stage-1440.png` 真实应用默认舞台（种子 2 回合 + 真实 Magpie 回合）
-- `shots/m1-app-rail-1440.png` 右栏人物表（真实数据，含米拉学到的事实/目标）
-- `shots/m1-app-diff-1440.png` 状态变化抽屉（真实回合 7 条操作与证据）
-- `shots/m1-app-inspector-1440.png` 上下文检查器（721/3500、7 段用量、注入文本预览）
-- `shots/m1-app-settings-1440.png` 模型与网关弹层（真实连接测试：5 个模型）
-- `shots/m1-app-after-send-1440.png` UI 发送真实回合并自动打开 diff 抽屉
-- `shots/m1-app-mobile-390.png` 真实应用移动端（390 宽，右栏抽屉与人物表）
+- `shots/m2-library-mode-1440.png` 首页剧本库：类型标签与「全部 / 导演剧本 / 沉浸剧本」筛选、导入剧本包与新建入口
+- `shots/m1-home-cover-1440.png` 首页封面背景图卡片（图片铺满 + 暗色遮罩）
+- `shots/m1-intro-1440.png` 剧本介绍页（Markdown 渲染）
+- `shots/m1-app-stage-1440.png` 真实应用默认舞台（演示回合与状态变化入口）
+- `shots/m2-stream-preview-1440.png` 主演出流式草稿（仅展示，整段校验通过前不入库）
+- `shots/m2-branch-replay-1440.png` 分支与回放：事件时间线、状态预览与新建分支
+- `shots/m2-turn-edit-1440.png` 回合编辑：舞台块编辑、swipe 备选与重算入口
+- `shots/m3-my-view-1440.png` 我的视角 · 雷伊：线索与事实仅显示已知，他人档案隐藏
+- `shots/m3-atmosphere-stage-1440.png` 场景氛围：背景、头像、环境音与状态栏
+- `shots/m3-suggestions-1440.png` 每轮行动建议（2–3 个带代价选项，可填入或直接发送）
+- `shots/m3-director-drafts-1440.png` 动态章节导演：下一场 / 下一章草案编辑与确认
+- `shots/m3-recap-stage-1440.png` 章末第一人称回顾卡片（我的视角）
+- `shots/m3-persona-1440.png` 用户档案（persona）设置
+- `shots/m3-atmosphere-editor-1440.png` 编辑器：场景氛围、背景预设与本机图片设置
+- `shots/m3-monologue-1440.png` 内心独白模式与右栏心声 Tab
+- `shots/m3-auto-done-1440.png` 连续自动演出结束通知（可收尾建议，不自动结束本场）
+- `shots/m4-workshop-result-1440.png` AI 剧本工坊第 2 步：可编辑种子卡、人物候选与隐藏真相
+- `shots/m4-workshop-result-hidden-1440.png` AI 剧本工坊隐藏真相区（PRIVATE / 隔离校验）
+- `shots/m4-workshop-paper-1440.png` AI 剧本工坊纸页主题
 
-### 10.1 首页剧本库与剧本介绍（2026-12-30 追加）
-
-- `shots/m1-home-1440.png` 首页剧本库（卡片、章/场/人物数、内联新建、单击看介绍/双击直接进入）
-- `shots/m1-intro-1440.png` 剧本介绍页（由本机 `.md` 载入并保存的 Markdown 渲染：h1/h2/列表/引用）
-- `shots/m1-editor-intro-1440.png` 编辑剧本资料 → 剧本信息（Markdown 介绍文本域与「载入 Markdown 文件…」）
-- `shots/m1-home-mobile-390.png` / `shots/m1-intro-mobile-390.png` 390 宽移动端首页与介绍页（无横向溢出）
-
-### 10.2 首页封面背景图（2026-12-30 再追加）
-
-- `shots/m1-home-cover-1440.png` 首页卡片使用本机图片封面（图片铺满 + 暗色遮罩保证标题可读；无封面时仍为渐变色块）
-- `shots/m1-editor-cover-1440.png` 编辑剧本资料 → 剧本信息 的「首页封面图片」设置（预览、选择本机图片、从剧本包读取封面、移除封面）
-- `shots/m1-home-cover-mobile-390.png` 390 宽首页有封面卡片（无横向溢出）
-
-### 10.3 我的角色（2026-12-30 再追加）
-
-- `shots/m1-player-1440.png` 右栏雷伊人物卡「我的角色」徽标与说者行金色「我 · 雷伊」、占位文案「以 雷伊 的身份说话或行动……」
-- `shots/m1-player-turn-1440.png` 以「我 · 雷伊」身份发一轮真实 Magpie 回合（Turn 03，AI 只让塞拉斯/米拉对白，无 rai 对白）
-- `shots/m1-editor-player-1440.png` 编辑剧本资料 → 剧本信息 的「我的角色（只有你能扮演）」下拉
-
-### 10.4 M2-1 长程记忆（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m2-scene-summary-1440.png` 编辑剧本资料 → 场：由 OpenKodo 生成的场摘要（来源事件 #1–#2，「重生成场摘要」）
-- `shots/m2-chapter-summary-1440.png` 章页：OpenKodo 生成的章摘要（来源事件 #1–#2）
-- `shots/m2-context-summary-1440.png` 上下文检查器：真实回合注入「本章摘要 110/300」「设定检索 77/500」（FTS5 命中的「海雾」设定）
-
-### 10.5 M2-2 回放 / 分支 / 回合编辑（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m2-branch-replay-1440.png` 分支与回放弹层：事件时间线、事件 #1 的状态预览（雷伊警觉 / 米拉平静 / 塞拉斯惊惧）、新建分支
-- `shots/m2-branch-stage-1440.png` 切换到「支线 A」的舞台：分支基线状态 + 支线独有回合（主线仍保留 2 回合）
-- `shots/m2-turn-edit-1440.png` 编辑回合弹层：舞台块编辑、保存 / 重算按钮、swipe 备选（真实 OpenKodo 生成）与采用入口
-
-### 10.6 M2-3 流式与成本（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m2-stream-preview-1440.png` 主演出流式草稿实时画面（虚线框「主演出流式草稿 · 整段 JSON 校验通过前不入库」，输入保留、底栏「主演出流式生成中…」）
-- `shots/m2-settings-cost-1440.png` 模型与网关弹层：三档 OpenKodo 1214 + 成本与输出限制（max_tokens 4096 / reasoning medium）
-
-### 10.7 M2-4 剧本类型与私有剧本包（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m2-library-mode-1440.png` 首页剧本库：卡片「导演剧本」类型标签、全部 / 导演剧本 / 沉浸剧本筛选与「导入剧本包」入口
-- `shots/m2-script-mode-1440.png` 编辑剧本资料 → 剧本信息：剧本类型选「沉浸剧本（以我的角色为中心）」，说明与 .lspkg 封面读取入口
-- `shots/m2-imported-library-1440.png` 从 .lspkg 导入后的剧本库（共 3 本 · 全部为沉浸剧本）：原剧本与导入副本的封面还原（封面图 / 渐变色块），底部「已导入剧本包：雾港谜案」
-
-### 10.8 M3-1 我的视角 / 导演视角（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m3-my-view-1440.png` 我的视角 · 雷伊：顶栏视角芯片；右栏线索与事实仅显示雷伊已知的事实（1/3）、线索标题无备注；角色 tab 与 banner 过滤
-- `shots/m3-director-view-1440.png` 导演视角 · 全知：线索备注与全部事实恢复、人物档案 / 目标 / 已知恢复、计划中魏斯可见
-- `shots/m3-real-turn-1440.png` 我的视角下用「我 · 雷伊」发出的真实回合（OpenKodo）：`manifest.playerView: true`、8 blocks、status ok
-- `shots/m3-player-diff-1440.png` 本轮状态变化（我的视角）：全部 12 项 diff 中只显示 2 条雷伊「得知事实」（原操作序号 8/12、12/12），标「场记提取 · 2 条操作（我的视角）」
-
-### 10.9 M3-2 第二人称叙述 +「你的」状态变化（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m3-second-person-turn-1440.png` 以「我 · 雷伊」发出的真实回合（OpenKodo）：旁白 / 动作以「你」称呼雷伊（「你的手按上米拉的肋侧时…」），回合按钮「状态变化 · 1」
-- `shots/m3-second-person-diff-player-1440.png` 我的视角下自动打开的状态变化抽屉：3 项中仅显示 1 条「你 得知事实」（原操作 2/3），其余隐藏
-- `shots/m3-second-person-diff-director-1440.png` 导演视角下同一回合：3 条全部显示，涉及「你」的项置顶且 `who=你`（操作 2/3），其余为场记 / 米拉并保持原序
-
-### 10.10 M3-3 每轮「轮到你了」+ 可点选行动（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m3-suggestions-1440.png` 真实回合结束后的行动建议：输入区上方「轮到你了 · 雷伊」+ 3 个带代价选项（绕到灯塔背面… / 留下追问换班习惯… / 让米拉察觉…），每项右侧「发送」，底部「行动建议：开」
-- `shots/m3-suggestions-off-1440.png` 关闭行动建议后的同页：建议条消失、输入框与说者恢复原样、底部「行动建议：关」（localStorage 持久）
-
-### 10.11 M3-4/5 用户 persona 与内心独白（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m3-persona-1440.png` 用户档案（persona）弹层：称呼 小岚 / 名字 阿岚 / 代词 ta / 口头禅 慢慢来，别急 / 雷点 不要叫我老板 / 扮演偏好 轻松悬疑，别太血腥；勾选「导出剧本包时携带用户档案」
-- `shots/m3-monologue-1440.png` 我的视角下的心声模式与右栏「心声 1」Tab：本轮心声 我 · 雷伊（仅你可见）、保存心声 toast；记录「我怀疑塞拉斯在撒谎，钥匙一定不在他身上。」（旧码头 · 时间 · 删除）
-- `shots/m3-monologue-empty-1440.png` 删除心声后的右栏空态（心声 0 条、turns / events 仍 4/4）
-
-### 10.12 M3-7 章末第一人称回顾（2026-12-30；真实 OpenKodo 1214 + Magpie）
-
-- `shots/m3-recap-editor-1440.png` 编辑剧本资料 → 章：第一人称回顾（你的角色视角，仅我的视角可见）· 来源事件 #1–#2，回顾正文（「你带着钟楼黄铜钥匙去了旧码头…」）、重生成章末回顾 / 保存回顾按钮；下方保留 M2 中立的章摘要
-- `shots/m3-recap-stage-1440.png` 我的视角舞台：章头下方「章末回顾 · 你的视角 / 第一章 · 雾港」卡片（重生成后的新回顾文本，以「你」叙述）；切导演视角隐藏
-
-### 10.13 M3-10 场景氛围层（2026-12-30；真实 UI 验收）
-
-- `shots/m3-atmosphere-stage-1440.png` 我的视角舞台：场头背景（内置「海雾码头」SVG data URL 叠加暗色渐变）、`♪ 环境音：开`（开启「夜雨」时 toast + aria-pressed）、角色头像显示在在场 chip / 对白 / 角色卡
-- `shots/m3-atmosphere-editor-1440.png` 编辑器「场」行：场头背景（预览 / 预设下拉「无背景 + 海雾码头 / 夜雨窗灯 / 炉火余温 / 雪原远山」/ 上传图片 / 移除背景）与场次环境音（无环境音 / 海雾风 / 夜雨 / 钟楼低鸣）
-- `shots/m3-atmosphere-avatar-1440.png` 编辑器「人物」Tab：角色头像预览、上传头像 / 立绘、移除头像（本机 PNG 压缩为 JPEG data URL）
-- `shots/m3-atmosphere-transition-1440.png` 重新进入带素材章节时的章 / 场转场覆盖层（章名 / 场名 / 地点 · 时间，背景优先使用章幕背景，1.6s 自动淡出）
-- `shots/m3-atmosphere-mobile-390.png` 移动端 390px：有背景场头 + 环境音按钮在视口内，无横向溢出（scrollWidth 390）
-
-### 10.14 M3-A 动态章节导演（2026-12-30；真实 OpenKudo 1214 + Magpie）
-
-- `shots/m3-director-wrap-hint-1440.png` 我的视角舞台「收尾建议」结果面板：「可考虑收尾 / 第 3/3 次评估 / 收起」+ 理由 + 依据引文 +「结束本场…」按钮与说明（点击只打开结束确认弹层，不自动结束本场；同回合再点返回缓存）
-- `shots/m3-director-drafts-1440.png` 编辑器「动态导演」Tab：草案列表（新「灯塔地窖 · 账本与塔上脚步」AI 草案与「灯塔地窖 · 账本与楼上的脚步声（我改）」已编辑旧稿并存，重抽保留旧稿）+ 下一场草案表单（场次标题 / 所属章 / 地点 / 时间 / 氛围 / 目的 / 入场 / 出场 / 初始在场角色 checkbox / 群像）+ 保存草案修改 / 确认落库为下一场 / 废弃草案
-- `shots/m3-director-chapter-1440.png` 「动态导演」Tab 的下一章草案（真实模型输出「第三章 · 楼梯上的脚步」：章标题 / 目标 / 梗概，可编辑）
-- `shots/m3-director-origin-1440.png` 确认落库后的「场」Tab：新场次来源显示「来源：草案生成（generated）」，既有场次为「来源：手动创建（manual）」
-- `shots/m3-director-generated-stage-1440.png` 关闭编辑器后在舞台切到新生成的场次「灯塔地窖 · 账本与楼上的脚步声（我改）」（进行中，我的视角 · 雷伊，收尾建议按钮可用）
-
-### 10.15 M3 生态 · PNG / CHARX 角色卡（2026-12-30；真实 UI 验收，本地 scripted）
-
-- `shots/m3-cards-export-1440.png` 编辑剧本资料「人物」Tab：雷伊行上传头像（toast「头像已更新」）后新增导出格式下拉（PNG 角色卡 / CHARX 角色卡 / CCv3 JSON）与「导出角色卡」链接
-- `shots/m3-cards-import-png-1440.png` 导入资料弹层：选择独立构造的 PNG 外部规范样例 card-visitor.png → 预览「雾港访客 / PNG（ccv3）」、1 个角色档案 + 1 条设定、导入按钮
-- `shots/m3-cards-import-charx-1440.png` 导入资料弹层：选择 CHARX 样例 card-icon.charx → 预览「带图标的访客 / CHARX（CCv3）」、图标缩略图（56px）、1 条设定、导入按钮
-
-### 10.16 M3 生态打磨（2026-12-30；真实 UI 验收，本地 scripted）
-
-- `shots/m3-polish-stage-1440.png` 舞台：按角色着色开启（米拉蓝 / 雷伊绿 / 塞拉斯粉，名字 / 左边框 / 头像描边），米拉被编辑过的含 `米拉：“**…**”` 对白在展示层清洗为「这个时辰不会有人来码头。你到底在找什么，雷伊？」；输入区快捷指令行（让某人开口 / 推进时间 / 描写环境 / 制造波折 / 透露线索 / 收束本场 / 重生成上回合 / 上下文）
-- `shots/m3-polish-settings-1440.png` 模型与网关弹层「舞台显示（立即生效）」：输出后处理 / 按角色着色两个 checkbox 默认勾选与说明
-- `shots/m3-polish-editor-template-1440.png` 编辑剧本资料 → 剧本信息：演出配置模板行（克制悬疑 / 细腻沉浸 / 快节奏 / 轻松日常 / 黑色电影），点击「细腻沉浸」后文风 / 旁白口吻输入框已填入对应文案
-- `shots/m3-polish-paper-1440.png` 纸页主题下舞台：data-theme=paper、4 条角色着色仍各自不同（color-mix 加深），快捷指令与输入区不变
-
-### 10.17 M3 严格知识模式（2026-12-30；真实 OpenKudo 1214 + Magpie）
-
-- `shots/m3-strict-settings-1440.png` 模型与网关弹层「严格知识模式（实验性）」区：checkbox 已勾选，说明按角色分别调用、只注入该角色 knows 事实 / 自身状态 / 公开正文，成本约 1 次旁白 + 每角色 1 次 + 场记 1 次、全局开关不随剧本包导出
-- `shots/m3-strict-turn-1440.png` 我的视角舞台 Turn 03（沉浸 + 我的角色雷伊）：主演出 3 条旁白 / 动作 + 米拉、塞拉斯各一条对白（无雷伊对白；米拉「我认得一把钥匙，是钟楼的…」、塞拉斯「…门锁的划痕是新的…」），角色着色开启（米拉蓝 / 塞拉斯粉）
-
-### 10.18 M3 连续自动演出（2026-12-30；真实 OpenKudo 1214 + Magpie）
-
-- `shots/m3-auto-setup-1440.png` 舞台输入区「自动演出」→ 连续自动演出设置弹层：最大回合 select（1–5，默认 3）、停止条件「可收尾建议返回可收尾时停止」勾选（默认开）、其他硬停止说明、取消 / 开始自动演出
-- `shots/m3-auto-done-1440.png` 真实模型 1 回合上限完成：弹层结果「已完成 1 回合 / 停止原因：达到最大回合数」与已停止说明
-- `shots/m3-auto-aborted-1440.png` 第二次（上限 3 回合）运行中点击停止：完成当前第 1/3 回合后弹层结果「已完成 1 回合 / 停止原因：用户已停止」，未开始第二回合
-- `shots/m3-auto-stage-1440.png` 关闭弹层后的舞台：新增 Turn 03（输入「自动演出（第 1/1 回合）：…」）、旁白 / 动作 / 对白正常展示
-
-### 10.19 M3 人工评审（固定 10 轮长场景；2026-12-30；真实 OpenKudo 1214）
-
-- 报告：M3 人工评审记录（2026-12-30）（固定 10 轮输入、确定性检查、统计、LLM 辅助评审表、逐轮正文、人工复核记录）
-- 结果：10/10 回合 ok、事件重放一致；确定性检查 一致性 0 / 知识泄露 0 / 文风 0；93 个舞台块、旁白 2116 / 动作 1091 / 对白 1471 字、平均 468 字/回合、对白占比 31%
-- LLM 辅助评审 warn（一致性 88 / 知识 80 / 文风 80）；人工复核：**通过（WARN，非阻断）**——米拉提账本源于固定 Turn 09 输入明确要求（非知识越界）；括号 / 旁白前缀混排为报告 `renderBlocks()` 展示包装假阳性；真实问题为动作 / 比喻重复（齿轮、按肋侧、提灯）与轻微调度 / 旁白补设定，记录为后续打磨项
-- 无 UI 截图（评审为脚本 + Markdown 报告）；脚本 `scripts/m3-review.mts`（内存库 + 临时端口，不改 data、不留服务）
-
-### 10.20 UI 国际化（i18n：中文 / English，2026-12-30；本地 scripted 验收）
-
-- `shots/i18n-en-home-1440.png` 英文首页：语言按钮「中」、`lang=en`、title `Living Stage · Interactive Narrative`、Script Library / Your Scripts / Import script package / ＋ New Script / All / Director script / Immersive script / Scripts: 1 · Showing 1；数据「雾港谜案」保持中文
-- `shots/i18n-en-stage-1440.png` 英文舞台：Director view / Branch / Roll back / Wrap hint / End scene / Ambient sound: Off；快捷指令 Have someone speak / Advance time / Describe environment / Introduce a complication / Reveal a clue / Wrap up this scene / Regenerate last turn / Context；侧栏 Edit Script Details / Export Script Package .lspkg / …；composer hint Injection cap 3500 token · Ctrl + Enter to send · Auto-play；数据「旧码头」保持中文
-- `shots/i18n-en-editor-1440.png` 英文「Script Details」编辑器：9 个 Tab（Script Info / Chapters / Scenes / Dynamic Director / Characters / Location / Lore / Threads / Facts）、场景行标签英文（Source / Scene title / Chapter / Location / Time / Mood / Purpose / Initially present characters / Ensemble / Scene header background / Ambient sound）
-- `shots/i18n-en-settings-1440.png` 英文「Model & Gateway」弹层：Model tiers / Cost & output limits / Interface language / Stage display (applies immediately) / Strict knowledge mode (experimental) / Connection test
-- `shots/i18n-zh-stage-1440.png` 切回中文后的舞台（`lang=zh-CN`、`lsp-lang=zh`、导演视角、快捷指令中文、hint「注入上限 3500 token」、toast 已切换为中文）
-- 词表：`docs/i18n-glossary.md`（与 `i18n-en.ts` 同源，条目随词表同步）；测试 `tests/m3-i18n.test.mts`
-
-### 10.21 M4 剧本工坊设计稿（2026-12-30；设计文档 + 新设计图，未实现）
-
-- 设计文档（五步流程、公开引子与隐藏真相隔离、`playable` 可扮演约束、schema / LLM / API 草案、验收清单与待确认决策）。
-- 设计图：`m4-workshop.html`（**新文件，不覆盖 `index.html`**；单文件、零依赖、离线可打开；原创示例《退潮之后》；5 步 + 抽卡进度层 + 确认弹层；夜幕 / 纸页主题；`EN` 语言示意）。**本轮没有修改 `packages/` 业务代码。**
-- 可点交互（Chromium 真实浏览器验收：1440×900、1024、768、390×844；Console 0 错误、无横向滚动）：
-  - 步骤条 / 上一步 / 主按钮走完 5 步；抽卡进度层可取消 / 自动完成；步骤 1 题材 chips 上限 2、随机点子、规划中的「两章」禁用。
-  - 第 2 屏：公开引子 / 人物公开简介可编辑；重抽公开引子或人物时**保留已编辑字段**并 toast 报告保留数量；隐藏真相为全宽三栏（隐藏事实 / 线索真相 / 人物秘密 + 揭晓节奏），可收起。
-  - 第 3 屏：仅沈砚（`playable`）可选，另 3 位灰置 NPC；「不设置我的角色」切为导演视角并禁用沉浸单选；导演单选 / 恢复与第 4 步、确认弹层、成功页信息联动。
-  - 第 4 屏：标题与第 2 屏双向同步、创建前检查；确认弹层「再想想」留在第 4 步；确认后进入第 5 屏；成功页「进入第一场」等以 toast 示意（不写库、不自动写回合）。
-  - 主题切换：夜幕 ↔ 纸页；移动端底部动作条自动换行、步骤条横向滚动、文本框内容自适应高度。
-- 截图：
-  - `shots/m4-workshop-seed-1440.png` 第 1 屏灵感种子（题材 / 基调 / 篇幅 / 分级 / 输出语言 / 一个念头 + 侧栏说明）
-  - `shots/m4-workshop-drawing-1440.png` 抽卡进行中（4 阶段 + 进度条 + 取消 / 后台继续）
-  - `shots/m4-workshop-result-1440.png` 第 2 屏整页（公开引子 + 人物候选 + 全宽三栏隐藏真相 + 侧栏；去固定底栏遮挡的静态布局拍摄）
-  - `shots/m4-workshop-result-hidden-1440.png` 第 2 屏滚到隐藏真相区域（PRIVATE 密封视觉、公开钩子、校验徽章）
-  - `shots/m4-workshop-cast-1440.png` 第 3 屏我的角色（仅沈砚可选 / NPC 灰置；默认视角与类型单选；切导演视角说明）
-  - `shots/m4-workshop-draft-1440.png` 第 4 屏整页（剧本信息 / 人物与初始状态 / 第一场 / 地点与设定 / 线索与隐藏真相 + 创建前检查；静态布局拍摄）
-  - `shots/m4-workshop-confirm-1440.png` 确认弹层（我的角色 / 默认视角 / 剧本类型 / 第一场 / 来源）
-  - `shots/m4-workshop-done-1440.png` 第 5 屏成功页（未自动写回合说明 / 场景预览 / 进入第一场按钮 / 来源）
-  - `shots/m4-workshop-paper-1440.png` 纸页主题（第 2 屏，比例 / 文字色与夜幕的主题对照）
-  - `shots/m4-workshop-mobile-390.png` 390×844 移动端第 1 屏（顶部换行 / 步骤条横向滚动 / 底部动作条）
-  - `shots/m4-workshop-mobile-result-390.png` 移动端第 2 屏（单列、文本框自适应，无横向溢出）
-  - `shots/m4-workshop-mobile-done-390.png` 移动端第 5 屏成功页
-- 说明：设计图为方案稿而非实现；数据模型 / API 以工坊设计文档为准；§14 已于 2026-12-30 评审定稿（评审记录），进入实现。
+> 其余早期迭代截图已移除；保留以上精选快照。
