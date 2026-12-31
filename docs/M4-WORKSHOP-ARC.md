@@ -191,16 +191,16 @@ MVP 的 `public.openingScene` 单场结构升级为章节数组。草案 `versio
 
 ## 9. 验收标准（实现时）
 
-- [ ] 第 1 步可选两章；选两章后进度层显示 5 段与对应说明，成本提示为 3 次调用；轻量模式行为 / 进度 / 调用次数不变。
-- [ ] 两章抽卡走 `performWorkshopPremise → performWorkshopScenes → performWorkshopTruth`，SSE phase 顺序正确；任一阶段失败只重试该阶段且不落库；缺 `performWorkshopScenes` 且选两章 → 501 可读提示，切轻量仍可用。
-- [ ] 草案 v2 `chapters[]`：2 章 × 2–3 场；引用合法；`beat/arcStage` 枚举；`hidden.ending` 与 `revealPlan` 引用校验；隔离校验覆盖章节 / 场次公开字段与 `ending`。
-- [ ] 重抽锁定：修改章标题 / 场次目标 / 隐藏 ending 后重抽对应区，已编辑字段保留；整卡 / 上一版恢复可用；增删场次后锁与基线正确。
-- [ ] 发布：事务创建 2 章 N 场 + 人物 / 地点 / 设定 / 线索 / 事实 + 初始状态，全部场 `state=open`、0 回合 0 事件；`firstChapterId/firstSceneId` 正确；`workshop.ending/revealPlan` 写入 meta 并映射真实 id；同 `draftId` 幂等。
-- [ ] 我的角色：Step 3 只显示第一场在场的 `playable`；发布后默认我的视角 / 导演视角符合选择；进入舞台默认第一场，左侧显示两章与全部场次可切换。
-- [ ] `.lspkg` 导出导入保留 2 章 N 场与 `workshop.ending/revealPlan`；`source/tags` 等不回归。
-- [ ] 边界：章节 / 场次可见元数据不泄露隐藏真相；`ending` 可达性 warning 生效；隐藏区 / 我的视角不暴露 `ending`（除技术型读取）。
-- [ ] 测试：新增 `tests/m4-workshop-arc.test.mts`（纯函数校验 / 隔离 / playable / 归一化 / 契约；HTTP 3 调用 + SSE phase + 阶段重试；重抽锁；发布 / 幂等 / `.lspkg`；旧 v1 本地草稿转换 / 轻量回归）；`tests/m4-workshop.test.mts` 更新为 v2 轻量 fixture 并保持全绿；i18n 词表测试；`build:web`。
-- [ ] 真实模型冒烟（人工）：固定 3 个 seed（悬疑 / 温情 / 荒诞；中文 / 英文各 1）跑两章抽卡；人工评审两章因果连贯性、场次衔接、章节公开概要是否泄露隐藏、终局真相是否可达、文风与可玩性；输出 `docs/audit/m4-workshop-arc-YYYYMMDD.md`，记录耗时 / token。
+- [x] 第 1 步可选两章；选两章后进度层显示 5 段与对应说明，成本提示为 3 次调用；轻量模式行为 / 进度 / 调用次数不变。
+- [x] 两章抽卡走 `performWorkshopPremise → performWorkshopScenes → performWorkshopTruth`，SSE phase 顺序正确；任一阶段失败只重试该阶段且不落库；缺 `performWorkshopScenes` 且选两章 → 501 可读提示，切轻量仍可用。
+- [x] 草案 v2 `chapters[]`：2 章 × 2–3 场；引用合法；`beat/arcStage` 枚举；`hidden.ending` 与 `revealPlan` 引用校验；隔离校验覆盖章节 / 场次公开字段与 `ending`。
+- [x] 重抽锁定：修改章标题 / 场次目标 / 隐藏 ending 后重抽对应区，已编辑字段保留；整卡 / 上一版恢复可用；增删场次后锁与基线正确。
+- [x] 发布：事务创建 2 章 N 场 + 人物 / 地点 / 设定 / 线索 / 事实 + 初始状态，全部场 `state=open`、0 回合 0 事件；`firstChapterId/firstSceneId` 正确；`workshop.ending/revealPlan` 写入 meta 并映射真实 id；同 `draftId` 幂等。
+- [x] 我的角色：Step 3 只显示第一场在场的 `playable`；发布后默认我的视角 / 导演视角符合选择；进入舞台默认第一场，左侧显示两章与全部场次可切换。
+- [x] `.lspkg` 导出导入保留 2 章 N 场与 `workshop.ending/revealPlan`；`source/tags` 等不回归。
+- [x] 边界：章节 / 场次可见元数据不泄露隐藏真相；`ending` 可达性 warning 生效；隐藏区 / 我的视角不暴露 `ending`（除技术型读取）。
+- [x] 测试：新增 `tests/m4-workshop-arc.test.mts`（纯函数校验 / 隔离 / playable / 归一化 / 契约；HTTP 3 调用 + SSE phase + 阶段重试；重抽锁；发布 / 幂等 / `.lspkg`；旧 v1 本地草稿转换 / 轻量回归）；`tests/m4-workshop.test.mts` 更新为 v2 轻量 fixture 并保持全绿；i18n 词表测试；`build:web`。
+- [x] 真实模型冒烟（人工）：固定 3 个 seed（悬疑 / 温情 / 荒诞；中文 / 英文各 1）跑两章抽卡；人工评审两章因果连贯性、场次衔接、章节公开概要是否泄露隐藏、终局真相是否可达、文风与可玩性；输出 `docs/audit/m4-workshop-arc-YYYYMMDD.md`，记录耗时 / token。**（2026-12-31 补齐：实际执行 3 个中文 seed——海港悬疑 / 山野志怪 / 民国奇谭——全部通过，63–76 秒/次、0 异常，见 `docs/audit/m4-workshop-arc-20261230.md`；未另跑英文 seed。）**
 
 ## 10. 测试计划补充（实现时）
 

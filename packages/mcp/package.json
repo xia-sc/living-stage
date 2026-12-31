@@ -1,0 +1,11 @@
+{
+  "name": "@living-stage/mcp",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "幕间（Living Stage）Authoring Draft MCP server（stdio）",
+  "main": "./src/server.ts",
+  "exports": {
+    ".": "./src/server.ts"
+  }
+}

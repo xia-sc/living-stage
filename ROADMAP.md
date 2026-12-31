@@ -1,6 +1,6 @@
 # 幕间 / Living Stage 路线图
 
-> 更新：2026-12-30。当前：**M1、M2、M3 已完成；M4 剧本工坊 MVP 已完成**（防技术型剧透等仍后置）。M3 已全部完成：M3-1（建议 1 我的视角 / 导演视角）、M3-2（建议 2 第二人称叙述 +「你的」状态变化）、M3-3（建议 3 每轮「轮到你了」+ 可点选行动）、M3-4/5（建议 4/5 用户 persona 与内心独白）、M3-7（建议 7 章末第一人称回顾）、M3-10（建议 10 场景氛围层）、M3-A（动态章节导演）、M3-生态卡（PNG / CHARX 角色卡导入导出）、M3-生态打磨（输出后处理 / 快捷指令 / 演出配置模板 / 主题）、M3-严格知识模式、M3-自动演出、M3-人工评审（固定 10 轮长场景评审）已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。**追加（M3 完成后，2026-12-30）：UI 国际化（中文 / English）已完成，见 DESIGN §20 与 docs/i18n-glossary.md。**
+> 更新：2026-12-31。当前：**M1、M2、M3 已完成；M4 剧本工坊 MVP 已完成；外部 Agent 写剧本（Authoring Draft v1 + Skill + MCP + CLI）已完成**（防技术型剧透等仍后置）。M3 已全部完成：M3-1（建议 1 我的视角 / 导演视角）、M3-2（建议 2 第二人称叙述 +「你的」状态变化）、M3-3（建议 3 每轮「轮到你了」+ 可点选行动）、M3-4/5（建议 4/5 用户 persona 与内心独白）、M3-7（建议 7 章末第一人称回顾）、M3-10（建议 10 场景氛围层）、M3-A（动态章节导演）、M3-生态卡（PNG / CHARX 角色卡导入导出）、M3-生态打磨（输出后处理 / 快捷指令 / 演出配置模板 / 主题）、M3-严格知识模式、M3-自动演出、M3-人工评审（固定 10 轮长场景评审）已完成**（M2-1 长程记忆核心 → M2-2 回放 / 分支 / 回合编辑 → M2-3 流式与成本 → M2-4 剧本类型与私有剧本包）。**M3**：生态与打磨 + 沉浸感与玩家视角（1 → 2 → 3 → 4/5 → 7 → 10）+ 动态章节导演；**M4**：剧本工坊 + 防技术型剧透后置项（产品稳定后，不是明确不做）+ 原有后置。所有讨论已排期（候选段保留设计预案）。设计与规矩见 [DESIGN.md](docs/DESIGN.md) / [AGENTS.md](AGENTS.md)。**追加（M3 完成后，2026-12-30）：UI 国际化（中文 / English）已完成，见 DESIGN §20 与 docs/i18n-glossary.md。**
 
 ## 状态速览
 
@@ -10,7 +10,7 @@
 | M1 可玩闭环 | 舞台 UI + 真实模型网关 + 剧本管理 + CCv3 导入 + 首页剧本库 | **已完成（核心闭环 + 收尾批 + 首页/介绍）；分支/正文编辑/swipe/token 流式移入 M2** |
 | M2 长程记忆与可玩性补齐 | M2-1 摘要/FTS/压缩/模型档位（已完成）→ M2-2 回放/分支/回合编辑（已完成）→ M2-3 流式与成本（已完成）→ M2-4 `mode`/多 JSON 剧本包/导入导出/冒险书 | **M2 已完成（M2-1、M2-2、M2-3、M2-4）** |
 | M3 生态与打磨 | PNG/CHARX、输出后处理、自动演出、严格知识模式、沉浸感与玩家视角（1→2→3→4/5→7→10）、**动态章节导演（原候选 A）** | **已完成（沉浸感建议 1–10、动态章节导演、PNG/CHARX、输出后处理 / 快捷指令 / 演出模板 / 主题、严格知识模式、连续自动演出、人工评审）** |
-| M4 后置 | **剧本工坊（原候选 B，MVP 已完成 2026-12-30）**、**防技术型剧透后置项（产品稳定后；后端视角过滤/隐藏检查器等）**、桌面壳、原生供应商、扩展、语音图像地图、联机 | 工坊 MVP 完成；其余后置 |
+| M4 后置 | **剧本工坊（原候选 B，MVP + 两章完整弧光已完成 2026-12-30）**、**外部 Agent 写剧本（Authoring Draft v1 + Skill + MCP + CLI，已完成 2026-12-31）**、**防技术型剧透后置项（产品稳定后；后端视角过滤/隐藏检查器等）**、桌面壳、原生供应商、扩展、语音图像地图、联机 | 工坊与外部 Agent 写剧本完成；其余后置 |
 
 范围门禁：每一阶段过不了验收不进入下一阶段；不把 M1 做成第二个 ST。
 
@@ -271,3 +271,12 @@ npm run audit:source -- <SillyTavern 仓库路径>
   - **语言切换 UI**：首页 `HomeHeader` 与舞台顶栏新增 `.lang-toggle` 按钮（`EN` / `中`，`aria-label` 切换界面语言）；模型与网关弹层新增「界面语言」select（中文 / English）；`changeLang` 更新运行时语言、App state、localStorage、`documentElement.lang`、`document.title`（`幕间 · Living Stage` / `Living Stage · Interactive Narrative`）并 toast（`Switched to English` / `已切换为中文`）；`useEffect([lang])` 同步文档标题 / lang。`.lang-toggle` 样式加入 `styles.css`。
   - **测试与真实 UI 验收（2026-12-30，本地 scripted 服务、清库）**：`tests/m3-i18n.test.mts`（词表完整性 / 占位符一致 / 非品牌无中文 / 源码 `__t` 字面量 key 全覆盖 / 手动常量覆盖；运行时 zh / en 切换、插值、片段空格与冒号拼接、未知 key 回退、品牌保留）；全量测试通过、tsc、M0 验收、Web 构建、来源审计 0。真实 UI：首页默认 zh（lang=zh-CN、title 幕间、按钮 EN）→ 点 EN（lang=en、title Living Stage · Interactive Narrative、lsp-lang=en、toast Switched to English、首页英文文案、剧本数据保持中文）→ 进入舞台（Director view / Branch / Roll back / Wrap hint / End scene / Ambient sound: Off / 8 个快捷指令英文 / 侧栏英文 / composer hint `Injection cap 3500 token · Ctrl + Enter to send · Auto-play` / placeholder 英文 / 数据标题旧码头保留）→ 编辑器（Script Details，9 个 tab 英文，场景行标签英文）→ 模型与网关（英文 fields，含 Interface language en；select 切回 zh 后整弹层中文、html lang=zh-CN、lsp-lang=zh；再切 en 恢复）→ 舞台顶栏按钮切「中」→ 中文（导演视角 / 快捷指令中文 / hint 注入上限 3500 token / toast 已切换为中文）→ 再切 EN。控制台 0 错误。截图 `design/prototype/shots/i18n-en-home-1440.png`、`i18n-en-stage-1440.png`、`i18n-en-editor-1440.png`、`i18n-en-settings-1440.png`、`i18n-zh-stage-1440.png`。
   - **边界**：不翻译用户数据（剧本 / 角色 / 场次 / 设定内容）、AI 生成正文、后端 API 错误消息；品牌 `幕` / `幕间` 与语言名 `中文` / `English` 保留；不引入第三方 i18n 依赖；语言保存在浏览器 localStorage（不同步到账号 / 剧本包）；仅中 / 英两种；词表以中文原文为 msgid，改中文源文案需同步改 `i18n-en.ts` 与 `docs/i18n-glossary.md`；片段译文依赖前后空格 / 冒号后空格。
+
+## 追加：外部 Agent 写剧本（Authoring Draft + Skill + MCP + CLI，2026-12-31，已完成）
+
+- **目标**：让通用 Agent 能为幕间写剧本并直接导入幕间；方案为「Skill（写作方法）+ Authoring Draft v1（ref 化 JSON 契约）+ 共享纯校验核心 + MCP / CLI 双入口」，理由与备选对比见 [docs/AUTHORING.md](docs/AUTHORING.md)。
+- [x] **Authoring Draft v1 与纯核心**：`packages/engine/src/authoring.ts` 是唯一纯解析 / 校验 / 归一化 / 预览 / 创建计划实现（`parseAuthoringDraft / validateAuthoringDraft / buildAuthoringPreview / materializeAuthoringDraft`）；ref 化、各集合 ref 唯一、未知字段拒绝、`knownByRefs` 省略 / null = 公开、数组 = 受限、`[]` = 无人知道，人物初始 `knows` 自动推导；每场 cast ≥ 1；沉浸必须有我的角色且在第一场 cast；错误返回 `路径: 原因`，warnings 不阻断。
+- [x] **服务端导入**：`packages/server/src/authoring.ts` 按 `ScriptMeta.authoring.draftId` 幂等，调用 `repo.createScript` 单事务导入（0 回合 0 事件、`source: "manual"`，含初始位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / 知识）；HTTP `POST /api/authoring/validate`（不写库）与 `POST /api/authoring/import`（201 新建 / 200 幂等 / 422 校验失败不落库）；`package.ts` 的 `SCRIPT_FIELDS` 含 `authoring`，`.lspkg` 往返保留。
+- [x] **MCP / CLI / Skill**：`packages/mcp/`（`@living-stage/mcp`）零依赖 stdio MCP server（`living_stage_authoring_guide / validate_draft / preview_draft / import_draft / list_scripts / get_script / health`，`LIVING_STAGE_URL` 默认 `http://127.0.0.1:4173`）；`scripts/living-stage-author.mts` 为共用同一 client / 校验器的 CLI（validate / preview / import / guide）；`skills/living-stage-author/` 为 Skill 源（`SKILL.md` + `references/authoring-draft.md` + `references/craft.md` + `examples/example-draft.json`）；`docs/AUTHORING.md` 含端到端使用说明。
+- [x] **测试**：`tests/mx-authoring.test.mts`（解析 / 校验 / 默认值 / 引用 / 预览 / 创建计划、HTTP validate / import / 幂等 / `.lspkg` 往返）、`tests/mx-mcp.test.mts`（JSON-RPC 协议分发、离线工具、服务未启动提示、真实本地服务上的 health / import / 幂等 / list / get）；`npm test` / `typecheck` 通过；来源审计新文件无命中（见 `docs/audit/2026-12-31-st-overlap.md`）。
+- **边界与后续（未做）**：v1 不含封面 / 头像 / 场景背景资产（导入后在编辑器设置），不含回合 / 事件 / 摘要 / 工坊字段，不提供 MCP 更新 / 删除已有剧本工具（刻意避免误删）；后续可选扩展：MCP 增量 patch / 删除工具、草案资产支持、把 MCP 内嵌为服务器 Streamable HTTP 端点、`npm run author:install` 一键安装脚本。

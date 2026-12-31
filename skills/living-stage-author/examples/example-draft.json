@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "draftId": "example-tide-clocktower-v1",
+  "title": "退潮的钟楼",
+  "premise": "退潮后的海港小镇，一座废弃钟楼在无人敲钟的夜里自己响起三声；你受命查明钟声与十年前沉船案的关系。",
+  "intro": "# 退潮的钟楼\n\n雾港的潮水退到最低时，废弃钟楼会自己响三声。镇上的老人说那是给沉船的人报时，年轻人只当是风。\n\n你是刚回到雾港的**林砚**。老邮差周伯把你叫到码头，交给你一封没有署名的旧信——信封上的日期，正是十年前那艘船沉没的那天。\n\n- 预计时长：一次完整的短篇冒险（约 6–10 回合）\n- 类型：海港悬疑 / 山野志怪",
+  "mode": "immersive",
+  "playerCharacterRef": "lin",
+  "tags": ["海港悬疑", "短篇", "沉浸"],
+  "style": "潮湿、克制，多写潮声、盐雾与灯影；悬念靠细节累积，不靠旁白直接揭晓。",
+  "narratorTone": "第二人称旁白为主，冷静而带一点旧事回响。",
+  "rules": [
+    "不主动剧透雾钟真相，让玩家通过调查逐步拼出十年前的夜。",
+    "周伯说话慢、爱用海上的比喻；阿蘅警惕外来人但心软；沈先生从不直接回答问题。",
+    "让每个场景都在『得到新线索』或『付出代价』后收束。"
+  ],
+  "notes": "作者笔记：核心真相是十年前的沉船并非意外，而是周伯为了拖延报时钟而改动潮汐标尺，导致走私船触礁。周伯并非凶手，他一直在等有人问出正确的问题。终局可以在钟楼顶层由玩家选择公开或封存真相。",
+  "locations": [
+    { "ref": "harbor", "name": "旧码头", "description": "退潮时露出一排生锈的系船柱，尽头能看见钟楼的倒影。", "exits": ["inn", "tower"], "conditions": [] },
+    { "ref": "inn", "name": "潮声客栈", "description": "镇上唯一还亮着灯的客栈，柜台后面挂着一张褪色的潮汐表。", "exits": ["harbor"], "conditions": [] },
+    { "ref": "tower", "name": "废弃钟楼", "description": "石阶潮湿，铜钟表面刻着不完整的刻度；顶层有一扇正对海面的窄窗。", "exits": ["harbor"], "conditions": [] }
+  ],
+  "characters": [
+    {
+      "ref": "lin",
+      "name": "林砚",
+      "aliases": ["阿砚"],
+      "tier": "lead",
+      "scope": "script",
+      "lifecycle": "active",
+      "purpose": "玩家的化身：刚从外地回到雾港，对十年前的旧事只有模糊印象。",
+      "profile": {
+        "role": "归乡的调查者",
+        "description": "十年前在雾港长大，沉船案后随家人离开；如今因一封旧信回来。",
+        "personality": "细心、嘴硬、对旧街巷仍有余温。",
+        "speechStyle": "克制，偶尔冒出本地土话。",
+        "privateNotes": "林砚对沉船当夜只有片段记忆：有人在雨里敲钟。"
+      },
+      "relatedThreadRefs": ["letter", "bell"],
+      "initial": {
+        "aliveStatus": "alive",
+        "locationRef": "harbor",
+        "mood": "困惑而戒备",
+        "goals": ["弄清旧信的来历", "查出钟声的来源"],
+        "conditions": [],
+        "inventory": ["没有署名的旧信"],
+        "relationships": [
+          { "targetRef": "zhou", "stance": "friendly", "trust": 25 },
+          { "targetRef": "heng", "stance": "wary", "trust": -10 }
+        ]
+      }
+    },
+    {
+      "ref": "zhou",
+      "name": "周伯",
+      "aliases": ["老周"],
+      "tier": "recurring",
+      "scope": "script",
+      "lifecycle": "active",
+      "purpose": "把玩家引入谜题的人；知道最多，却只肯说一半。",
+      "profile": {
+        "role": "退休邮差",
+        "description": "在雾港送了四十年信，记得每一户人家的门牌和旧事。",
+        "personality": "温和、固执，谈到十年前会沉默。",
+        "speechStyle": "慢条斯理，常用潮水、船和灯的比喻。",
+        "privateNotes": "周伯知道沉船当夜自己在钟楼里动过潮汐标尺；他把旧信寄给林砚，是想让真相有人接着问下去。"
+      },
+      "relatedThreadRefs": ["letter", "bell"],
+      "initial": {
+        "aliveStatus": "alive",
+        "locationRef": "harbor",
+        "mood": "疲惫",
+        "goals": ["试探林砚还记得多少", "不让镇上的旧事再伤到人"],
+        "conditions": ["膝盖旧伤"],
+        "inventory": ["一封没寄出的信", "铜钥匙"],
+        "relationships": [
+          { "targetRef": "lin", "stance": "friendly", "trust": 30 },
+          { "targetRef": "shen", "stance": "wary", "trust": -20 }
+        ]
+      }
+    },
+    {
+      "ref": "heng",
+      "name": "阿蘅",
+      "aliases": [],
+      "tier": "recurring",
+      "scope": "script",
+      "lifecycle": "active",
+      "purpose": "守护钟楼的人；掌握进入钟楼顶层的线索。",
+      "profile": {
+        "role": "潮声客栈掌柜",
+        "description": "三年前回到雾港接手客栈，对钟楼异常固执。",
+        "personality": "直率、护短，害怕钟楼被人乱动。",
+        "speechStyle": "短句，带刺但不刻薄。"
+      },
+      "relatedThreadRefs": ["bell"],
+      "initial": {
+        "aliveStatus": "alive",
+        "locationRef": "inn",
+        "mood": "警惕",
+        "goals": ["阻止外人上钟楼", "查清客栈地窖里为何多出一只旧箱子"],
+        "conditions": [],
+        "inventory": ["客栈钥匙", "一只刻着船号的怀表"],
+        "relationships": [
+          { "targetRef": "lin", "stance": "wary", "trust": -15 },
+          { "targetRef": "zhou", "stance": "friendly", "trust": 20 }
+        ]
+      }
+    },
+    {
+      "ref": "shen",
+      "name": "沈先生",
+      "aliases": ["沈账房"],
+      "tier": "arc",
+      "scope": "chapter",
+      "lifecycle": "active",
+      "purpose": "镇上旧船行的账房；表面配合，实际在掩盖旧账。",
+      "profile": {
+        "role": "旧船行账房",
+        "description": "戴着旧式眼镜，说话总留半句。",
+        "personality": "谨慎、精明。",
+        "speechStyle": "客套，喜欢反问。",
+        "privateNotes": "沈先生手里有当年船行的原始货单，知道船不是意外沉没，但不愿第一个开口。"
+      },
+      "relatedThreadRefs": ["ledger"],
+      "initial": {
+        "aliveStatus": "alive",
+        "locationRef": "inn",
+        "mood": "平静",
+        "goals": ["让旧账永远留在旧账里", "观察林砚到底知道多少"],
+        "conditions": [],
+        "inventory": ["旧船行账本"],
+        "relationships": [
+          { "targetRef": "zhou", "stance": "wary", "trust": -10 }
+        ]
+      }
+    }
+  ],
+  "chapters": [
+    {
+      "ref": "ch1",
+      "title": "第一章 · 三声钟响",
+      "goal": "从旧信与钟声入手，查到钟楼与十年前沉船的关联。",
+      "synopsis": "林砚在退潮的码头收到旧信；钟楼夜半自鸣，客栈与钟楼各自藏着不完整的答案。",
+      "scenes": [
+        {
+          "ref": "s1",
+          "title": "退潮的码头",
+          "locationRef": "harbor",
+          "time": "傍晚 · 退潮",
+          "mood": "潮湿、试探",
+          "goal": "周伯把旧信交给林砚，钟楼在远处响起了第三声。",
+          "entryCondition": "林砚回到雾港，周伯在码头等他。",
+          "exitCondition": "林砚决定去客栈打听，或直接前往钟楼。",
+          "cast": ["lin", "zhou"],
+          "ensemble": ["收网的渔民", "远处收摊的小贩"]
+        },
+        {
+          "ref": "s2",
+          "title": "客栈里的潮汐表",
+          "locationRef": "inn",
+          "time": "入夜",
+          "mood": "紧绷",
+          "goal": "从阿蘅与沈先生口中拼出钟楼与沉船案的关系，并发现潮汐表被人改过。",
+          "entryCondition": "林砚进入潮声客栈并向人打听钟楼。",
+          "exitCondition": "林砚拿到上钟楼的许可或铜钥匙，或与客栈里的人发生冲突。",
+          "cast": ["lin", "heng", "shen"],
+          "ensemble": ["角落里的老水手"]
+        },
+        {
+          "ref": "s3",
+          "title": "钟楼顶层",
+          "locationRef": "tower",
+          "time": "深夜 · 退潮最低时",
+          "mood": "肃静、逼近真相",
+          "goal": "在钟楼顶层验证钟声的机关，让周伯或沈先生不得不说出十年前的真相。",
+          "entryCondition": "林砚进入废弃钟楼并登上顶层。",
+          "exitCondition": "林砚得知沉船真相，并决定公开或封存它。",
+          "cast": ["lin", "zhou", "shen"],
+          "ensemble": ["楼下的潮声与风声"]
+        }
+      ]
+    }
+  ],
+  "lore": [
+    { "ref": "lore-port", "title": "雾港", "content": "一座靠潮汐与旧船行兴起的小港。近年来船行衰落，镇上多数年轻人外出，只剩老人、客栈和一座废弃钟楼。", "keys": ["雾港", "小镇", "海港"], "constant": true },
+    { "ref": "lore-clock", "title": "潮汐钟楼", "content": "钟楼建于旧船行最兴旺的年代，原本用潮汐带动报时钟。十年前沉船案后钟楼停用，铜钟上的刻度也开始与潮汐表对不上。", "keys": ["钟楼", "铜钟", "刻度"], "constant": false }
+  ],
+  "threads": [
+    { "ref": "letter", "title": "没有署名的旧信", "status": "open", "note": "信封上的日期正是沉船当天，字迹像周伯年轻时的笔迹。", "relatedCharacterRefs": ["lin", "zhou"] },
+    { "ref": "ledger", "title": "缺失的货单", "status": "open", "note": "旧船行账本里少了一页，沈先生知道那一页去了哪里。", "relatedCharacterRefs": ["shen"] },
+    { "ref": "bell", "title": "夜半三声钟响", "status": "open", "note": "钟楼没人敲钟，却总在退潮最低时响三声；声音与铜钟刻度有关。", "relatedCharacterRefs": ["zhou", "heng", "lin"] }
+  ],
+  "facts": [
+    { "ref": "fact-home", "content": "林砚十年前在雾港长大，沉船案后离开，如今因旧信回来。", "certainty": 0.95 },
+    { "ref": "fact-ship", "content": "十年前一艘走私船在雾港外触礁，镇上传说是风浪太大。", "certainty": 0.9 },
+    { "ref": "fact-bell", "content": "废弃钟楼在退潮最低时会自己响三声，镇上的老人都听得见。", "certainty": 0.9 },
+    { "ref": "fact-scale", "content": "钟楼的潮汐标尺在沉船当夜被人为改动过，改动者是周伯，他以为那样能让走私船晚些进港。", "certainty": 0.85, "knownByRefs": ["zhou"] },
+    { "ref": "fact-ledger", "content": "旧船行账本缺失的一页记着走私船真实进港时间，沈先生把它藏在了潮声客栈地窖的旧箱子里。", "certainty": 0.8, "knownByRefs": ["shen"] },
+    { "ref": "fact-truth", "content": "沉船不是意外：周伯改动潮汐标尺，是想拖延走私船；阿蘅的旧怀表刻着那艘船的名字，她其实一直在等有人问起。", "certainty": 0.7, "knownByRefs": [] }
+  ]
+}

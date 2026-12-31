@@ -504,3 +504,10 @@ M0 验收实测：20 轮全部成功，单轮最大注入 772/3500 token；重�
 - 本地草稿：`localStorage["lsp-workshop-drafts"]`（≤3 份，含 draft / baseline / previous / myCharacterRef / mode / updatedAt，防抖 500ms，离开确认，发布成功或丢弃清除）；仅本机、无服务端会话。
 - 前端：`packages/web/src/workshop.tsx` + `styles.css` `.ws-*`（夜幕 / 纸页，1440 / 1024 / 768 / 390，`prefers-reduced-motion`）；抽卡进度层（4 阶段、取消 / 后台继续）、隐藏真相密封面板、锁定 / 恢复上一版、检查清单、确认弹层、完成页；编辑器「剧本信息」增 `tags`、「人物」Tab 增 `profile.privateNotes`；新文案全量 `__t` + `i18n-en.ts` + `docs/i18n-glossary.md`。
 - 边界：MVP 固定一章一场、0 回合 0 事件、不生成封面；不防技术型读取（快照 / 检查器仍全量）；公开 / 隐藏是产品与数据边界不是安全边界；真实模型冒烟与人工复核另行执行（§11.2）。
+
+## 23. 外部 Agent 写剧本：Authoring Draft + Skill + MCP（2026-12-31）
+
+- 目标：通用 Agent 为幕间写剧本并直接导入；评估后选择「Skill（写作方法）+ Authoring Draft v1（ref 化 JSON 契约）+ 共享纯校验核心 + MCP / CLI 双入口」，理由与备选方案对比见 [`docs/AUTHORING.md`](AUTHORING.md)。
+- 实现：`packages/engine/src/authoring.ts`（纯解析 / 校验 / 预览 / 创建计划；未知字段拒绝；`knownByRefs` 省略=公开、数组=受限、`[]`=无人知道；每场 cast≥1；沉浸必须有我的角色且在第一场 cast）；`packages/server/src/authoring.ts` + `POST /api/authoring/validate|import`（不写库校验；按 `authoring.draftId` 幂等；`repo.createScript` 单事务、0 回合 0 事件；`ScriptMeta.authoring` 随 `.lspkg` 往返）；`packages/mcp/` 零依赖 stdio MCP server（7 个 `living_stage_*` 工具）；`scripts/living-stage-author.mts` CLI；`skills/living-stage-author/` Skill 源（`SKILL.md` / `references/authoring-draft.md` / `references/craft.md` / `examples/example-draft.json`）。
+- 边界：v1 不写回合 / 事件 / 摘要 / 工坊字段，不支持封面 / 头像 / 场景背景资产（导入后在编辑器设置）；不提供更新 / 删除已有剧本的 MCP 工具（修改用新 `draftId` 再导入一版，由用户在界面取舍）；不防技术型读取，沿用既有本地 API 安全边界。
+- 测试：`tests/mx-authoring.test.mts`、`tests/mx-mcp.test.mts`。

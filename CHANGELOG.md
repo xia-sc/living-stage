@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 外部 Agent 写剧本并导入：Authoring Draft + Skill + MCP + CLI
+
+- **需求**：让通用 Agent 能为幕间写剧本并直接导入幕间；评估方案后落地「一份 Authoring Draft 契约 + 纯校验核心 + Skill / MCP / CLI 三个薄入口」。
+- **改法**：新增 `packages/engine/src/authoring.ts`（v1 草案解析 / 校验 / 默认值 / 引用解析 / 预览 / 创建计划；`knownByRefs` 表达知识分布，人物初始 `knows` 自动推导；未知字段拒绝、每场 cast≥1、沉浸必须有我的角色且在第一场；预览标注隐藏真相 / 作者私记）；`packages/server/src/authoring.ts` 按 `ScriptMeta.authoring.draftId` 幂等并调用 `repo.createScript` 单事务落库（0 回合 0 事件，含初始位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / 知识）；HTTP `POST /api/authoring/validate`、`POST /api/authoring/import`；`ScriptMeta.authoring` 随 `.lspkg` 导出 / 导入保留（`package.ts` 的 `SCRIPT_FIELDS` 加 `authoring`）。新增零依赖 stdio MCP server `packages/mcp/`（`living_stage_authoring_guide / validate_draft / preview_draft / import_draft / list_scripts / get_script / health`，`LIVING_STAGE_URL` 默认 `http://127.0.0.1:4173`）与共用 client 的 CLI `scripts/living-stage-author.mts`（validate / preview / import / guide）；新增 `skills/living-stage-author/`（SKILL.md + 字段参考 + 写作指南 + 可校验示例）与 `docs/AUTHORING.md`；同步 README / AGENTS / DESIGN §23 / 测试 `tests/mx-authoring.test.mts`、`tests/mx-mcp.test.mts`。`npm test` / `typecheck` 通过。
+
 ## 2026-12-30 · M4 剧本工坊「两章 · 完整弧光」
 
 - **需求**：启用第 1 步「两章 · 完整弧光」，从一章一场升级为两章 4–6 场的完整故事弧（起势 → 升级 / 反转 → 高潮 → 收束），含跨章隐藏真相与终局。

@@ -1,0 +1,80 @@
+---
+name: living-stage-author
+description: "Write complete playable scripts for 幕间 (Living Stage), the local AI interactive-narrative app: design chapters, scenes, characters, hidden truth and knowledge distribution as an Authoring Draft (version 1), validate it, and import it directly into 幕间 via MCP tools or the bundled CLI. Use when the user asks to 给幕间写剧本 / 写一个幕间剧本 / 为幕间创作或导入剧本 / create a Living Stage script / 生成可玩的互动叙事剧本 / 把故事做成幕间剧本。"
+---
+
+# 幕间剧本作者（Living Stage Author）
+
+你负责把用户的一个想法（或已有大纲 / 设定）写成一本**可直接在幕间里游玩**的剧本，并导入幕间。
+幕间的玩法是：**章 → 场 → 舞台演出**；章场是给主演出模型看的「场次卡」，不是写死对白的线性小说。
+你只需要交付一个 **Authoring Draft（v1）JSON**；校验通过后一次导入，幕间会生成内部 id、初始状态、事件零记录的新剧本。
+
+开始前先读：
+- `references/authoring-draft.md`（完整字段表、默认值、校验规则、常见错误）
+- `references/craft.md`（怎样写出好玩、可演、不泄底的幕间剧本）
+- `examples/example-draft.json`（一份可通过校验的完整示例，建议先看结构）
+
+## 工具：MCP 优先，CLI 兜底
+
+**如果当前会话有幕间 MCP 工具，优先使用它们：**
+- `living_stage_authoring_guide` — 取精简 schema（没有本地文档时看这个）
+- `living_stage_validate_draft` — 离线校验草案，返回 `ok / errors / warnings / summary / preview`（不写库）
+- `living_stage_preview_draft` — 输出作者侧 Markdown 预览（人物表 / 章场 / 事实知识分布）
+- `living_stage_import_draft` — 校验并事务导入幕间（按 `draftId` 幂等）
+- `living_stage_health` / `living_stage_list_scripts` / `living_stage_get_script` — 检查服务、核对已有剧本与导入结果
+
+**没有 MCP 工具时，在幕间仓库根目录用 CLI（同一套校验器与导入接口）：**
+```bash
+node scripts/living-stage-author.mts validate <draft.json>
+node scripts/living-stage-author.mts preview <draft.json>
+node scripts/living-stage-author.mts import <draft.json> [--url http://127.0.0.1:4173]
+node scripts/living-stage-author.mts guide
+```
+（若不确定仓库路径，先找包含 `packages/server/src/server.ts` 的幕间目录；MCP 配置示例与安装说明见仓库 `docs/AUTHORING.md`。）
+
+**导入需要幕间本地服务运行中**（默认 `http://127.0.0.1:4173`；`npm start` 启动）。
+先用 `living_stage_health` / `curl http://127.0.0.1:4173/api/health` 检查；未启动时请用户启动幕间，或在用户允许下在幕间目录后台运行 `npm start`。不要把密钥写进草案或日志。
+
+## 工作流程
+
+1. **定边界（最多问 1–3 个关键问题，其余用合理默认并说明）**
+   - 想写什么（题材 / 一句话点子 / 已有设定）。
+   - 篇幅：默认短篇 1 章 3 场；可做 2–6 场或 2–3 章。
+   - 类型：默认 `mode: "director"`（导演剧本）；如果用户想要「代入某个角色玩」，用 `"immersive"` 并设 `playerCharacterRef`（该角色必须在第一场 `cast` 中，且建议初始不知道核心真相）。
+   - 如用户没指定，自行决定标题、基调、语言（跟随用户语言）与内容尺度，并在交付时一句话说明。
+
+2. **构思成「可演的剧本」而不是小说**
+   - 写清 `premise`（一句话前提）与 `intro`（公开 Markdown 介绍，**不得剧透隐藏真相**）。
+   - 用 `references/craft.md` 的清单设计：序幕钩子 → 调查 / 冲突 → 转折 → 收束；每场有可观察的 `goal`、`entryCondition`、`exitCondition`。
+   - 人物 4 级：`lead` / `recurring` / `arc` / `bit`；每场 `cast` 写真正在场互动的人（建议 2–4 人），背景人群放 `ensemble`（字符串数组，不是人物）。
+   - 知识分层：`facts[].knownByRefs` 控制谁知道什么——省略/null = 公开事实（所有人物初始知道）；`["ref"]` = 仅这些人知道；`[]` = 无人知道（隐藏真相）。**不要把隐藏真相写进 `intro` 或公开简介**；作者侧秘密写进人物 `profile.privateNotes` 或顶层 `notes`。
+   - 用 `threads`（未结线索）、`lore`（按关键词 / 常驻注入的设定）、`locations`（带 `exits` 的地点）把世界搭起来。
+
+3. **写草案文件**
+   - 存成工作区里的 JSON 文件（如 `drafts/<slug>.json` 或用户指定位置）；`draftId` 用稳定唯一值（如 `<slug>-v1`）。重复导入同一 `draftId` 会幂等返回已有剧本，不会创建第二份。
+   - 所有对象**只使用 schema 允许的字段**（多写未知字段会被拒绝）；引用一律用你自定的 `ref`（不用内部 id，不要写 `turns` / `events`）。
+   - 完整结构见 `references/authoring-draft.md` 与 `examples/example-draft.json`。
+
+4. **校验 → 修正 → 预览（循环到 `ok: true`）**
+   - 调 `living_stage_validate_draft`（或 CLI `validate`）。
+   - 逐条修完 `errors`；`warnings` 是提醒（例如隐藏事实初始无人知道、第一场 cast 含归档 / 昏迷人物、人物未出现在任何场次），逐条判断：合理则保留并在交付时说明，不合理就改。
+   - 看 `preview`（或 `preview` 工具）复核：人物名 / 身份、每场在场者、事实由谁知道是否与你的设计一致。
+
+5. **导入并验证**
+   - 调 `living_stage_import_draft`（或 CLI `import`）。成功返回 `scriptId`、`firstChapterId`、`firstSceneId`、计数与 `warnings`；`status: 201, created: true` 表示新建；`status: 200, created: false` 表示同 `draftId` 已存在（幂等命中）。
+   - 可选用 `living_stage_list_scripts` / `living_stage_get_script` 核对导入结果。
+   - 若导入后发现要改：不要删除用户已有剧本。小幅文字可在幕间界面改；较大改动用新 `draftId` 再导入一版，并告知用户新旧两份的 `scriptId`，由用户决定保留哪份。
+
+6. **交付**
+   - 告诉用户：标题、模式（导演 / 沉浸）、我的角色（如有）、章场人物计数、导入得到的 `scriptId`、草案文件路径、尚未消除的 warnings。
+   - 提示用户打开幕间首页即可看到新剧本并进入第一场。
+   - 不要声称运行了未运行的命令或真实 LLM 演出；只报告实际校验 / 导入结果。
+
+## 硬性约束
+
+- 版权：不要复制或模仿受版权保护的现成作品角色 / 文本；用户的原创设定与公开传说 / 类型惯例可以。
+- 不写内部 id、回合、状态变更事件或数据库操作；只通过 Authoring Draft、校验工具与导入工具工作。
+- 每个场次 `cast` 至少 1 位人物；所有引用（地点 / 人物 / 线索 / 事实 / 章 / 场 / 出口）必须存在且 ref 在各自集合内唯一。
+- `mode: "immersive"` 必须有 `playerCharacterRef`，且它必须在第一场 `cast` 中；导演剧本也可设置我的角色，但同样需在第一场在场。
+- 内容尺度保持用户要求；默认适合一般玩家（可参考工坊的 teen 尺度，不写露骨性内容与极端血腥）。
+- 人物 `initial` 状态 / 关系 / 携带 / 目标 / 事实 `knownByRefs` 都在导入时一次性落成初始状态；后续由幕间演出推进，不在草案里写剧情事件。

@@ -15,6 +15,8 @@ import { seedDemo, demoInput } from "./demo.ts";
 import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary, generateSceneRecap, generateChapterRecap } from "./summaries.ts";
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
+import { parseAuthoringDraft, buildAuthoringPreview } from "../../engine/src/authoring.ts";
+import { importAuthoringDraft, AuthoringImportError } from "./authoring.ts";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
 import { getStrictMode, setStrictMode } from "./strict.ts";
@@ -427,6 +429,24 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
           const r = publishWorkshopDraft(repo, { draft: body.draft, myCharacterRef: body.myCharacterRef as string | null | undefined, mode: body.mode as "immersive" | "director" | undefined, model });
           sendJson(res, r.status, r.result);
         } catch (e) { mapWsErr(e); }
+        return;
+      }
+      throw new HttpError(404, "未知接口");
+    }
+    // ---- 外部 Agent Authoring Draft：离线校验 / 预览 / 事务导入（按 draftId 幂等；不写回合或事件） ----
+    if (seg[1] === "authoring") {
+      if (seg.length === 3 && seg[2] === "validate" && method === "POST") {
+        const body = await readJson(req);
+        if (!("draft" in body)) throw new HttpError(400, "需要 draft");
+        const parsed = parseAuthoringDraft(body.draft);
+        sendJson(res, 200, { ok: parsed.ok, errors: parsed.errors, warnings: parsed.warnings, summary: parsed.summary, preview: parsed.draft ? buildAuthoringPreview(parsed.draft) : "" });
+        return;
+      }
+      if (seg.length === 3 && seg[2] === "import" && method === "POST") {
+        const body = await readJson(req);
+        if (!("draft" in body)) throw new HttpError(400, "需要 draft");
+        try { const r = importAuthoringDraft(repo, body.draft); sendJson(res, r.status, r.result); }
+        catch (e) { if (e instanceof AuthoringImportError) throw new HttpError(e.status, e.message); throw e; }
         return;
       }
       throw new HttpError(404, "未知接口");

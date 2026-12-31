@@ -1,0 +1,51 @@
+// 精简 schema 指南（无 Skill 文件的 MCP 客户端也能从工具获得）；完整说明见 docs/AUTHORING.md 与 skills/living-stage-author/references/。
+export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent）
+
+把一个 JSON 对象交给 living_stage_validate_draft 校验，通过后交给 living_stage_import_draft 直接导入为幕间新剧本。
+不要生成内部 id、回合、事件或状态变更历史——这些由幕间在导入时生成。所有引用用你自定的 ref（字母数字开头，可含 _ -，≤40 字符）。
+
+## 顶层字段
+- version: 1（必填）
+- draftId: 稳定唯一 ID（必填，字母数字开头，可含 . _ : -；重复导入同一 draftId 返回已有剧本，不会重复创建）
+- title, premise: 必填；intro: Markdown 公开介绍；mode: "director"（默认）| "immersive"
+- playerCharacterRef: 我的角色 ref（沉浸剧本必填；必须在第一场 cast 中）
+- tags[], style, narratorTone, rules[], notes（作者笔记）
+
+## locations[]
+- ref(必填), name(必填), description, exits[地点 ref], conditions[]
+- 至少 1 个；场次和人物默认位置都在 locations 内。
+
+## chapters[]（至少 1 章，每章至少 1 场）
+- ref, title(必填), goal, synopsis
+- scenes[]: ref, title(必填), locationRef（缺省为第一个地点）, time, mood, goal, entryCondition, exitCondition,
+  cast[人物 ref，必填且至少 1 位], ensemble[群像描述字符串]
+
+## characters[]（至少 1 位）
+- ref, name(必填), aliases[], tier: lead|recurring|arc|bit（默认 recurring）, scope: script|chapter|scene（默认按 tier）,
+  scopeRef（arc/bit 缺省为第一章/第一场）, lifecycle: planned|active|archived（默认 active）,
+  purpose, profile{role, description, personality, speechStyle, privateNotes, …自由对象},
+  relatedThreadRefs[线索 ref]
+- initial{ aliveStatus: alive|injured|unconscious|dead|missing（默认 alive）, locationRef（缺省第一场地点）, mood,
+  goals[], conditions[], inventory[], relationships[{ targetRef, stance: ally|friendly|neutral|wary|hostile, trust: -100..100 }] }
+
+## lore[]（设定 / 世界书，按关键词或常驻注入）
+- ref, title, content, keys[], constant(boolean)
+
+## threads[]（未结线索）
+- ref, title, status: open|advanced|resolved|abandoned, note, relatedCharacterRefs[]
+
+## facts[]（事实与知识分布）
+- ref, content, certainty: 0..1（默认 0.8）, knownByRefs:
+  - 省略或 null = 所有人物初始都知道（公开事实）
+  - ["角色 ref", …] = 只有列出的人物初始知道
+  - [] = 初始无人知道（隐藏真相，等待演出中发现）
+- 各人物初始 knows 由 facts.knownByRefs 自动推导，不要手写。
+- 隐藏真相不要写进 intro / 公开简介；人物私密档案可放 profile.privateNotes（仅作者侧可见）。
+
+## 校验规则（常见错误）
+- 未知字段会被拒绝（拼写错误直接报错）；引用必须存在且 ref 各自命名空间内唯一。
+- 每个场次 cast 至少 1 人；所有地点 / 人物 / 线索 / 事实引用必须可解析。
+- 沉浸剧本必须有 playerCharacterRef，且该角色必须在第一场 cast 中。
+- 建议先用 living_stage_validate_draft 看 errors / warnings 与 preview，修完再导入。
+推荐内容尺度：1–3 章、每章 2–4 场、3–6 位人物、2–4 个地点、4–8 条事实（至少 1 条受限事实）、2–4 条线索。
+`;

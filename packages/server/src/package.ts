@@ -5,7 +5,7 @@ import { inTransaction } from "./db.ts";
 import { applyOperations, hydrateState, initCharacter, isSafeId, getOwn, type WorldState } from "../../engine/src/state.ts";
 import { validateOperations } from "../../engine/src/validate.ts";
 import type { Repo } from "./repo.ts";
-import type { StageBlock } from "../../engine/src/types.ts";
+import type { ScriptMeta, StageBlock } from "../../engine/src/types.ts";
 import { getPersona, hasPersonaFields, normalizePersona, PERSONA_FIELDS } from "./persona.ts";
 import { normalizeEditedBlocks } from "./turn-edit.ts";
 
@@ -30,7 +30,7 @@ const LIFECYCLES = ["planned", "active", "archived"];
 const ALIVE_STATUSES = ["alive", "injured", "unconscious", "dead", "missing"];
 const STANCES = ["ally", "friendly", "neutral", "wary", "hostile"];
 const THREAD_STATUSES = ["open", "advanced", "resolved", "abandoned"];
-const SCRIPT_FIELDS = ["id", "title", "premise", "intro", "cover", "mode", "playerCharacterId", "style", "narratorTone", "rules", "source", "tags", "workshop"];
+const SCRIPT_FIELDS = ["id", "title", "premise", "intro", "cover", "mode", "playerCharacterId", "style", "narratorTone", "rules", "source", "tags", "workshop", "authoring"];
 
 function sha256(bytes: Uint8Array): string { return createHash("sha256").update(Buffer.from(bytes)).digest("hex"); }
 function newId(prefix: string): string { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
@@ -324,6 +324,17 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     workshopMeta = w;
   }
 
+  let authoringMeta: ScriptMeta["authoring"] | undefined;
+  if (scriptObj.authoring !== undefined) {
+    const a = asObject(scriptObj.authoring, "script.json.authoring");
+    assertKnownFields(a, ["version", "draftId", "importedAt", "notes"], "script.json.authoring");
+    if (a.version !== 1) throw new Error("script.json.authoring.version 不合法");
+    const draftId = asString(a.draftId, "script.json.authoring.draftId", true);
+    const importedAt = a.importedAt === undefined ? undefined : asString(a.importedAt, "script.json.authoring.importedAt");
+    const notes = a.notes === undefined ? undefined : asString(a.notes, "script.json.authoring.notes");
+    authoringMeta = { version: 1, draftId, ...(importedAt !== undefined ? { importedAt } : {}), ...(notes !== undefined ? { notes } : {}) };
+  }
+
   // ---- characters ----
   const charIds = new Set<string>();
   const characters = asArray(readJson("characters.json"), "characters.json").map((raw, i) => {
@@ -587,6 +598,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   if (source) meta.source = source;
   if (scriptTags.length) meta.tags = scriptTags;
   if (workshopMeta) meta.workshop = workshopMeta;
+  if (authoringMeta) meta.authoring = authoringMeta;
   const branchIdMap = new Map<string, string>(); for (const b of branches) branchIdMap.set(b.id, newId("branch"));
   const turnIdMap = new Map<string, string>(); for (const t of turns) turnIdMap.set(t.id, newId("turn"));
   const seqMap = new Map<number, number>();

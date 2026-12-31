@@ -41,6 +41,8 @@ export interface SummaryMeta {
 /** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
 export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
 export interface WorkshopMeta { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean; ending?: { text: string; goal?: string }; revealPlan?: { stage: string; text: string; chapterId?: string; sceneId?: string }[] }
+/** 外部 Agent Authoring Draft 导入记录（不参与游玩；随 .lspkg 导出；draftId 用于导入幂等） */
+export interface AuthoringMeta { version: number; draftId: string; importedAt?: string; notes?: string }
 export interface ScriptMeta {
   id: string; title: string; premise: string; intro?: string;
   /** 首页卡片封面图：png/jpeg/webp/gif 的 base64 data URL（≤2MB）；缺省/空串时用渐变色块 */ cover?: string;
@@ -50,6 +52,7 @@ export interface ScriptMeta {
   /** M4 来源：manual 缺省 / demo 演示 / workshop 剧本工坊（不用 origin，避免与章 / 场 origin 混淆） */ source?: "manual" | "demo" | "workshop";
   /** M4 题材 / 基调标签 */ tags?: string[];
   /** M4 剧本工坊来源记录（不参与游玩；随 .lspkg 导出；draftId 用于发布幂等查重） */ workshop?: WorkshopMeta;
+  /** 外部 Agent Authoring Draft 导入记录（不参与游玩；随 .lspkg 导出；draftId 用于导入幂等） */ authoring?: AuthoringMeta;
 }
 export interface ChapterMeta { id: string; scriptId: string; title: string; goal: string; synopsis: string; state: "open" | "done"; summary: string; summaryMeta?: SummaryMeta | null; /** M3-10 章幕背景（preset:… 或图片 data URL）；空 = 无 */ background?: string; /** M3-A 动态章节导演：来源 manual = 手动创建，generated = 草案确认生成 */ origin?: "manual" | "generated" }
 export interface SceneMeta {
