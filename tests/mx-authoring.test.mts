@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { openDatabase, Repo, createApp } from "../packages/server/src/index.ts";
 import { parseAuthoringDraft, validateAuthoringDraft, previewAuthoringDraft, materializeAuthoringDraft, AUTHORING_VERSION } from "../packages/engine/src/authoring.ts";
+import { AUTHORING_GUIDE } from "../packages/mcp/src/guide.ts";
+import { parseSkillVersion } from "../packages/mcp/src/install.ts";
+import { AUTHORING_SKILL_VERSION } from "../packages/mcp/src/version.ts";
 import type { Server } from "node:http";
 
 const EXAMPLE_PATH = "skills/living-stage-author/examples/example-draft.json";
@@ -53,6 +56,10 @@ test("Authoring Draft ① 示例草案可校验并生成预览；Skill 文件存
   assert.ok(prev.markdown.includes("## 开场（第一场，共 3 块）") && prev.markdown.includes("周伯：你终于回来了"));
   const skill = readFileSync("skills/living-stage-author/SKILL.md", "utf8");
   for (const tool of ["living_stage_validate_draft", "living_stage_import_draft", "living-stage-author.mts"]) assert.ok(skill.includes(tool), "SKILL.md 应引用 " + tool);
+  assert.equal(parseSkillVersion(skill), AUTHORING_SKILL_VERSION, "SKILL.md frontmatter 应带正确版本号");
+  assert.ok(skill.includes("## 版本与升级") && skill.includes("CHANGELOG.md"), "SKILL.md 应说明版本与升级方法");
+  assert.ok(AUTHORING_GUIDE.includes("Skill v" + AUTHORING_SKILL_VERSION), "MCP guide 应带 Skill 版本号");
+  assert.ok(readFileSync("skills/living-stage-author/CHANGELOG.md", "utf8").includes("## 1.1.0"));
 });
 
 test("Authoring Draft ② 校验错误清晰：未知字段 / 引用缺失 / 重复 ref / cast 为空 / 沉浸必须我的角色在第一场", () => {

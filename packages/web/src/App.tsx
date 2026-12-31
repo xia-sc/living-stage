@@ -311,6 +311,13 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const agentClientList: AuthorInstallClient[] = ["opencode", "claude", "cursor", "dsh", "magpie"];
   const agentClientLabels: Record<AuthorInstallClient, string> = { opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor", dsh: "DeepSeek Harness (dsh)", magpie: "Magpie" };
   const skillStatusLabel = (s: string) => s === "installed" ? __t("已安装") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未安装") : __t("不适用");
+  const skillVersionSuffix = (sk: { status: string; version?: string | null; latestVersion?: string }) => {
+    if (sk.status === "not-supported") return "";
+    if (sk.status === "outdated" && sk.version && sk.latestVersion && sk.version !== sk.latestVersion) return " · v" + sk.version + " → v" + sk.latestVersion;
+    if (sk.status === "installed") return sk.version ? " · v" + sk.version : "";
+    return sk.latestVersion ? " · " + __t("最新 v{0}", [sk.latestVersion]) : "";
+  };
+  const outdatedSkillClients = agentStatus ? agentClientList.filter(c => agentStatus.clients[c].skill.status === "outdated") : [];
   const mcpStatusLabel = (s: string) => s === "configured" ? __t("已配置") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未配置") : __t("配置错误");
   async function installAgentConfig() {
     const clients = agentClientList.filter(c => agentClients[c]);
@@ -499,8 +506,15 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
               ))}
             </div>
             <div style={{ marginTop: "8px" }}><button className="btn primary" type="button" disabled={agentInstalling} onClick={() => void installAgentConfig()}>{agentInstalling ? __t("写入中…") : __t("安装 / 更新 Skill 与 MCP 配置")}</button></div>
-            <div className="help">{__t("会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。dsh 写入 ~/.dsh/profiles/*/cordis.patch.yml；magpie 通过本机 magpie CLI 写入 Library 与同步。")}</div></div>
+            <div className="help">{__t("会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。dsh 写入 ~/.dsh/profiles/*/cordis.patch.yml；magpie 通过本机 magpie CLI 写入 Library 与同步。")}</div>
+            {agentStatus?.skillVersion ? <div className="help">{__t("当前 Skill 版本：v{0}；更新后请重启 Agent 会话；旧草案无需迁移。", [agentStatus.skillVersion])}</div> : null}</div>
           <div className="field"><span className="flabel">{__t("安装状态")}</span>
+            {outdatedSkillClients.length ? (
+              <div className="agent-upgrade" role="status">
+                <strong>{__t("检测到旧版 Skill（{0} 个客户端）", [String(outdatedSkillClients.length)])}</strong>
+                <span>{__t("最新版本 v{0}。请点上方「安装 / 更新 Skill 与 MCP 配置」，或在幕间仓库运行 npm run author:install -- --skills-only，然后重启 Agent 会话。旧草案无需迁移；新版新增可选开场 opening 字段，详见 skills/living-stage-author/CHANGELOG.md。", [agentStatus?.skillVersion || ""])}</span>
+              </div>
+            ) : null}
             {agentLoading && !agentStatus ? <div className="rail-empty"><span className="spinner" aria-hidden="true"></span> {__t("读取安装状态…")}</div> : null}
             {agentStatus ? (
               <div className="agent-status">
@@ -508,7 +522,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                   const st = agentStatus.clients[c];
                   return (
                     <div className="agent-client" key={c}>
-                      <div className="agent-client-head"><strong>{agentClientLabels[c]}</strong><span>{__t("Skill：{0}", [skillStatusLabel(st.skill.status)])}</span><span>{__t("MCP：{0}", [mcpStatusLabel(st.mcp.status)])}</span></div>
+                      <div className="agent-client-head"><strong>{agentClientLabels[c]}</strong><span>{__t("Skill：{0}", [skillStatusLabel(st.skill.status) + skillVersionSuffix(st.skill)])}</span><span>{__t("MCP：{0}", [mcpStatusLabel(st.mcp.status)])}</span></div>
                       {st.skill.path ? <div className="agent-path">{st.skill.path}</div> : null}
                       <div className="agent-path">{st.mcp.path}{st.mcp.error ? " — " + st.mcp.error : ""}</div>
                     </div>

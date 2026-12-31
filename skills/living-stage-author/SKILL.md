@@ -1,5 +1,6 @@
 ---
 name: living-stage-author
+version: 1.1.0
 description: "Write complete playable scripts for 幕间 (Living Stage), the local AI interactive-narrative app: design chapters, scenes, characters, hidden truth and knowledge distribution as an Authoring Draft (version 1), validate it, and import it directly into 幕间 via MCP tools or the bundled CLI. Use when the user asks to 给幕间写剧本 / 写一个幕间剧本 / 为幕间创作或导入剧本 / create a Living Stage script / 生成可玩的互动叙事剧本 / 把故事做成幕间剧本。"
 ---
 
@@ -75,6 +76,12 @@ node scripts/living-stage-author.mts guide
    - 告诉用户：标题、模式（导演 / 沉浸）、我的角色（如有）、章场人物计数、导入得到的 `scriptId`、草案文件路径、尚未消除的 warnings。
    - 提示用户打开幕间首页即可看到新剧本并进入第一场；若写了 `opening`，进入第一场会直接看到作者开场（可点「编辑正文」修改）；若没写，也可以点「AI 写开场」或自己写第一句。
    - 不要声称运行了未运行的命令或真实 LLM 演出；只报告实际校验 / 导入结果。
+
+## 版本与升级
+
+- 当前 Skill 版本：**1.1.0**（变更与迁移见本目录 `CHANGELOG.md`）。
+- 如果用户说「Skill 需更新 / 旧版」，或你在幕间「设置 → 外部 Agent」看到某个客户端 Skill 处于「需更新」：让用户点「安装 / 更新 Skill 与 MCP 配置」，或在幕间仓库运行 `npm run author:install -- --skills-only`（可加 `--clients opencode,claude,dsh,magpie`），然后重启 Agent 会话。MCP guide 由幕间服务提供，更新代码后需重启 `npm start`。
+- 迁移：1.0 → 1.1 无破坏性变更。已有草案无需改动即可继续校验 / 导入；新版新增可选第一场 `opening`（作者开场），旧草案没有开场时导入为 0 回合，玩家仍可在界面点「AI 写开场」或自己写第一句；想补开场就加顶层 `opening[]` 并（如需已导入剧本）用 `living_stage_update_imported_script` 更新（须用户确认）。
 
 ## 硬性约束
 

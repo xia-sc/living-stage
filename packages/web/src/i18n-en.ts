@@ -1437,4 +1437,8 @@ export const EN_MESSAGES: Record<string, string> = {
   "AI 开场已生成 · 可点「编辑正文」修改或生成备选": "AI opening generated · use Edit text to revise or generate alternatives",
   "AI 开场": "AI opening",
   "作者开场": "Author opening",
+  "最新 v{0}": "Latest v{0}",
+  "当前 Skill 版本：v{0}；更新后请重启 Agent 会话；旧草案无需迁移。": "Current Skill version: v{0}; restart Agent sessions after updating; existing drafts need no migration.",
+  "检测到旧版 Skill（{0} 个客户端）": "Outdated Skill detected ({0} clients)",
+  "最新版本 v{0}。请点上方「安装 / 更新 Skill 与 MCP 配置」，或在幕间仓库运行 npm run author:install -- --skills-only，然后重启 Agent 会话。旧草案无需迁移；新版新增可选开场 opening 字段，详见 skills/living-stage-author/CHANGELOG.md。": "Latest version v{0}. Click 'Install / update Skill and MCP config' above, or run npm run author:install -- --skills-only in the Living Stage repo, then restart Agent sessions. Existing drafts need no migration; the new version adds an optional opening field (see skills/living-stage-author/CHANGELOG.md).",
 };

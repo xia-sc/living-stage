@@ -32,7 +32,7 @@
                     └─────────────────────────┘
 ```
 
-- **Skill 负责“写得好”**：教 Agent 幕间的章 / 场 / 人物表 / 知识分布 / 隐藏真相 / 场次卡设计，以及校验–修正–导入的流程。Skill 源文件在 `skills/living-stage-author/`（`SKILL.md` + `references/authoring-draft.md` + `references/craft.md` + `examples/example-draft.json`）。
+- **Skill 负责“写得好”**：教 Agent 幕间的章 / 场 / 人物表 / 知识分布 / 隐藏真相 / 场次卡设计，以及校验–修正–导入的流程。Skill 源文件在 `skills/living-stage-author/`（`SKILL.md` + `references/authoring-draft.md` + `references/craft.md` + `examples/example-draft.json` + `CHANGELOG.md`）；`SKILL.md` frontmatter 带 `version`，幕间「设置 → 外部 Agent」会显示已安装版本并对旧版提示更新，迁移见 Skill `CHANGELOG.md`（1.0 → 1.1 旧草案无需迁移）。
 - **MCP 负责“写得对、导得进”**：把校验 / 预览 / 导入 / 更新 / 删除 / 查剧本暴露成有 schema 的工具，Agent 不必手拼 curl 或猜字段。
 - **CLI 是可移植兜底**：与 MCP 共用同一个 client 和校验器；没有 MCP 支持的宿主（只要能跑命令）照样走完整流程。
 - **Authoring Draft v1** 是 Agent 写的唯一产物：ref 化、无内部 id、无事件 / 回合（可选顶层 `opening` 由幕间导入为作者开场第一回合）；导入时由 server 翻译成内部 id 并一次性写入，失败不产生半成品，重复导入按 `draftId` 幂等。

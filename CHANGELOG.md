@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · Authoring Skill 版本号、旧版提醒与迁移说明
+
+- `skills/living-stage-author/SKILL.md` frontmatter 新增 `version: 1.1.0`；新增 `skills/living-stage-author/CHANGELOG.md` 记录 1.0.0 → 1.1.0（opening 可选字段、无破坏性迁移、更新方法）；`packages/mcp/src/version.ts` 常量与 guide / CLI（`version` 命令）共用，测试校验同步。
+- 安装器 `parseSkillVersion` 解析 SKILL.md 版本；`installAuthoring` / `inspectAuthoringInstall` 返回 `skillVersion` 与每客户端 `skill.version` / `latestVersion`，更新动作附 `v<旧> → v<新>` note。
+- 设置 → 外部 Agent：状态显示已安装版本 / 需更新版本，检测到旧版时显示提醒（含「安装 / 更新」与 `npm run author:install -- --skills-only` 两种方法、重启会话、旧草案无需迁移、CHANGELOG 指引）；`agentStatus.skillVersion` 展示当前版本。
+- 新文案同步 `i18n-en.ts` / `docs/i18n-glossary.md`；`docs/AUTHORING*.md`、AGENTS、CHANGELOG 同步；`mx-install` / `mx-authoring` 测试补充版本与升级断言；`build:web` 已更新。
+
 ## 2026-12-31 · Authoring Draft 支持作者开场（Skill / MCP / 导入引导）
 
 - Authoring Draft v1 顶层新增可选 `opening[]`（≤12 块，每块 `kind: narration|action|dialogue` + `text`；对白 `characterRef` 必须在第一场 cast 且不能是 `playerCharacterRef`）；`parseAuthoringDraft` 校验 / 归一化 / 预览显示开场 / `materializeAuthoringDraft` 映射人物 id。

@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { validateDraftLocal, importDraftHttp, updateDraftHttp, deleteImportedScriptHttp } from "../packages/mcp/src/client.ts";
 import { AUTHORING_GUIDE } from "../packages/mcp/src/guide.ts";
+import { AUTHORING_SKILL_VERSION } from "../packages/mcp/src/version.ts";
 
 function usage(): string {
   return [
@@ -20,6 +21,7 @@ function usage(): string {
     "  node scripts/living-stage-author.mts update <scriptId> <draft.json> --confirm [--url http://127.0.0.1:4173]",
     "  node scripts/living-stage-author.mts delete <scriptId> --confirm [--url http://127.0.0.1:4173]",
     "  node scripts/living-stage-author.mts guide",
+    "  node scripts/living-stage-author.mts version",
     "",
     "更新 / 删除为破坏性操作，必须加 --confirm（表示用户已知情并同意）。",
     "环境变量：LIVING_STAGE_URL（默认 http://127.0.0.1:4173）",
@@ -56,6 +58,7 @@ async function main(): Promise<number> {
   }
   if (!cmd || cmd === "-h" || cmd === "--help" || cmd === "help") { console.log(usage()); return cmd ? 0 : 1; }
   if (cmd === "guide") { console.log(AUTHORING_GUIDE); return 0; }
+  if (cmd === "version" || cmd === "--version" || cmd === "-v") { console.log("living-stage-author skill v" + AUTHORING_SKILL_VERSION); return 0; }
   if (!["validate", "preview", "import", "update", "delete"].includes(cmd)) { console.error("未知命令：" + cmd + "\n\n" + usage()); return 1; }
 
   if (cmd === "update") {

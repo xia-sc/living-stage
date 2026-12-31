@@ -961,3 +961,6 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .tier-row.model-assign { display: grid; grid-template-columns: 96px minmax(90px, 0.7fr) minmax(0, 1fr); gap: 8px; align-items: center; }
 .tier-row.model-assign > .tier-name { min-width: 0; }
 @media (max-width: 720px) { .tier-row.model-assign { grid-template-columns: 1fr; } }
+
+.agent-upgrade { margin: 0 0 10px; padding: 9px 11px; border: 1px dashed var(--accent); border-radius: 10px; background: rgba(202, 138, 4, .08); display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+.agent-upgrade strong { color: var(--accent-2); font-size: 12px; }

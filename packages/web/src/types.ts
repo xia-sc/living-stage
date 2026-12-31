@@ -35,11 +35,12 @@ export interface UiPreferences { theme: "night" | "paper"; lang: "zh" | "en"; su
 export type AuthorInstallClient = "opencode" | "claude" | "cursor" | "dsh" | "magpie";
 export interface AuthoringInstallAction { client: AuthorInstallClient; kind: "skill" | "mcp"; path: string; action: "created" | "updated" | "unchanged" | "skipped"; note?: string }
 export interface AuthoringInstallClientStatus {
-  skill: { path: string | null; status: "installed" | "outdated" | "missing" | "not-supported" };
+  skill: { path: string | null; status: "installed" | "outdated" | "missing" | "not-supported"; version?: string | null; latestVersion?: string };
   mcp: { path: string; status: "configured" | "outdated" | "missing" | "error"; error?: string };
 }
 export interface AuthoringInstallStatus {
   clients: Record<AuthorInstallClient, AuthoringInstallClientStatus>;
+  skillVersion?: string;
   baseUrl: string; mcpUrl: string; transport: "http" | "stdio"; scope: "user" | "project";
   serverPath: string; skillSource: string;
 }

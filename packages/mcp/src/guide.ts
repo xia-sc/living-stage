@@ -1,5 +1,6 @@
 // 精简 schema 指南（无 Skill 文件的 MCP 客户端也能从工具获得）；完整说明见 docs/AUTHORING.md 与 skills/living-stage-author/references/。
-export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent）
+import { AUTHORING_SKILL_VERSION } from "./version.ts";
+export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent · Skill v${AUTHORING_SKILL_VERSION}）
 
 把一个 JSON 对象交给 living_stage_validate_draft 校验，通过后交给 living_stage_import_draft 直接导入为幕间新剧本。
 不要生成内部 id、回合、事件或状态变更历史——这些由幕间在导入时生成（唯一例外：顶层 opening 可选数组用来写第一场开场，导入时自动落为第一回合，无状态事件）。所有引用用你自定的 ref（字母数字开头，可含 _ -，≤40 字符）。

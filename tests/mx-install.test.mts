@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { installAuthoring, inspectAuthoringInstall, buildMcpEntry, buildDshManagedBlock, buildMagpieMcpEntry, ALL_CLIENTS, DEFAULT_BASE_URL, SKILL_NAME, MCP_SERVER_NAME, MAGPIE_AGENTS } from "../packages/mcp/src/install.ts";
+import { installAuthoring, inspectAuthoringInstall, buildMcpEntry, buildDshManagedBlock, buildMagpieMcpEntry, parseSkillVersion, ALL_CLIENTS, DEFAULT_BASE_URL, SKILL_NAME, MCP_SERVER_NAME, MAGPIE_AGENTS } from "../packages/mcp/src/install.ts";
+import { AUTHORING_SKILL_VERSION } from "../packages/mcp/src/version.ts";
 
 function tempDir(t: { after: (fn: () => unknown) => void }): string {
   const dir = mkdtempSync(join(tmpdir(), "ls-author-install-"));
@@ -17,6 +18,8 @@ test("Install ① 用户级默认安装：opencode / claude 复制 Skill，三�
   const root = tempDir(t); const home = join(root, "home"); mkdirSync(home, { recursive: true });
   const report = installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot, clients: ["opencode", "claude", "cursor"] });
   assert.equal(report.transport, "http"); assert.equal(report.scope, "user"); assert.equal(report.dryRun, false);
+  assert.equal(report.skillVersion, AUTHORING_SKILL_VERSION);
+  assert.equal(parseSkillVersion(readFileSync(join(repoRoot, "skills", SKILL_NAME, "SKILL.md"), "utf8")), AUTHORING_SKILL_VERSION, "SKILL.md frontmatter version 应与 AUTHORING_SKILL_VERSION 一致");
   assert.equal(report.mcpUrl, DEFAULT_BASE_URL + "/mcp");
   assert.equal(report.actions.length, 6);
   const by = (client: string, kind: string) => report.actions.find(a => a.client === client && a.kind === kind)!;
@@ -163,7 +166,10 @@ test("Install ⑦ 设置界面 API：GET 状态 / POST 写入（注入临时 hom
   assert.equal(g0.status, 200, g0.text);
   assert.equal(g0.json.transport, "http"); assert.equal(g0.json.scope, "user");
   assert.equal(g0.json.mcpUrl, base + "/mcp");
+  assert.equal(g0.json.skillVersion, AUTHORING_SKILL_VERSION);
   assert.equal(g0.json.clients.opencode.skill.status, "missing");
+  assert.equal(g0.json.clients.opencode.skill.version, null);
+  assert.equal(g0.json.clients.opencode.skill.latestVersion, AUTHORING_SKILL_VERSION);
   assert.equal(g0.json.clients.opencode.mcp.status, "missing");
   assert.equal(g0.json.clients.cursor.skill.status, "not-supported");
   assert.ok(String(g0.json.serverPath).endsWith(join("packages", "mcp", "src", "server.ts")));
@@ -172,6 +178,8 @@ test("Install ⑦ 设置界面 API：GET 状态 / POST 写入（注入临时 hom
   assert.equal(p1.status, 200, p1.text);
   assert.equal(p1.json.install.actions.length, 6);
   assert.equal(p1.json.status.clients.opencode.skill.status, "installed");
+  assert.equal(p1.json.status.clients.opencode.skill.version, AUTHORING_SKILL_VERSION);
+  assert.equal(p1.json.status.clients.opencode.skill.latestVersion, AUTHORING_SKILL_VERSION);
   assert.equal(p1.json.status.clients.opencode.mcp.status, "configured");
   assert.equal(p1.json.status.clients.claude.mcp.status, "configured");
   assert.equal(p1.json.status.clients.cursor.mcp.status, "configured");
@@ -196,10 +204,20 @@ test("Install ⑦ 设置界面 API：GET 状态 / POST 写入（注入临时 hom
   const oc2 = JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8"));
   assert.equal(oc2.mcp.servers[MCP_SERVER_NAME].type, "local");
   assert.ok(Array.isArray(oc2.mcp.servers[MCP_SERVER_NAME].command));
-  // 修改 skill 文件 → outdated
-  writeFileSync(join(home, ".config", "opencode", "skills", SKILL_NAME, "SKILL.md"), "modified", "utf8");
+  // 模拟旧版 Skill（v1.0.0）→ 状态显示 outdated + 旧版 / 最新版本号；安装后提示迁移与版本变化
+  writeFileSync(join(home, ".config", "opencode", "skills", SKILL_NAME, "SKILL.md"), "---\nname: living-stage-author\nversion: 1.0.0\n---\nold", "utf8");
   const g2 = await call("GET", "/api/authoring/install/status?transport=stdio");
   assert.equal(g2.json.clients.opencode.skill.status, "outdated");
+  assert.equal(g2.json.clients.opencode.skill.version, "1.0.0");
+  assert.equal(g2.json.clients.opencode.skill.latestVersion, AUTHORING_SKILL_VERSION);
+  const p4 = await call("POST", "/api/authoring/install", { clients: ["opencode"], transport: "stdio", skillOnly: true });
+  assert.equal(p4.status, 200, p4.text);
+  const upAction = p4.json.install.actions.find((a: any) => a.kind === "skill")!;
+  assert.equal(upAction.action, "updated");
+  assert.equal(upAction.note, "v1.0.0 → v" + AUTHORING_SKILL_VERSION);
+  assert.equal(p4.json.install.skillVersion, AUTHORING_SKILL_VERSION);
+  assert.equal(p4.json.status.clients.opencode.skill.status, "installed");
+  assert.equal(p4.json.status.clients.opencode.skill.version, AUTHORING_SKILL_VERSION);
   // 非法参数
   assert.equal((await call("GET", "/api/authoring/install/status?transport=bad")).status, 400);
   assert.equal((await call("POST", "/api/authoring/install", { transport: "bad" })).status, 400);

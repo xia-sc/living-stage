@@ -49,6 +49,7 @@ export interface InstallAction {
 }
 export interface InstallReport {
   actions: InstallAction[];
+  skillVersion: string;
   baseUrl: string;
   mcpUrl: string;
   transport: "http" | "stdio";
@@ -84,6 +85,17 @@ function dirsEqual(src: string, dest: string): boolean {
 function normalizeBaseUrl(raw?: string): string { return (raw || DEFAULT_BASE_URL).replace(/\/+$/, "") || DEFAULT_BASE_URL; }
 function serverFilePath(repoRoot: string): string { return resolve(repoRoot, "packages", "mcp", "src", "server.ts"); }
 function skillSourceDir(repoRoot: string): string { return resolve(repoRoot, "skills", SKILL_NAME); }
+
+/** 从 SKILL.md 的 YAML frontmatter 读取 version 字段（缺失 / 非法返回 null）。 */
+export function parseSkillVersion(text: string): string | null {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text || ""));
+  if (!m) return null;
+  const vm = /^version:\s*(.+?)\s*$/m.exec(m[1]!);
+  return vm ? vm[1]!.trim().replace(/^["']|["']$/g, "") || null : null;
+}
+function readSkillVersion(dir: string): string | null {
+  try { return parseSkillVersion(readFileSync(join(dir, "SKILL.md"), "utf8")); } catch { return null; }
+}
 
 function skillDest(client: InstallClient, scope: "user" | "project", home: string, projectRoot: string): string | null {
   if (client === "opencode") return scope === "project" ? join(projectRoot, ".opencode", "skills", SKILL_NAME) : join(home, ".config", "opencode", "skills", SKILL_NAME);
@@ -284,15 +296,15 @@ function readMagpieLibrary(home: string): Record<string, unknown> | null {
   if (!isObj(parsed)) throw new Error("magpie library.json 顶层不是对象：" + file);
   return parsed;
 }
-function inspectMagpieSkill(home: string, skillSrc: string): ClientInstallStatus["skill"] {
+function inspectMagpieSkill(home: string, skillSrc: string, latestVersion: string): ClientInstallStatus["skill"] {
   const dest = magpieLibrarySkillDir(home);
   try {
     const lib = readMagpieLibrary(home);
     const skills = lib && Array.isArray(lib.skills) ? lib.skills : [];
     const has = skills.some(x => isObj(x) && x.name === SKILL_NAME);
-    if (!has || !existsSync(dest)) return { path: dest, status: "missing" };
-    return { path: dest, status: dirsEqual(skillSrc, dest) ? "installed" : "outdated" };
-  } catch { return { path: dest, status: "missing" }; }
+    if (!has || !existsSync(dest)) return { path: dest, status: "missing", version: null, latestVersion };
+    return { path: dest, status: dirsEqual(skillSrc, dest) ? "installed" : "outdated", version: readSkillVersion(dest), latestVersion };
+  } catch { return { path: dest, status: "missing", version: null, latestVersion }; }
 }
 function inspectMagpieMcp(home: string, opts: { transport: "http" | "stdio"; baseUrl: string; repoRoot: string }): ClientInstallStatus["mcp"] {
   const path = magpieLibraryJsonPath(home);
@@ -313,7 +325,8 @@ function runMagpie(runner: MagpieRunner, args: string[]): MagpieRunResult {
 function installMagpie(client: InstallClient, opts: InstallOptions, skillSrc: string, transport: "http" | "stdio", baseUrl: string, dryRun: boolean, runner: MagpieRunner, actions: InstallAction[]): void {
   if (!opts.mcpOnly) {
     const dest = magpieLibrarySkillDir(opts.home);
-    const st = inspectMagpieSkill(opts.home, skillSrc);
+    const latestVersion = readSkillVersion(skillSrc) || "";
+    const st = inspectMagpieSkill(opts.home, skillSrc, latestVersion);
     if (st.status === "installed") actions.push({ client, kind: "skill", path: dest, action: "unchanged" });
     else {
       if (!dryRun) {
@@ -333,7 +346,9 @@ function installMagpie(client: InstallClient, opts: InstallOptions, skillSrc: st
           runMagpie(runner, ["library", "sync"]);
         }
       }
-      actions.push({ client, kind: "skill", path: dest, action: st.status === "outdated" ? "updated" : "created" });
+      const oldVersion = st.version ?? null;
+      const note = st.status === "outdated" && oldVersion && oldVersion !== latestVersion ? "v" + oldVersion + " → v" + latestVersion : undefined;
+      actions.push({ client, kind: "skill", path: dest, action: st.status === "outdated" ? "updated" : "created", ...(note ? { note } : {}) });
     }
   }
   if (!opts.skillOnly) {
@@ -364,6 +379,7 @@ export function installAuthoring(opts: InstallOptions): InstallReport {
   const dryRun = opts.dryRun === true;
   const skillSrc = skillSourceDir(opts.repoRoot);
   if (!opts.mcpOnly && !existsSync(skillSrc)) throw new Error("缺少 Skill 源目录：" + skillSrc);
+  const skillVersion = readSkillVersion(skillSrc) || "";
   const runner = opts.magpieRunner || defaultMagpieRunner;
   const actions: InstallAction[] = [];
   for (const client of clients) {
@@ -381,12 +397,14 @@ export function installAuthoring(opts: InstallOptions): InstallReport {
         actions.push({ client, kind: "skill", path: dest, action: "unchanged" });
       } else {
         const existed = existsSync(dest);
+        const oldVersion = existed ? readSkillVersion(dest) : null;
         if (!dryRun) {
           rmSync(dest, { recursive: true, force: true });
           mkdirSync(dirname(dest), { recursive: true });
           cpSync(skillSrc, dest, { recursive: true });
         }
-        actions.push({ client, kind: "skill", path: dest, action: existed ? "updated" : "created" });
+        const note = existed && oldVersion && skillVersion && oldVersion !== skillVersion ? "v" + oldVersion + " → v" + skillVersion : undefined;
+        actions.push({ client, kind: "skill", path: dest, action: existed ? "updated" : "created", ...(note ? { note } : {}) });
       }
     }
     if (!opts.skillOnly) {
@@ -422,15 +440,17 @@ export function installAuthoring(opts: InstallOptions): InstallReport {
       }
     }
   }
-  return { actions, baseUrl, mcpUrl: transport === "http" ? baseUrl + "/mcp" : "stdio (" + serverFilePath(opts.repoRoot) + ")", transport, scope, dryRun };
+  return { actions, skillVersion, baseUrl, mcpUrl: transport === "http" ? baseUrl + "/mcp" : "stdio (" + serverFilePath(opts.repoRoot) + ")", transport, scope, dryRun };
 }
 
 export interface ClientInstallStatus {
-  skill: { path: string | null; status: "installed" | "outdated" | "missing" | "not-supported" };
+  /** version = 已安装版本（缺失时为 null）；latestVersion = 仓库源版本 */
+  skill: { path: string | null; status: "installed" | "outdated" | "missing" | "not-supported"; version?: string | null; latestVersion?: string };
   mcp: { path: string; status: "configured" | "outdated" | "missing" | "error"; error?: string };
 }
 export interface InspectReport {
   clients: Record<InstallClient, ClientInstallStatus>;
+  skillVersion: string;
   baseUrl: string; mcpUrl: string; transport: "http" | "stdio"; scope: "user" | "project";
   serverPath: string; skillSource: string;
 }
@@ -441,17 +461,18 @@ export function inspectAuthoringInstall(opts: Pick<InstallOptions, "home" | "pro
   const baseUrl = normalizeBaseUrl(opts.baseUrl);
   const skillSrc = skillSourceDir(opts.repoRoot);
   const serverPath = serverFilePath(opts.repoRoot);
+  const skillVersion = readSkillVersion(skillSrc) || "";
   const clients = {} as Record<InstallClient, ClientInstallStatus>;
   for (const client of ALL_CLIENTS) {
     if (client === "magpie") {
-      clients[client] = { skill: inspectMagpieSkill(opts.home, skillSrc), mcp: inspectMagpieMcp(opts.home, { transport, baseUrl, repoRoot: opts.repoRoot }) };
+      clients[client] = { skill: inspectMagpieSkill(opts.home, skillSrc, skillVersion), mcp: inspectMagpieMcp(opts.home, { transport, baseUrl, repoRoot: opts.repoRoot }) };
       continue;
     }
     const dest = skillDest(client, scope, opts.home, opts.projectRoot);
     let skill: ClientInstallStatus["skill"];
     if (!dest) skill = { path: null, status: "not-supported" };
-    else if (!existsSync(dest)) skill = { path: dest, status: "missing" };
-    else skill = { path: dest, status: dirsEqual(skillSrc, dest) ? "installed" : "outdated" };
+    else if (!existsSync(dest)) skill = { path: dest, status: "missing", version: null, latestVersion: skillVersion };
+    else skill = { path: dest, status: dirsEqual(skillSrc, dest) ? "installed" : "outdated", version: readSkillVersion(dest), latestVersion: skillVersion };
     let mcp: ClientInstallStatus["mcp"];
     if (client === "dsh") {
       mcp = inspectDshMcp(opts.home, { transport, baseUrl, repoRoot: opts.repoRoot });
@@ -472,5 +493,5 @@ export function inspectAuthoringInstall(opts: Pick<InstallOptions, "home" | "pro
     }
     clients[client] = { skill, mcp };
   }
-  return { clients, baseUrl, mcpUrl: transport === "http" ? baseUrl + "/mcp" : "stdio (" + serverPath + ")", transport, scope, serverPath, skillSource: skillSrc };
+  return { clients, skillVersion, baseUrl, mcpUrl: transport === "http" ? baseUrl + "/mcp" : "stdio (" + serverPath + ")", transport, scope, serverPath, skillSource: skillSrc };
 }
