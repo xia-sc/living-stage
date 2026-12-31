@@ -1907,7 +1907,10 @@ export function App() {
                           {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>{__t("备选 {0}", [turn.swipes!.length])}</span> : null}
                           <button className="turn-diff plain" type="button" onClick={() => setEditTurnId(turn.id)} aria-label={__t("编辑第 ") + (turn.index + 1) + __t(" 回合正文与备选")}><Icon name="edit" sm />{__t("编辑正文")}</button>
                         </div>
-                        {turn.input ? <div className="input-line"><span className="who">{turn.speaker === "director" ? __t("导演") : turn.speaker === "narrator" ? __t("旁白") : ((turn.speaker === playerId ? __t("我 · ") : "") + (characterMap.get(turn.speaker)?.name || __t("用户")))}</span><span>{turn.input}</span></div> : null}
+                        {turn.input ? (() => {
+                          const isRoleMsg = turn.speaker !== "director" && turn.speaker !== "narrator";
+                          return <div className={"input-line" + (isRoleMsg ? " user-msg" : "")}><span className="who">{turn.speaker === "director" ? __t("导演") : turn.speaker === "narrator" ? __t("旁白") : ((turn.speaker === playerId ? __t("我 · ") : "") + (characterMap.get(turn.speaker)?.name || __t("用户")))}</span><span>{turn.input}</span></div>;
+                        })() : null}
                         <div className="blocks">
                           {turn.blocks.map((b, i) => {
                             if (b.kind === "narration") { const text = postprocessOn ? normalizeStageText(b.text, "narration") : b.text; return <p className="narration" key={i}>{text || b.text}</p>; }
