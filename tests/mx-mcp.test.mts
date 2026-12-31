@@ -117,7 +117,7 @@ test("MCP ③ 真实本地服务：health / import / 幂等 / list / get 全部�
   const got = await call(5, "living_stage_get_script", { scriptId: r1.scriptId });
   const g = JSON.parse(contentText(got));
   assert.equal(g.script.title, "退潮的钟楼"); assert.equal(g.characters.length, 4); assert.equal(g.scenes.length, 3);
-  assert.equal(g.turnsCount, 0); assert.equal(g.eventsCount, 0); assert.equal(g.turns, undefined); assert.equal(g.events, undefined);
+  assert.equal(g.turnsCount, 1); assert.equal(g.eventsCount, 0); assert.equal(g.turns, undefined); assert.equal(g.events, undefined);
   assert.equal(g.script.authoring.draftId, draft.draftId);
   // 缺 scriptId
   const noId = await call(6, "living_stage_get_script", {});

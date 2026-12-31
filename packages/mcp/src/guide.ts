@@ -2,7 +2,7 @@
 export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent）
 
 把一个 JSON 对象交给 living_stage_validate_draft 校验，通过后交给 living_stage_import_draft 直接导入为幕间新剧本。
-不要生成内部 id、回合、事件或状态变更历史——这些由幕间在导入时生成。所有引用用你自定的 ref（字母数字开头，可含 _ -，≤40 字符）。
+不要生成内部 id、回合、事件或状态变更历史——这些由幕间在导入时生成（唯一例外：顶层 opening 可选数组用来写第一场开场，导入时自动落为第一回合，无状态事件）。所有引用用你自定的 ref（字母数字开头，可含 _ -，≤40 字符）。
 
 ## 顶层字段
 - version: 1（必填）
@@ -10,6 +10,11 @@ export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent
 - title, premise: 必填；intro: Markdown 公开介绍；mode: "director"（默认）| "immersive"
 - playerCharacterRef: 我的角色 ref（沉浸剧本必填；必须在第一场 cast 中）
 - tags[], style, narratorTone, rules[], notes（作者笔记）
+- opening[]（可选，推荐）：第一场开场舞台块，按顺序 1–12 块，每块 kind + text（≤2000 字）：
+  - {"kind":"narration","text":"旁白"}
+  - {"kind":"action","text":"舞台说明 / 动作"}
+  - {"kind":"dialogue","characterRef":"人物 ref","text":"对白"}（角色必须在第一场 cast 中，且不能是 playerCharacterRef）
+  - 开场是既定情境与钩子：2–6 块即可，不要替玩家 / 我的角色说话或做决定，不要一次揭底；导入后玩家可以编辑正文或继续输入。没有 opening 时玩家可在界面点「AI 写开场」或自己写第一句。
 
 ## locations[]
 - ref(必填), name(必填), description, exits[地点 ref], conditions[]
@@ -53,7 +58,8 @@ export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent
 - 每个场次 cast 至少 1 人；所有地点 / 人物 / 线索 / 事实引用必须可解析。
 - 沉浸剧本必须有 playerCharacterRef，且该角色必须在第一场 cast 中。
 - 图片资产 data URL 不合法 / 超过 2MB 会直接报错；草案 JSON 含图片后请求体上限 32MB。
-- 建议先用 living_stage_validate_draft 看 errors / warnings 与 preview，修完再导入。
+- opening 的 dialogue.characterRef 必须存在且在第一场 cast 中，不能是 playerCharacterRef；不合法的开场块会被直接拒绝。
+- 建议先用 living_stage_validate_draft 看 errors / warnings 与 preview（preview 会显示开场），修完再导入。
 - 更新已有导入剧本（living_stage_update_imported_script）与删除导入剧本（living_stage_delete_imported_script）是破坏性操作：必须先把影响告诉用户、获得明确同意后传 confirm: true；仅能操作由 Authoring Draft 导入且尚无回合 / 事件 / 额外分支的剧本。
-推荐内容尺度：1–3 章、每章 2–4 场、3–6 位人物、2–4 个地点、4–8 条事实（至少 1 条受限事实）、2–4 条线索。
+推荐内容尺度：1–3 章、每章 2–4 场、3–6 位人物、2–4 个地点、4–8 条事实（至少 1 条受限事实）、2–4 条线索，并为第一场写 2–6 块 opening 开场。
 `;

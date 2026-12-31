@@ -2,6 +2,14 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · Authoring Draft 支持作者开场（Skill / MCP / 导入引导）
+
+- Authoring Draft v1 顶层新增可选 `opening[]`（≤12 块，每块 `kind: narration|action|dialogue` + `text`；对白 `characterRef` 必须在第一场 cast 且不能是 `playerCharacterRef`）；`parseAuthoringDraft` 校验 / 归一化 / 预览显示开场 / `materializeAuthoringDraft` 映射人物 id。
+- 导入时把 `opening` 写入第一场第一回合（`manifest.opening: true, authoredOpening: true`，带初始上下文 manifest，无状态事件），玩家进第一场即可看到并可编辑 / 生成备选；无 `opening` 仍为 0 回合，界面保留「AI 写开场」与自己的输入。
+- 更新导入剧本允许存在作者开场回合并随新草案重建（有真实回合 / 事件 / 分支仍拒绝）；`.lspkg` 往返保留开场回合；导入结果新增 `openingBlocks` 计数；作者开场回合在界面显示「作者开场」标签。
+- 引导同步：`skills/living-stage-author/SKILL.md`、`references/authoring-draft.md`、`references/craft.md`、`examples/example-draft.json`、MCP `guide.ts` 与工具描述、`docs/AUTHORING.md` / `AUTHORING.en.md` 均加入作者开场要求与示例。
+- 测试：`tests/mx-authoring.test.mts` 增开场校验 / 预览 / 导入 / 更新重建 / 真实回合拒绝，`tests/mx-mcp.test.mts` 同步计数；`build:web` 已更新。
+
 ## 2026-12-31 · 空场「AI 写开场」
 
 - 新剧本首场（本场尚无回合）的空状态面板新增「AI 写开场」按钮：模型根据剧本前提、场次目的、在场角色与设定生成 2–4 块开场，作为第一回合走正常主演出 / 场记校验 / 事务落库与流式草稿；`turn.input` 留空，隐藏开场指令不展示，`manifest.opening=true` 并在回合上显示「AI 开场」标签；生成后可点「编辑正文」修改或生成备选；不点按钮也可以直接自己写第一句。

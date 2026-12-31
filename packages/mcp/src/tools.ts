@@ -31,18 +31,18 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "living_stage_preview_draft",
-    description: "把 Authoring Draft 渲染为作者侧 Markdown 预览（人物表 / 章场 / 事实知识分布 / 线索设定地点）。不写库。",
+    description: "把 Authoring Draft 渲染为作者侧 Markdown 预览（人物表 / 章场 / 开场 / 事实知识分布 / 线索设定地点）。不写库。",
     inputSchema: { type: "object", properties: { draft: DRAFT_SCHEMA }, required: ["draft"] },
     annotations: { readOnlyHint: true },
   },
   {
     name: "living_stage_import_draft",
-    description: "校验并把 Authoring Draft v1 一次性事务导入幕间（新建剧本，0 回合 0 事件；同一 draftId 重复导入幂等返回已有剧本）。需要幕间服务已启动（默认 http://127.0.0.1:4173，或环境变量 LIVING_STAGE_URL）。",
+    description: "校验并把 Authoring Draft v1 一次性事务导入幕间（新建剧本，0 事件；若草案含 opening 则写入 1 个作者开场回合，否则 0 回合；同一 draftId 重复导入幂等返回已有剧本）。需要幕间服务已启动（默认 http://127.0.0.1:4173，或环境变量 LIVING_STAGE_URL）。",
     inputSchema: { type: "object", properties: { draft: DRAFT_SCHEMA }, required: ["draft"] },
   },
   {
     name: "living_stage_update_imported_script",
-    description: "用新 Authoring Draft v1 整体更新一个由 Authoring Draft 导入、且尚无回合 / 事件 / 额外分支的剧本（同 ref 保留原内部 id；新 ref 新建；草案中省略的实体会被移除）。破坏性操作：必须先向用户说明将覆盖的内容并获得明确同意，再传 confirm: true；未确认时不会执行任何操作。",
+    description: "用新 Authoring Draft v1 整体更新一个由 Authoring Draft 导入、且尚无真实回合 / 事件 / 额外分支的剧本（作者开场回合会随草案重建；同 ref 保留原内部 id；新 ref 新建；草案中省略的实体会被移除）。破坏性操作：必须先向用户说明将覆盖的内容并获得明确同意，再传 confirm: true；未确认时不会执行任何操作。",
     inputSchema: {
       type: "object",
       properties: {

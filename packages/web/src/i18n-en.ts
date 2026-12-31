@@ -1436,4 +1436,5 @@ export const EN_MESSAGES: Record<string, string> = {
   "生成后成为第一回合，可点回合上的「编辑正文」修改或生成备选；不生成也可以直接自己写第一句。": "It becomes Turn 1; use Edit text on the turn to revise it or generate alternatives. You can also skip it and write the first line yourself.",
   "AI 开场已生成 · 可点「编辑正文」修改或生成备选": "AI opening generated · use Edit text to revise or generate alternatives",
   "AI 开场": "AI opening",
+  "作者开场": "Author opening",
 };

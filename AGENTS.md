@@ -36,7 +36,7 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 - UI 以定稿原型为准：`design/prototype/index.html` + `design-system/living-stage/MASTER.md`；5 条决策（双主题默认夜幕、右栏默认收起顶栏打开、右栏三 Tab、状态变化入口只在回合上、模型设置顶栏弹层）见 `design/prototype/NOTES.md`。改 UI 先读这两份。
 - 模型网关默认读取本机 `.env.local`（`BASE_URL` / `API_KEY` 等，已 gitignore），界面不回显密钥。
 - 分层：`packages/engine` **纯 TS、零 IO、零环境依赖**（状态投影、校验、上下文编译、检索）；`packages/server` 负责落库、事务、LLM 适配；`packages/web`（M1）只消费引擎与 server。同一语义只写一份实现。
-- 状态变更必须走 `Repo.appendEvent` / `TurnRunner` 同一事务入口，事件**只追加**；回退/撤销写成新的 system 事件，不删历史；分支互不影响。
+- 状态变更必须走 `Repo.appendEvent` / `TurnRunner` 同一事务入口，事件**只追加**；回退/撤销写成新的 system 事件，不删历史；分支互不影响。外部 Agent 的 Authoring Draft v1 可选顶层 `opening[]` 是第一场作者开场（narration/action/dialogue，对白角色须在第一场 cast 且非 playerCharacterRef）；导入时写为第一场第一回合（`manifest.opening=true, authoredOpening=true`，带初始上下文，无事件），更新导入剧本时作者开场回合随草案重建，不计入「已有真实回合」限制；`openingBlocks` 随导入结果返回。
 - 动态状态的唯一真源是事件流投影（`replay`）。改状态字段时必须同时改 `types.ts`、`state.ts`（`applyOne`/`diffOperations`）、`validate.ts`、`repo.ts`（`rollback` 差异）并补测试。
 - 上下文编译器必须保证：必带 1–4 段（规则、场次卡、状态卡、未结线索）永不整段裁；其中必带 1/2 段（规则、场次卡）超分项上限时按上限截断并记入 `manifest.dropped`；超限从低优先级（设定检索 → 最旧原文 → 摘要）开始砍，并写入 `manifest.dropped`。
 - 校验失败/模型调用失败：回合正文可保留，**不得写状态事件**，错误回显在回合记录，不静默吞。

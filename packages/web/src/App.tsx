@@ -1792,7 +1792,7 @@ export function App() {
                         <div className="turn-meta">
                           <span className="turn-num">Turn {String(turn.index + 1).padStart(2, "0")}</span>
                           <span>{label}</span><span className="turn-sep">/</span><span>{time}</span>
-                          {(turn.manifest as Record<string, unknown> | undefined)?.opening === true ? <span className="pill gold" style={{ fontSize: "10px" }}>{__t("AI 开场")}</span> : null}
+                          {(turn.manifest as Record<string, unknown> | undefined)?.opening === true ? <span className="pill gold" style={{ fontSize: "10px" }}>{(turn.manifest as Record<string, unknown>).authoredOpening === true ? __t("作者开场") : __t("AI 开场")}</span> : null}
                           {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={__t("查看本轮 ") + diffCount + __t(" 项状态变化")}><Icon name="layers" sm />{__t("状态变化 · {0}", [diffCount])}</button> : null}
                           {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>{__t("已重生成（旧版本）")}</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? __t("状态校验未通过") : __t("演出失败")}</span>) : null}
                           {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>{__t("备选 {0}", [turn.swipes!.length])}</span> : null}

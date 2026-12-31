@@ -1,5 +1,10 @@
 // 外部 Agent Authoring Draft 导入：纯校验由 engine 负责；这里做幂等查重、一次性事务落库与增量更新 / 删除（无回合 / 事件）。
 import { parseAuthoringDraft, materializeAuthoringDraft, AUTHORING_VERSION, type AuthoringDraft } from "../../engine/src/authoring.ts";
+import { buildContext, budgetForTotal, retrieveLore } from "../../engine/src/context.ts";
+import { validateStageBlocks } from "../../engine/src/validate.ts";
+import type { StageBlock, TurnRecord } from "../../engine/src/types.ts";
+import { inTransaction } from "./db.ts";
+import { getContextBudget } from "./settings.ts";
 import type { AuthoringRefMap } from "../../engine/src/types.ts";
 import type { Repo } from "./repo.ts";
 
@@ -10,7 +15,7 @@ export class AuthoringImportError extends Error {
 
 export interface AuthoringImportResult {
   scriptId: string; branchId: string; firstChapterId: string; firstSceneId: string; title: string;
-  chapterCount: number; sceneCount: number; characterCount: number; locationCount: number; loreCount: number; threadCount: number; factCount: number;
+  chapterCount: number; sceneCount: number; characterCount: number; locationCount: number; loreCount: number; threadCount: number; factCount: number; openingBlocks: number;
   created: boolean; updated?: boolean; warnings: string[];
 }
 
@@ -24,6 +29,43 @@ function existingCounts(repo: Repo, scriptId: string) {
     chapterCount: chapters.length, sceneCount: scenes.length, characterCount: repo.listCharacters(scriptId).length, locationCount: repo.listLocations(scriptId).length,
     loreCount: repo.listLore(scriptId).length, threadCount: repo.listThreads(scriptId).length, factCount: Object.keys(repo.getInitialState(scriptId).facts).length,
   };
+}
+
+function isAuthoredOpeningTurn(t: TurnRecord): boolean {
+  const m = (t.manifest || {}) as Record<string, unknown>;
+  return m.opening === true && m.authoredOpening === true;
+}
+
+function existingOpeningBlocks(repo: Repo, scriptId: string): number {
+  const branch = repo.getMainBranch(scriptId);
+  const turns = repo.listTurns(branch.id);
+  const opening = turns.find(t => isAuthoredOpeningTurn(t));
+  return opening && Array.isArray(opening.blocks) ? opening.blocks.length : 0;
+}
+
+/** 把作者开场写成第一场第一回合（无事件、不改状态；带初始上下文 manifest，可编辑 / 生成备选 / 检查器查看）。 */
+function insertAuthoredOpeningTurn(repo: Repo, scriptId: string, branchId: string, blocks: StageBlock[], now: string): number {
+  if (!blocks.length) return 0;
+  const script = repo.getScript(scriptId); if (!script) return 0;
+  const scenes = repo.listScenes(scriptId); const scene = scenes[0]; if (!scene) return 0;
+  const chapter = repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
+  const state = repo.getInitialState(scriptId);
+  const chars = repo.listCharacters(scriptId); const names: Record<string, string> = {};
+  for (const c of chars) names[c.id] = c.name;
+  const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : undefined;
+  const errors = validateStageBlocks(state, scene.cast, blocks, playerId ? [playerId] : []);
+  if (errors.length) throw new AuthoringImportError(422, "开场校验未通过：" + errors.map(e => e.message).join("；"));
+  const threads = repo.listThreads(scriptId); const lore = repo.listLore(scriptId);
+  const built = buildContext({
+    script, chapter, scene, state, characters: state.characters, threads, recent: [], summaries: {},
+    lore, retrievedLore: retrieveLore(lore, scene, names), budget: budgetForTotal(getContextBudget(repo)),
+  });
+  const turn: TurnRecord = {
+    id: shortId("turn"), scriptId, branchId, sceneId: scene.id, index: 0, speaker: "director", input: "", blocks, swipes: [],
+    manifest: { ...built.manifest, systemText: built.systemText, opening: true, authoredOpening: true }, createdAt: now,
+  };
+  repo.insertTurn(turn, { status: "ok", diff: [] });
+  return blocks.length;
 }
 
 /** 校验并导入 Authoring Draft；按 draft.authoring.draftId 幂等（已有则返回 200 + created:false）。 */
@@ -40,20 +82,25 @@ export function importAuthoringDraft(repo: Repo, rawDraft: unknown): { status: n
       result: {
         scriptId: existing.id, branchId: branch.id, firstChapterId: c.chapters[0]?.id || "", firstSceneId: c.scenes[0]?.id || "", title: existing.title,
         chapterCount: c.chapterCount, sceneCount: c.sceneCount, characterCount: c.characterCount, locationCount: c.locationCount,
-        loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount,
+        loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount, openingBlocks: existingOpeningBlocks(repo, existing.id),
         created: false, warnings: parsed.warnings,
       },
     };
   }
   const scriptId = shortId("script");
   const plan = materializeAuthoringDraft(draft, { scriptId, now: new Date().toISOString(), newId: (prefix) => shortId("au-" + prefix) });
-  const created = repo.createScript(plan);
+  let openingBlocks = 0;
+  const created = inTransaction(repo.db, () => {
+    const c = repo.createScript(plan);
+    openingBlocks = insertAuthoredOpeningTurn(repo, c.scriptId, c.branchId, plan.opening, plan.meta.authoring?.importedAt || new Date().toISOString());
+    return c;
+  });
   return {
     status: 201,
     result: {
       scriptId: created.scriptId, branchId: created.branchId, firstChapterId: plan.chapters[0]?.id || "", firstSceneId: plan.scenes[0]?.id || "",
       title: plan.meta.title, chapterCount: plan.chapters.length, sceneCount: plan.scenes.length, characterCount: plan.characters.length,
-      locationCount: plan.locations.length, loreCount: plan.lore.length, threadCount: plan.threads.length, factCount: plan.facts.length,
+      locationCount: plan.locations.length, loreCount: plan.lore.length, threadCount: plan.threads.length, factCount: plan.facts.length, openingBlocks,
       created: true, warnings: parsed.warnings,
     },
   };
@@ -72,10 +119,11 @@ export function updateAuthoringDraft(repo: Repo, scriptIdRaw: unknown, rawDraft:
   const conflict = repo.listScripts().find(s => s.id !== scriptId && s.authoring && s.authoring.draftId === draft.draftId);
   if (conflict) throw new AuthoringImportError(409, "另一个剧本已使用 draftId：" + draft.draftId);
   const branch = repo.getMainBranch(scriptId);
-  const turnsN = Number((repo.db.prepare("SELECT COUNT(*) AS n FROM turns WHERE script_id = ?").get(scriptId) as { n?: number } | undefined)?.n || 0);
+  const existingTurns = repo.listTurns(branch.id);
+  const hasRealTurns = existingTurns.some(t => !isAuthoredOpeningTurn(t));
   const eventsN = Number((repo.db.prepare("SELECT COUNT(*) AS n FROM events WHERE script_id = ?").get(scriptId) as { n?: number } | undefined)?.n || 0);
   const branchesN = repo.listBranches(scriptId).length;
-  if (turnsN > 0 || eventsN > 0 || branchesN > 1) throw new AuthoringImportError(409, "该剧本已有回合 / 事件 / 分支，不能整体更新；请用新 draftId 导入新剧本");
+  if (hasRealTurns || eventsN > 0 || branchesN > 1) throw new AuthoringImportError(409, "该剧本已有回合 / 事件 / 分支，不能整体更新；请用新 draftId 导入新剧本");
   const oldRefs: AuthoringRefMap = existingScript.authoring.refs || {};
   const usedIds = new Set<string>();
   const now = new Date().toISOString();
@@ -95,14 +143,19 @@ export function updateAuthoringDraft(repo: Repo, scriptIdRaw: unknown, rawDraft:
     version: AUTHORING_VERSION, draftId: draft.draftId, importedAt: existingScript.authoring.importedAt || now, updatedAt: now,
     ...(draft.notes ? { notes: draft.notes } : {}), refs: plan.refs,
   };
-  repo.replaceScriptContent(scriptId, plan);
+  let openingBlocks = 0;
+  inTransaction(repo.db, () => {
+    if (existingTurns.length) repo.db.prepare("DELETE FROM turns WHERE script_id = ?").run(scriptId);
+    repo.replaceScriptContent(scriptId, plan);
+    openingBlocks = insertAuthoredOpeningTurn(repo, scriptId, branch.id, plan.opening, now);
+  });
   const c = existingCounts(repo, scriptId);
   return {
     status: 200,
     result: {
       scriptId, branchId: branch.id, firstChapterId: c.chapters[0]?.id || "", firstSceneId: c.scenes[0]?.id || "", title: plan.meta.title,
       chapterCount: c.chapterCount, sceneCount: c.sceneCount, characterCount: c.characterCount, locationCount: c.locationCount,
-      loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount, created: false, updated: true, warnings: parsed.warnings,
+      loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount, openingBlocks, created: false, updated: true, warnings: parsed.warnings,
     },
   };
 }

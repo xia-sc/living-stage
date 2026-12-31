@@ -2,7 +2,7 @@
 // 零 IO、零环境依赖；ref 之间只在各自命名空间内唯一，导入时由 server 映射为内部 id 并一次性事务写入。
 import type {
   AuthoringRefMap, ChapterMeta, CharacterAliveStatus, CharacterLifecycle, CharacterScope, CharacterTier, FactMeta, LocationMeta, LoreEntry,
-  SceneMeta, ScriptMeta, Stance, ThreadMeta,
+  SceneMeta, ScriptMeta, StageBlock, Stance, ThreadMeta,
 } from "./types.ts";
 
 export const AUTHORING_VERSION = 1 as const;
@@ -32,6 +32,10 @@ export interface AuthoringThread { ref: string; title: string; status: ThreadMet
 /** knownByRefs = null 表示所有人物初始就知道（公开事实）；[] 表示初始无人知道；数组表示只有列出的人物知道。 */
 export interface AuthoringFact { ref: string; content: string; certainty: number; knownByRefs: string[] | null }
 
+export type AuthoringOpeningBlock =
+  | { kind: "narration" | "action"; text: string }
+  | { kind: "dialogue"; characterRef: string; text: string };
+
 export interface AuthoringDraft {
   version: typeof AUTHORING_VERSION;
   draftId: string;
@@ -53,6 +57,8 @@ export interface AuthoringDraft {
   lore: AuthoringLore[];
   threads: AuthoringThread[];
   facts: AuthoringFact[];
+  /** 第一场开场舞台块（可选；导入后成为第一回合，玩家可编辑） */
+  opening: AuthoringOpeningBlock[];
 }
 
 export const AUTHORING_LIMITS = {
@@ -66,11 +72,13 @@ export const AUTHORING_LIMITS = {
   loreMax: 60, loreTitle: 200, loreContent: 20000, loreKeysMax: 50, loreKey: 100,
   threadsMax: 40, threadTitle: 200, threadNote: 4000, threadRelatedMax: 30,
   factsMax: 80, factContent: 4000, ref: 40, assetBytes: 2 * 1024 * 1024,
+  openingMax: 12, openingText: 2000,
 } as const;
 
 export interface AuthoringSummary {
   mode: AuthoringMode; chapters: number; scenes: number; characters: number; locations: number;
   lore: number; threads: number; facts: number; publicFacts: number; hiddenFacts: number;
+  openingBlocks: number;
   playerCharacterRef: string | null; playerCharacter: string;
 }
 export interface AuthoringParseResult { ok: boolean; errors: string[]; warnings: string[]; draft: AuthoringDraft | null; summary: AuthoringSummary }
@@ -94,10 +102,13 @@ export interface AuthoringCreatePlan {
   lore: LoreEntry[];
   threads: ThreadMeta[];
   facts: FactMeta[];
+  opening: StageBlock[];
   refs: Required<AuthoringRefMap>;
 }
 
-const TOP_KEYS = ["version", "draftId", "title", "premise", "intro", "cover", "mode", "playerCharacterRef", "tags", "style", "narratorTone", "rules", "notes", "locations", "characters", "chapters", "lore", "threads", "facts"] as const;
+const TOP_KEYS = ["version", "draftId", "title", "premise", "intro", "cover", "mode", "playerCharacterRef", "tags", "style", "narratorTone", "rules", "notes", "locations", "characters", "chapters", "lore", "threads", "facts", "opening"] as const;
+const OPENING_TEXT_KEYS = ["kind", "text"] as const;
+const OPENING_DIALOGUE_KEYS = ["kind", "text", "characterRef"] as const;
 const LOC_KEYS = ["ref", "name", "description", "exits", "conditions"] as const;
 const CHAPTER_KEYS = ["ref", "title", "goal", "synopsis", "background", "scenes"] as const;
 const SCENE_KEYS = ["ref", "title", "locationRef", "time", "mood", "goal", "entryCondition", "exitCondition", "cast", "ensemble", "background", "ambient"] as const;
@@ -251,7 +262,7 @@ function readAmbient(v: unknown, path: string, errors: string[]): string {
 function firstSceneOfDraft(draft: Pick<AuthoringDraft, "chapters">): AuthoringScene | null { return draft.chapters[0]?.scenes[0] ?? null; }
 function defaultScope(tier: CharacterTier): CharacterScope { return tier === "arc" ? "chapter" : tier === "bit" ? "scene" : "script"; }
 function emptySummary(): AuthoringSummary {
-  return { mode: "director", chapters: 0, scenes: 0, characters: 0, locations: 0, lore: 0, threads: 0, facts: 0, publicFacts: 0, hiddenFacts: 0, playerCharacterRef: null, playerCharacter: "" };
+  return { mode: "director", chapters: 0, scenes: 0, characters: 0, locations: 0, lore: 0, threads: 0, facts: 0, publicFacts: 0, hiddenFacts: 0, openingBlocks: 0, playerCharacterRef: null, playerCharacter: "" };
 }
 function summarize(draft: AuthoringDraft): AuthoringSummary {
   const player = draft.playerCharacterRef ? draft.characters.find(c => c.ref === draft.playerCharacterRef) : null;
@@ -260,6 +271,7 @@ function summarize(draft: AuthoringDraft): AuthoringSummary {
   return {
     mode: draft.mode, chapters: draft.chapters.length, scenes, characters: draft.characters.length, locations: draft.locations.length,
     lore: draft.lore.length, threads: draft.threads.length, facts: draft.facts.length, publicFacts: draft.facts.length - hiddenFacts, hiddenFacts,
+    openingBlocks: draft.opening.length,
     playerCharacterRef: draft.playerCharacterRef, playerCharacter: player ? player.name : "",
   };
 }
@@ -476,6 +488,31 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
     }
   }
 
+  // ---- opening（第一场开场舞台块，可选） ----
+  const opening: AuthoringOpeningBlock[] = [];
+  if (raw.opening !== undefined && raw.opening !== null) {
+    if (!Array.isArray(raw.opening)) pushErr(errors, "opening", "需为舞台块数组");
+    else {
+      if (raw.opening.length > AUTHORING_LIMITS.openingMax) pushErr(errors, "opening", "最多 " + AUTHORING_LIMITS.openingMax + " 个开场舞台块");
+      for (let i = 0; i < Math.min(raw.opening.length, AUTHORING_LIMITS.openingMax); i++) {
+        const item = raw.opening[i]; const p = "opening[" + i + "]";
+        if (!isPlainObject(item)) { pushErr(errors, p, "需为对象"); continue; }
+        if (item.kind === "narration" || item.kind === "action") {
+          checkKeys(item, OPENING_TEXT_KEYS, p, errors);
+          const text = readStr(item.text, p + ".text", errors, AUTHORING_LIMITS.openingText, { required: true });
+          if (text) opening.push({ kind: item.kind, text });
+        } else if (item.kind === "dialogue") {
+          checkKeys(item, OPENING_DIALOGUE_KEYS, p, errors);
+          const characterRef = readRef(item.characterRef, p + ".characterRef", errors, true);
+          const text = readStr(item.text, p + ".text", errors, AUTHORING_LIMITS.openingText, { required: true });
+          if (text) opening.push({ kind: "dialogue", characterRef, text });
+        } else {
+          pushErr(errors, p + ".kind", "只能是 narration / dialogue / action");
+        }
+      }
+    }
+  }
+
   // ---- 引用与默认值解析 ----
   const firstLocationRef = locations[0]?.ref || "";
   const firstChapterRef = chapters[0]?.ref || "";
@@ -542,6 +579,15 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
   }
   if (mode === "immersive" && !playerCharacterRef) pushErr(errors, "playerCharacterRef", "沉浸剧本（mode=immersive）必须设置 playerCharacterRef");
   if (playerCharacterRef && firstScene && !firstScene.cast.includes(playerCharacterRef)) pushErr(errors, "playerCharacterRef", "我的角色必须在第一场 cast 中：" + playerCharacterRef);
+  for (let i = 0; i < opening.length; i++) {
+    const b = opening[i]!; const p = "opening[" + i + "].characterRef";
+    if (b.kind !== "dialogue") continue;
+    if (!charRefs.has(b.characterRef)) pushErr(errors, p, "引用了不存在的人物：" + b.characterRef);
+    else {
+      if (playerCharacterRef && b.characterRef === playerCharacterRef) pushErr(errors, p, "开场对白不能替我的角色发言：" + b.characterRef);
+      if (firstScene && !firstScene.cast.includes(b.characterRef)) pushErr(errors, p, "对白角色必须在第一场 cast 中：" + b.characterRef);
+    }
+  }
 
   // ---- 可玩性提示（warnings，不阻断）----
   if (firstScene) {
@@ -559,7 +605,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
   if (errors.length) return fail();
   const draft: AuthoringDraft = {
     version: AUTHORING_VERSION, draftId: draftIdRaw, title, premise, intro, cover, mode, playerCharacterRef, tags, style, narratorTone, rules, notes,
-    locations, characters, chapters, lore, threads, facts,
+    locations, characters, chapters, lore, threads, facts, opening,
   };
   return { ok: true, errors, warnings, draft, summary: summarize(draft) };
 }
@@ -583,6 +629,13 @@ export function buildAuthoringPreview(draft: AuthoringDraft): string {
   if (draft.style) lines.push("- 演出风格：" + draft.style);
   if (draft.narratorTone) lines.push("- 旁白基调：" + draft.narratorTone);
   if (draft.rules.length) lines.push("- 规则：" + draft.rules.join("；"));
+  if (draft.opening.length) {
+    lines.push("", "## 开场（第一场，共 " + draft.opening.length + " 块）");
+    for (const b of draft.opening) {
+      if (b.kind === "dialogue") lines.push("- " + char(b.characterRef) + "：" + b.text);
+      else lines.push((b.kind === "action" ? "（动作）" : "（旁白）") + b.text);
+    }
+  }
   if (draft.intro) { lines.push("", "## 剧本介绍（公开 Markdown）", "", draft.intro); }
   lines.push("", "## 人物表（" + draft.characters.length + "）");
   for (const c of draft.characters) {
@@ -694,5 +747,8 @@ export function materializeAuthoringDraft(draft: AuthoringDraft, opts: { scriptI
     relatedCharacters: t.relatedCharacterRefs.map(r => charId.get(r) || "").filter(Boolean),
   }));
   const facts: FactMeta[] = draft.facts.map(f => ({ id: factId.get(f.ref)!, scriptId: opts.scriptId, content: f.content, certainty: f.certainty, sourceTurnId: null }));
-  return { meta, characters, locations, chapters, scenes, lore, threads, facts, refs };
+  const opening: StageBlock[] = draft.opening.map(b => b.kind === "dialogue"
+    ? { kind: "dialogue", characterId: charId.get(b.characterRef) || "", text: b.text }
+    : { kind: b.kind, text: b.text });
+  return { meta, characters, locations, chapters, scenes, lore, threads, facts, opening, refs };
 }

@@ -25,7 +25,7 @@
                     ┌──▼───────────────────▼──┐
                     │ 幕间 server              │
                     │ POST /api/authoring/validate       │
-                    │ POST /api/authoring/import  │ → repo.createScript 单事务（0 回合 0 事件）
+                    │ POST /api/authoring/import  │ → repo.createScript 单事务（0 事件；opening 可带 1 个作者开场回合）
                     │ POST /api/authoring/update  │ → 仅无回合/事件/额外分支时原地更新
                     │ POST /api/authoring/delete  │ → 仅 Authoring 导入剧本（需确认）
                     │ POST /mcp                   │ → 内嵌 MCP Streamable HTTP（无状态）
@@ -35,7 +35,7 @@
 - **Skill 负责“写得好”**：教 Agent 幕间的章 / 场 / 人物表 / 知识分布 / 隐藏真相 / 场次卡设计，以及校验–修正–导入的流程。Skill 源文件在 `skills/living-stage-author/`（`SKILL.md` + `references/authoring-draft.md` + `references/craft.md` + `examples/example-draft.json`）。
 - **MCP 负责“写得对、导得进”**：把校验 / 预览 / 导入 / 更新 / 删除 / 查剧本暴露成有 schema 的工具，Agent 不必手拼 curl 或猜字段。
 - **CLI 是可移植兜底**：与 MCP 共用同一个 client 和校验器；没有 MCP 支持的宿主（只要能跑命令）照样走完整流程。
-- **Authoring Draft v1** 是 Agent 写的唯一产物：ref 化、无内部 id、无事件 / 回合；导入时由 server 翻译成内部 id 并一次性写入，失败不产生半成品，重复导入按 `draftId` 幂等。
+- **Authoring Draft v1** 是 Agent 写的唯一产物：ref 化、无内部 id、无事件 / 回合（可选顶层 `opening` 由幕间导入为作者开场第一回合）；导入时由 server 翻译成内部 id 并一次性写入，失败不产生半成品，重复导入按 `draftId` 幂等。
 
 ## 为什么不是更简单的直接写法
 
@@ -56,13 +56,14 @@
 - `version: 1`、`draftId`（幂等键）、`title`、`premise`、`intro`、`mode`、`playerCharacterRef`、`tags`、`style`、`narratorTone`、`rules`、`notes`。
 - `locations[]`（含 `exits`）、`chapters[].scenes[]`（场次卡：`locationRef` / `time` / `mood` / `goal` / `entryCondition` / `exitCondition` / `cast` / `ensemble`）。
 - `characters[]`：四级 `tier`、`scope` / `scopeRef`、`lifecycle`、`aliases`、`purpose`、自由 `profile`（约定含 `role` / `description` / `personality` / `speechStyle` / `privateNotes`）、`relatedThreadRefs`、`initial`（`aliveStatus` / `locationRef` / `mood` / `goals` / `conditions` / `inventory` / `relationships`）。
+- `opening[]`（可选、推荐）：第一场开场舞台块（`narration` / `action` / `dialogue`，≤12 块、每块 ≤2000 字）；对白 `characterRef` 必须在第一场 `cast` 中且不能是 `playerCharacterRef`，不替玩家角色发言。导入时作为第一场第一回合写入（无状态事件），带初始上下文 manifest，玩家可编辑 / 生成备选；不写时玩家可在界面点「AI 写开场」或自己写第一句。
 - `lore[]`、`threads[]`、`facts[]`；事实的 `knownByRefs` 直接表达知识分布：省略 / `null` = 所有人物初始知道（公开），数组 = 仅列出人物知道，`[]` = 初始无人知道（隐藏真相）。人物初始 `knows` 由事实自动推导，避免两处不一致。
 - **图片资产（可选）**：顶层 `cover`（首页封面）、`characters[].avatar`（头像）、`chapters[].background`（章幕背景）、`scenes[].background`（场头背景，`preset:<id>` 或 data URL）、`scenes[].ambient`（`"" | fog | rain | drone`）。图片只接受 png/jpeg/webp/gif 的 base64 data URL，单张解码后 ≤2MB（不支持 http 外链 / SVG / 本地路径）；与既有封面 / 头像 / 背景校验规则一致，导入后直接可见，也可继续在幕间编辑器修改。
 - 所有引用使用 Agent 自定的 ASCII `ref`（各集合独立命名空间），导入时映射内部 id，并把 `ref → id` 映射记入 `ScriptMeta.authoring.refs`；不写内部 id、回合、事件、状态变更历史。
 - 未知字段直接报错并可定位路径；错误返回 `路径: 原因`，便于 Agent 自动修正。warnings 不阻断（如隐藏事实初始无人知道、第一场 cast 含归档 / 昏迷人物、人物未出现在任何场次）。
 - 默认值友好：`mode` 默认 `director`；`tier` 默认 `recurring`；`arc` / `bit` 的 `scopeRef` 缺省指向第一章 / 第一场；场次地点、人物初始位置缺省指向第一个地点 / 第一场地点；`facts[].certainty` 默认 `0.8`。
 - 硬校验：每场 `cast` 至少 1 人；所有引用存在；沉浸剧本必须有 `playerCharacterRef` 且在第一场 `cast` 中；`scope=script` 不能带 `scopeRef`；关系不能指向自己；`profile` 不允许 `__proto__` / `constructor` / `prototype` 键；图片资产格式与大小校验。
-- 不包含回合 / 事件 / 摘要 / 工坊字段。
+- 除 `opening` 生成作者开场回合外，不包含回合 / 事件 / 摘要 / 工坊字段。
 
 ## 服务端接口
 
@@ -79,7 +80,7 @@ Body：`{ "draft": <AuthoringDraft> }`。不写库。返回：
   "ok": true,
   "errors": [],
   "warnings": ["事实初始无人知道（knownByRefs 为空）：…"],
-  "summary": { "mode": "immersive", "chapters": 1, "scenes": 3, "characters": 4, "locations": 3, "lore": 2, "threads": 3, "facts": 6, "publicFacts": 3, "hiddenFacts": 3, "playerCharacterRef": "lin", "playerCharacter": "林砚" },
+  "summary": { "mode": "immersive", "chapters": 1, "scenes": 3, "characters": 4, "locations": 3, "lore": 2, "threads": 3, "facts": 6, "publicFacts": 3, "hiddenFacts": 3, "openingBlocks": 3, "playerCharacterRef": "lin", "playerCharacter": "林砚" },
   "preview": "# 《…》\n…"
 }
 ```
@@ -91,9 +92,9 @@ Body：`{ "draft": <AuthoringDraft> }`。不写库。返回：
 Body：`{ "draft": <AuthoringDraft> }`。
 
 - 校验失败 → 422（不写库）。
-- 新 `draftId` → `201`，`{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, created: true, warnings }`。
+- 新 `draftId` → `201`，`{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, openingBlocks, created: true, warnings }`。
 - 已有同 `draftId` 的剧本（`ScriptMeta.authoring.draftId`）→ `200`，返回已有剧本的结果与 `created: false`，不改动已有内容。
-- 导入走 `repo.createScript` 单事务：meta（`source: "manual"`, `cover?`, `authoring: { version: 1, draftId, importedAt, notes?, refs }`）、全部人物初始状态（位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / `knows` / 头像）、地点（含 `exits`）、章（含背景）、场（`order` 按全局顺序、背景与环境音）、设定（同步建 FTS 索引）、线索、事实；0 回合 0 事件 1 条主线分支。`authoring` 元数据（含 `updatedAt` / `refs`）随 `.lspkg` 导出 / 导入往返保留（`package.ts` 的 `SCRIPT_FIELDS` 已加入 `authoring`）。
+- 导入走 `repo.createScript` 单事务：meta（`source: "manual"`, `cover?`, `authoring: { version: 1, draftId, importedAt, notes?, refs }`）、全部人物初始状态（位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / `knows` / 头像）、地点（含 `exits`）、章（含背景）、场（`order` 按全局顺序、背景与环境音）、设定（同步建 FTS 索引）、线索、事实；若草案有 `opening` 则写入第一场第一回合（`manifest.opening: true, authoredOpening: true`，带初始上下文，无事件；否则 0 回合），0 事件 1 条主线分支。`authoring` 元数据（含 `updatedAt` / `refs`）随 `.lspkg` 导出 / 导入往返保留（`package.ts` 的 `SCRIPT_FIELDS` 已加入 `authoring`）。
 
 ### `POST /api/authoring/update`
 
@@ -101,9 +102,9 @@ Body：`{ "scriptId": "…", "confirmed": true, "draft": <AuthoringDraft> }`。
 
 - `confirmed` 必须严格为 `true`（未带 → 400），用于配合用户确认，避免 Agent 误覆盖。
 - 只允许更新 `ScriptMeta.authoring` 存在的剧本（否则 400）；剧本不存在 → 404；校验失败 → 422；新 `draftId` 被其他剧本占用 → 409。
-- 仅允许**尚无回合 / 事件 / 额外分支**（主线分支之外无分支）的剧本（否则 409，请用新 `draftId` 导入新剧本）。
+- 仅允许**尚无真实回合 / 事件 / 额外分支**（主线分支之外无分支）的剧本（`opening` 生成作者开场回合不算真实游玩回合，会随新草案重建；否则 409，请用新 `draftId` 导入新剧本）。
 - 用新草案**整体替换**内容：同 `ref` 的实体保留原内部 id（依赖 `authoring.refs` 映射），新 `ref` 新建 id，草案中省略的实体会被移除；重建初始状态、主线基线状态与 seq 0 快照、FTS；保留原 `importedAt`，写 `updatedAt` 与新的 `refs`，`draftId` 更新为新草案的 `draftId`。
-- 成功返回 `200`，与 import 相同计数 + `created: false, updated: true, warnings`。
+- 成功返回 `200`，与 import 相同计数（含 `openingBlocks`）+ `created: false, updated: true, warnings`。
 
 ### `POST /api/authoring/delete`
 

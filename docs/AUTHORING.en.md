@@ -25,7 +25,7 @@ Goal: let any general-purpose Agent (Claude Code, Codex, OpenCode, Cursor, etc.)
                     ┌──▼───────────────────▼───┐
                     │ Living Stage server       │
                     │ POST /api/authoring/validate │
-                    │ POST /api/authoring/import   │ → repo.createScript single transaction (0 turns, 0 events)
+                    │ POST /api/authoring/import   │ → repo.createScript single transaction (0 events; opening may add 1 author opening turn)
                     │ POST /api/authoring/update   │ → in-place update only without turns/events/extra branches
                     │ POST /api/authoring/delete   │ → Authoring-imported scripts only (requires confirmation)
                     │ POST /mcp                    │ → embedded MCP Streamable HTTP (stateless)
@@ -56,13 +56,14 @@ Full field table / defaults / limits: [`skills/living-stage-author/references/au
 - `version: 1`, `draftId` (idempotency key), `title`, `premise`, `intro`, `mode`, `playerCharacterRef`, `tags`, `style`, `narratorTone`, `rules`, `notes`.
 - `locations[]` (with `exits`), `chapters[].scenes[]` (scene cards: `locationRef` / `time` / `mood` / `goal` / `entryCondition` / `exitCondition` / `cast` / `ensemble`).
 - `characters[]`: four-level `tier`, `scope` / `scopeRef`, `lifecycle`, `aliases`, `purpose`, free-form `profile` (recommended keys `role` / `description` / `personality` / `speechStyle` / `privateNotes`), `relatedThreadRefs`, `initial` (`aliveStatus` / `locationRef` / `mood` / `goals` / `conditions` / `inventory` / `relationships`).
+- `opening[]` (optional, recommended): first-scene opening stage blocks (`narration` / `action` / `dialogue`, ≤12 blocks, ≤2000 chars each); dialogue `characterRef` must be in the first scene `cast` and cannot be `playerCharacterRef`, and must not speak for the player character. On import it becomes the first turn of the first scene (no state event) with initial context manifest; the player can edit / generate alternatives. When omitted, the player can use "AI writes opening" or type the first line in the app.
 - `lore[]`, `threads[]`, `facts[]`; fact `knownByRefs` directly expresses knowledge distribution: omitted / `null` = initially known by all characters (public), array = known only by listed characters, `[]` = initially known by nobody (hidden truth). Character initial `knows` is derived automatically from facts to avoid two inconsistent sources.
 - **Image assets (optional)**: top-level `cover` (library cover), `characters[].avatar`, `chapters[].background`, `scenes[].background` (`preset:<id>` or data URL), `scenes[].ambient` (`"" | fog | rain | drone`). Images accept only png / jpeg / webp / gif base64 data URLs, decoded size ≤2MB each (no http links / SVG / local paths); consistent with existing cover / avatar / background validation and editable later in the Living Stage editor.
 - All references use Agent-defined ASCII `ref` values (independent namespace per collection); on import they map to internal ids and `ref → id` mapping is stored in `ScriptMeta.authoring.refs`. No internal ids, turns, events or state-change history are written by the author.
 - Unknown fields are rejected with paths; errors use `path: reason` for easy Agent correction. Warnings do not block (e.g. hidden fact known by nobody initially, first scene cast contains archived / unconscious characters, character not present in any scene).
 - Friendly defaults: `mode` defaults to `director`; `tier` defaults to `recurring`; `arc` / `bit` `scopeRef` defaults to first chapter / first scene; scene location and initial character location default to first location / first scene location; `facts[].certainty` defaults to `0.8`.
 - Hard validation: every scene `cast` has at least 1 character; all references exist; immersive scripts must have `playerCharacterRef` in first scene `cast`; `scope=script` cannot carry `scopeRef`; relationships cannot target self; `profile` cannot contain `__proto__` / `constructor` / `prototype` keys; image asset format and size checks.
-- Does not include turns / events / summaries / workshop fields.
+- Except for the author opening turn created from `opening`, does not include turns / events / summaries / workshop fields.
 
 ## Server API
 
@@ -79,7 +80,7 @@ Body: `{ "draft": <AuthoringDraft> }`. Does not write the database. Response:
   "ok": true,
   "errors": [],
   "warnings": ["Fact initially known by nobody (knownByRefs is empty): …"],
-  "summary": { "mode": "immersive", "chapters": 1, "scenes": 3, "characters": 4, "locations": 3, "lore": 2, "threads": 3, "facts": 6, "publicFacts": 3, "hiddenFacts": 3, "playerCharacterRef": "lin", "playerCharacter": "林砚" },
+  "summary": { "mode": "immersive", "chapters": 1, "scenes": 3, "characters": 4, "locations": 3, "lore": 2, "threads": 3, "facts": 6, "publicFacts": 3, "hiddenFacts": 3, "openingBlocks": 3, "playerCharacterRef": "lin", "playerCharacter": "林砚" },
   "preview": "# 《…》\n…"
 }
 ```
@@ -91,9 +92,9 @@ Validation failure still returns 200 with `ok: false` and empty `preview`; missi
 Body: `{ "draft": <AuthoringDraft> }`.
 
 - Validation failure → 422 (no writes).
-- New `draftId` → `201`, `{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, created: true, warnings }`.
+- New `draftId` → `201`, `{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, openingBlocks, created: true, warnings }`.
 - Existing script with same `draftId` (`ScriptMeta.authoring.draftId`) → `200`, returns existing script result with `created: false`, no changes.
-- Import goes through `repo.createScript` single transaction: meta (`source: "manual"`, `cover?`, `authoring: { version: 1, draftId, importedAt, notes?, refs }`), all character initial state (location / mood / goals / conditions / inventory / relationships / `knows` / avatar), locations (with `exits`), chapters (with background), scenes (`order` globally, background and ambient), lore (with FTS index), threads, facts; 0 turns, 0 events, 1 main branch. `authoring` metadata (including `updatedAt` / `refs`) round-trips through `.lspkg` export / import (`SCRIPT_FIELDS` in `package.ts` includes `authoring`).
+- Import goes through `repo.createScript` single transaction: meta (`source: "manual"`, `cover?`, `authoring: { version: 1, draftId, importedAt, notes?, refs }`), all character initial state (location / mood / goals / conditions / inventory / relationships / `knows` / avatar), locations (with `exits`), chapters (with background), scenes (`order` globally, background and ambient), lore (with FTS index), threads, facts; if the draft has `opening`, writes the first turn of the first scene (`manifest.opening: true, authoredOpening: true`, with initial context, no event; otherwise 0 turns), 0 events, 1 main branch. `authoring` metadata (including `updatedAt` / `refs`) round-trips through `.lspkg` export / import (`SCRIPT_FIELDS` in `package.ts` includes `authoring`).
 
 ### `POST /api/authoring/update`
 
@@ -101,9 +102,9 @@ Body: `{ "scriptId": "…", "confirmed": true, "draft": <AuthoringDraft> }`.
 
 - `confirmed` must be strictly `true` (otherwise 400), to ensure user confirmation and prevent Agents from overwriting by mistake.
 - Only scripts with `ScriptMeta.authoring` may be updated (otherwise 400); missing script → 404; validation failure → 422; new `draftId` already used by another script → 409.
-- Only scripts with **no turns / events / extra branches** (besides main) may be updated (otherwise 409; import a new script with a new `draftId` instead).
+- Only scripts with **no real turns / events / extra branches** (besides main) may be updated (the authored opening turn created from `opening` is rebuilt with the draft and does not count as real play; otherwise 409; import a new script with a new `draftId` instead).
 - Replaces content with the new draft as a whole: entities with the same `ref` keep original internal ids (through `authoring.refs`), new refs get new ids, omitted entities are removed; rebuilds initial state, main branch base state, seq 0 snapshot and FTS; preserves original `importedAt`, writes `updatedAt` and new `refs`, and updates `draftId` to the new draft's `draftId`.
-- Returns `200` with the same counts as import + `created: false, updated: true, warnings`.
+- Returns `200` with the same counts as import (including `openingBlocks`) + `created: false, updated: true, warnings`.
 
 ### `POST /api/authoring/delete`
 

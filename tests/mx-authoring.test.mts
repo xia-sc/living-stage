@@ -35,6 +35,8 @@ test("Authoring Draft ① 示例草案可校验并生成预览；Skill 文件存
   assert.equal(parsed.summary.chapters, 1); assert.equal(parsed.summary.scenes, 3);
   assert.equal(parsed.summary.characters, 4); assert.equal(parsed.summary.locations, 3);
   assert.equal(parsed.summary.publicFacts, 3); assert.equal(parsed.summary.hiddenFacts, 3);
+  assert.equal(parsed.summary.openingBlocks, 3, "示例草案应包含 3 块作者开场");
+  assert.equal(parsed.draft!.opening.length, 3);
   assert.ok(parsed.warnings.some(w => w.includes("fact-truth")), "无人知道的隐藏事实给提醒但不阻断");
   // 归一化默认值：省略的 knownByRefs → null（公开）；省略 scopeRef / initial.locationRef 被补齐
   assert.equal(parsed.draft!.facts.find(f => f.ref === "fact-home")!.knownByRefs, null);
@@ -48,6 +50,7 @@ test("Authoring Draft ① 示例草案可校验并生成预览；Skill 文件存
   assert.ok(prev.markdown.includes("《退潮的钟楼》"));
   assert.ok(prev.markdown.includes("林砚"));
   assert.ok(prev.markdown.includes("初始无人知道"));
+  assert.ok(prev.markdown.includes("## 开场（第一场，共 3 块）") && prev.markdown.includes("周伯：你终于回来了"));
   const skill = readFileSync("skills/living-stage-author/SKILL.md", "utf8");
   for (const tool of ["living_stage_validate_draft", "living_stage_import_draft", "living-stage-author.mts"]) assert.ok(skill.includes(tool), "SKILL.md 应引用 " + tool);
 });
@@ -94,6 +97,22 @@ test("Authoring Draft ② 校验错误清晰：未知字段 / 引用缺失 / 重
   r = validateAuthoringDraft(d9);
   assert.ok(r.errors.some(e => e.includes("version")));
   assert.ok(r.errors.some(e => e.includes("draftId")));
+  // opening：对白不能替玩家角色说话、必须在第一场 cast、未知字段 / 非法 kind
+  const o1 = clone(exampleDraft()); o1.opening.push({ kind: "dialogue", characterRef: "lin", text: "我先说一句。" });
+  r = validateAuthoringDraft(o1);
+  assert.ok(r.errors.some(e => e.includes("开场对白不能替我的角色发言")));
+  const o2 = clone(exampleDraft()); o2.opening.push({ kind: "dialogue", characterRef: "heng", text: "我也在。" });
+  r = validateAuthoringDraft(o2);
+  assert.ok(r.errors.some(e => e.includes("对白角色必须在第一场 cast 中")));
+  const o3 = clone(exampleDraft()); o3.opening[0].extra = 1;
+  r = validateAuthoringDraft(o3);
+  assert.ok(r.errors.some(e => e.includes("opening[0].extra") && e.includes("未知字段")));
+  const o4 = clone(exampleDraft()); o4.opening.push({ kind: "whisper", text: "x" });
+  r = validateAuthoringDraft(o4);
+  assert.ok(r.errors.some(e => e.includes("opening[3].kind")));
+  const o5 = clone(exampleDraft()); o5.opening[1] = { kind: "dialogue", text: "缺少角色。" };
+  r = validateAuthoringDraft(o5);
+  assert.ok(r.errors.some(e => e.includes("opening[1].characterRef")));
 });
 
 test("Authoring Draft ③ 默认值：省略可选字段、scope/location 缺省补齐；所有人物默认知道公开事实", () => {
@@ -143,6 +162,7 @@ test("Authoring Draft ④ HTTP 校验 / 导入：事务写入完整剧本（状�
   assert.equal(imp.json.created, true); assert.equal(imp.json.title, "退潮的钟楼");
   assert.equal(imp.json.chapterCount, 1); assert.equal(imp.json.sceneCount, 3); assert.equal(imp.json.characterCount, 4);
   assert.equal(imp.json.locationCount, 3); assert.equal(imp.json.loreCount, 2); assert.equal(imp.json.threadCount, 3); assert.equal(imp.json.factCount, 6);
+  assert.equal(imp.json.openingBlocks, 3, "示例草案的作者开场应导入为 3 块");
   assert.ok(imp.json.scriptId && imp.json.branchId && imp.json.firstChapterId && imp.json.firstSceneId);
   assert.ok(Array.isArray(imp.json.warnings) && imp.json.warnings.some((w: string) => w.includes("fact-truth")));
 
@@ -185,8 +205,17 @@ test("Authoring Draft ④ HTTP 校验 / 导入：事务写入完整剧本（状�
   assert.equal(s.lore.find((x: any) => x.title === "雾港").constant, true);
   assert.deepEqual(s.lore.find((x: any) => x.title === "潮汐钟楼").keys, ["钟楼", "铜钟", "刻度"]);
   assert.equal(s.locations.find((l: any) => l.name === "旧码头").exits.length, 2);
-  // 0 回合 0 事件；主线分支存在
-  assert.equal(s.turns.length, 0); assert.equal(s.events.length, 0);
+  // 作者开场：1 回合 0 事件；第一回合对应第一场，对白已映射为人物 id，manifest 带开场标记与初始上下文
+  assert.equal(s.turns.length, 1, "有 opening 时应写入 1 个作者开场回合");
+  assert.equal(s.events.length, 0);
+  const openingTurn = s.turns[0];
+  assert.equal(openingTurn.sceneId, s.scenes[0].id);
+  assert.equal(openingTurn.input, "");
+  assert.equal(openingTurn.manifest.opening, true);
+  assert.equal(openingTurn.manifest.authoredOpening, true);
+  assert.ok(Array.isArray(openingTurn.manifest.sections) && openingTurn.manifest.sections.length > 0, "开场回合带初始上下文 manifest");
+  assert.deepEqual(openingTurn.blocks.map((b: any) => b.kind), ["narration", "action", "dialogue"]);
+  assert.equal(openingTurn.blocks[2].characterId, zhou.id, "开场对白 characterRef 映射为人物 id");
   assert.equal(s.branchName, "main"); assert.equal(s.branches.length, 1);
   // 列表可见
   const list = await call("GET", "/api/scripts");
@@ -202,7 +231,7 @@ test("Authoring Draft ⑤ 幂等：同 draftId 重复导入返回已有剧本；
   const again = await call("POST", "/api/authoring/import", { draft });
   assert.equal(again.status, 200, again.text);
   assert.equal(again.json.created, false); assert.equal(again.json.scriptId, a.json.scriptId);
-  assert.equal(again.json.chapterCount, 1); assert.equal(again.json.sceneCount, 3); assert.equal(again.json.characterCount, 4);
+  assert.equal(again.json.chapterCount, 1); assert.equal(again.json.sceneCount, 3); assert.equal(again.json.characterCount, 4); assert.equal(again.json.openingBlocks, 3);
   assert.equal(repo.listScripts().length, 1, "重复导入不产生第二个剧本");
   // 非法草案：422，不产生半成品
   const bad = clone(draft); bad.draftId = "bad-draft"; bad.chapters[0].scenes[0].cast = [];
@@ -341,7 +370,9 @@ test("Authoring Draft ⑧ 增量更新：同 ref 保留 id、新实体新建、�
   assert.equal(after.scenes[0].id, s1Id, "同 ref 保留场次 id");
   assert.equal(after.scenes[1].title, "旧码头 · 修订");
   assert.equal(after.lore.length, 1); assert.equal(after.facts.length, 5);
-  assert.equal(after.turns.length, 0); assert.equal(after.events.length, 0); assert.equal(after.branches.length, 1);
+  assert.equal(after.turns.length, 1, "作者开场回合随草案重建");
+  assert.equal(after.turns[0].manifest.authoredOpening, true);
+  assert.equal(after.events.length, 0); assert.equal(after.branches.length, 1);
   assert.equal(after.script.playerCharacterId, linId);
   assert.equal(after.characters.find((c: any) => c.name === "林砚").state.locationId, before.characters.find((c: any) => c.name === "林砚").state.locationId, "初始位置按 ref 映射保留");
   assert.equal(after.script.authoring.refs.scenes.s1, s1Id);
@@ -413,4 +444,33 @@ test("Authoring Draft ⑩ .lspkg 往返保留资产（封面 / 头像 / 背景 /
   assert.equal(snap.characters.find((c: any) => c.name === "林砚").avatar, TINY_PNG);
   assert.equal(snap.chapters[0].background, "preset:snow");
   assert.equal(snap.scenes[0].background, TINY_PNG); assert.equal(snap.scenes[0].ambient, "fog");
+});
+
+test("Authoring Draft ⑪ 作者开场：无 opening 时 0 回合；有真实回合后拒绝更新；更新可重建开场", async (t) => {
+  const { db, repo, server, call } = await boot(); cleanup(t, server, db as never);
+  const draft = exampleDraft();
+  // 去掉 opening → 0 回合 0 事件
+  const noOpen = clone(draft); noOpen.draftId = draft.draftId + "-no-open"; delete noOpen.opening;
+  const impNo = await call("POST", "/api/authoring/import", { draft: noOpen });
+  assert.equal(impNo.status, 201, impNo.text);
+  assert.equal(impNo.json.openingBlocks, 0);
+  const snapNo = (await call("GET", "/api/scripts/" + encodeURIComponent(impNo.json.scriptId))).json;
+  assert.equal(snapNo.turns.length, 0); assert.equal(snapNo.events.length, 0);
+  // 更新修改开场文字 → 开场回合重建
+  const v2 = clone(draft); v2.draftId = draft.draftId + "-v2";
+  v2.opening = [{ kind: "narration", text: "修订后的开场旁白。" }];
+  const imp = await call("POST", "/api/authoring/import", { draft });
+  assert.equal(imp.status, 201, imp.text);
+  const up = await call("POST", "/api/authoring/update", { scriptId: imp.json.scriptId, draft: v2, confirmed: true });
+  assert.equal(up.status, 200, up.text);
+  assert.equal(up.json.openingBlocks, 1);
+  const snap = (await call("GET", "/api/scripts/" + encodeURIComponent(imp.json.scriptId))).json;
+  assert.equal(snap.turns.length, 1);
+  assert.deepEqual(snap.turns[0].blocks, [{ kind: "narration", text: "修订后的开场旁白。" }]);
+  assert.equal(snap.events.length, 0);
+  // 有真实回合后拒绝更新（非作者开场回合）
+  repo.insertTurn({ id: "real-turn-1", scriptId: imp.json.scriptId, branchId: snap.branchId, sceneId: snap.scenes[0].id, index: 1, speaker: "director", input: "玩家回合", blocks: [{ kind: "narration", text: "玩家推进。" }], manifest: {}, createdAt: new Date().toISOString() } as any, { status: "ok", diff: [] });
+  const blocked = await call("POST", "/api/authoring/update", { scriptId: imp.json.scriptId, draft: v2, confirmed: true });
+  assert.equal(blocked.status, 409, blocked.text);
+  assert.ok(String(blocked.json.error).includes("回合"));
 });

@@ -30,6 +30,31 @@ Authoring Draft 是一个 JSON 对象，描述一本尚未导入的幕间剧本�
 | `lore` | Lore[] | 否 | `[]` | ≤60 条设定 / 世界书 |
 | `threads` | Thread[] | 否 | `[]` | ≤40 条线索 |
 | `facts` | Fact[] | 否 | `[]` | ≤80 条事实 |
+| `opening` | OpeningBlock[] | 否 | `[]` | 第一场开场舞台块，≤12 块；导入后成为第一回合（无状态事件），玩家可编辑 |
+
+## Opening（顶层 `opening[]`，第一场开场，可选、推荐）
+
+导入时自动写成第一场的第一回合（无状态事件、不改初始状态），玩家进入第一场就能看到并可直接点「编辑正文」修改；不写时玩家可在界面点「AI 写开场」或自己输入第一句。请写既定情境与可回应的钩子，不要替玩家角色发言 / 做决定，不要一次揭底。
+
+| 字段 | 类型 | 必填 | 默认 | 说明 |
+| --- | --- | --- | --- | --- |
+| `kind` | `"narration"` \| `"action"` \| `"dialogue"` | 是 | — | 旁白 / 动作或舞台说明 / 对白 |
+| `text` | string | 是 | — | 非空，≤2000 字符（每块） |
+| `characterRef` | ref | 仅 dialogue | — | 说话人物 ref；必须在第一场 `cast` 中，且不能是 `playerCharacterRef` |
+
+示例：
+
+```json
+"opening": [
+  { "kind": "narration", "text": "退潮后的旧码头泛着湿冷的铁锈味……" },
+  { "kind": "action", "text": "周伯把一只卷了边的信封压在缆桩上。" },
+  { "kind": "dialogue", "characterRef": "zhou", "text": "你终于回来了。" }
+]
+```
+
+- 建议 2–6 块，第一块多用 `narration` 建立时间 / 地点 / 氛围，再让在场角色自然登场或开口。
+- 对白角色必须在第一场 `cast` 中；`playerCharacterRef`（我的角色）不得出现在 opening 对白里。
+- 与 `intro` 一样不得泄底；只写玩家可见的开场画面。
 
 ## Location（`locations[]`）
 
@@ -159,6 +184,9 @@ Relationship：`{ "targetRef": ref, "stance": "ally" | "friendly" | "neutral" | 
 | `cover / avatar / background: 需为 … base64 data URL` | 只接受 png/jpeg/webp/gif 的 data URL（不支持 http 外链 / SVG / 本地路径）；背景可用 `preset:<id>` |
 | `图片过大（解码后最多 2MB）` | 缩小 / 压缩图片后重新 base64；单张 ≤2MB，草案 JSON 含图片后总请求体 ≤32MB |
 | `ambient: 不在允许范围` | 只能是 `""` / `"fog"` / `"rain"` / `"drone"` |
+| `opening[i].characterRef 引用了不存在的人物` / `对白角色必须在第一场 cast 中` | 把该人物 ref 加进第一场 `cast`，或改用第一场在场人物 |
+| `开场对白不能替我的角色发言` | 删掉 `playerCharacterRef` 的 opening 对白，只写旁白 / 动作 / 其他 NPC 对白 |
+| `opening[i].kind 只能是 narration / dialogue / action` | 检查 `kind` 拼写；对白块必须带 `characterRef` 与 `text` |
 
 ## 更新与删除已有导入剧本
 
