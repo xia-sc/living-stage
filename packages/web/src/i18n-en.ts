@@ -334,7 +334,6 @@ export const EN_MESSAGES: Record<string, string> = {
   "关闭事件日志": "Close event log",
   "幕": "幕",
   "幕间": "幕间",
-  "M1 · 本地": "M1 · Local",
   "取消": "Cancel",
   "读取模型设置…": "Loading model settings…",
   "网关地址": "Gateway URL",

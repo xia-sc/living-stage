@@ -126,7 +126,6 @@ function HomeHeader({ crumb, onHome, onSettings }: { crumb: string; onHome: () =
         <span className="brand-text"><span className="brand-name">{__t("幕间")}</span><span className="brand-sub">Living Stage</span></span>
       </button>
       <nav className="crumb" aria-label={__t("当前位置")}><strong>{crumb}</strong></nav>
-      <span className="prototype-badge">{__t("M1 · 本地")}</span>
       <span className="topbar-spacer"></span>
       <div className="topbar-actions">
 <a className="iconbtn" href="https://github.com/xia-sc/living-stage" target="_blank" rel="noopener noreferrer" aria-label={__t("GitHub 仓库")} title={__t("GitHub 仓库")}><Icon name="github" /></a>
@@ -1632,7 +1631,6 @@ export function App() {
             <span className="crumb-extra">{chapter?.title || ""}</span><span className="sep crumb-extra">/</span>
             <span>{scene?.title || ""}</span>
           </nav>
-          <span className="prototype-badge">{__t("M1 · 本地")}</span>
           <span className="topbar-spacer"></span>
           <div className="topbar-actions">
             <button className={"view-toggle state-toggle" + (isPlayerView ? " player-view" : "")} type="button" aria-pressed={isPlayerView} aria-label={__t("当前：") + (isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我的角色")) : __t("导演视角")) + __t("；点击切换视角")} title={__t("我的视角按「我的角色」可知范围呈现；导演视角看全局")} onClick={toggleViewMode}><Icon name="eye" sm /><span className="state-label">{isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我")) : __t("导演视角")}</span></button>

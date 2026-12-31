@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 移除顶栏「M1 · 本地」原型徽章
+
+- 首页与舞台顶栏的 `prototype-badge`（「M1 · 本地」，早期里程碑遗留标记）已移除，并删除对应 CSS、i18n 词条与 glossary 行；`build:web` 已更新。
+
 ## 2026-12-31 · 应用图标 D「双幕」
 
 - 采用方案 D「双幕」（金色幕布 + 四角星 + 脚灯）：新增 `packages/web/public/favicon.svg`，`index.html` 改用该 SVG favicon（含 `theme-color`）；顶栏品牌标改为内联 `<BrandMark />`（首页与舞台同步），`.brand-mark` 样式改为容器阴影、SVG 自适应；`build:web` 已更新 `dist/favicon.svg`。

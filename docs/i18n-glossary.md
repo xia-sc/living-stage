@@ -995,7 +995,6 @@
 | 983 | CHARX 图标资产读取失败，已忽略 | Failed to read CHARX icon asset; ignored |
 | 984 | CHARX ZIP 读取失败： | Failed to read CHARX ZIP:  |
 | 985 | LIBRARY · 剧本库 | LIBRARY · Script Library |
-| 986 | M1 · 本地 | M1 · Local |
 | 987 | M2 · 数据存本机 SQLite；模型密钥只存本机。剧本包 .lspkg · 冒险书 Markdown / HTML。 | M2 · Data stored locally in SQLite; model keys stay on this device. Script package .lspkg · Adventure book Markdown / HTML. |
 | 988 | open · 进行中 | open · In progress |
 | 989 | OpenAI 兼容连接 · 密钥只存本机，不写日志、不回显 | OpenAI-compatible connection · API key stored on this device only; never logged or displayed |
