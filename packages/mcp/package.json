@@ -7,5 +7,6 @@
   "main": "./src/server.ts",
   "exports": {
     ".": "./src/server.ts"
-  }
+  },
+  "license": "Apache-2.0"
 }

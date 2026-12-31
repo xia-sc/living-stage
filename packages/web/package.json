@@ -20,5 +20,6 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
-  }
+  },
+  "license": "Apache-2.0"
 }
