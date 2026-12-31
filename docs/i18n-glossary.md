@@ -1427,3 +1427,5 @@
 | 1423 | 新增 Gemini 供应商 | Add Gemini provider |
 | 1424 | 可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。 | Configure multiple OpenAI-compatible gateways, Anthropic and Gemini providers; stage / scribe / summary / workshop tasks can each pick a provider and model. API keys stay in local environment variables or session memory only and are never written to the database. |
 | 1425 | Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。 | Anthropic / Gemini providers can use ANTHROPIC_API_KEY / GEMINI_API_KEY; the protocol is determined by the provider type. |
+| 1430 | JSON 模式 | JSON mode |
+| 1431 | JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持 | JSON mode (experimental): adds response_format / responseMimeType to JSON-expecting calls; ignored for Anthropic; does not replace validation and some gateways may not support it |

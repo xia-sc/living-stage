@@ -160,7 +160,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     api.getSettings().then((s: ModelSettingsPublic) => {
       const ps: PublicProviderSettings[] = s.providers && s.providers.length
         ? s.providers
-        : [{ id: "openai-compatible", label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl: s.baseUrl, hasApiKey: s.hasApiKey }];
+        : [{ id: "openai-compatible", label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl: s.baseUrl, hasApiKey: s.hasApiKey, jsonMode: false }];
       const firstId = ps[0]!.id;
       setProviders(ps);
       setActiveProviderId(s.activeProviderId || firstId);
@@ -200,7 +200,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       let id = baseId === "custom" ? "custom-" + n : baseId;
       while (prev.some(p => p.id === id)) { n++; id = baseId === "custom" ? "custom-" + n : baseId + "-" + n; }
       const label = baseId === "custom" ? baseLabel + " " + n : (n > 1 ? baseLabel + " " + n : baseLabel);
-      return [...prev, { id, label, protocol, baseUrl, hasApiKey: false }];
+      return [...prev, { id, label, protocol, baseUrl, hasApiKey: false, jsonMode: false }];
     });
   }
   function removeProvider(id: string) {
@@ -245,7 +245,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       if (assignments.workshop) cleanAssignments.workshop = { providerId: assignments.workshop.providerId, model: assignments.workshop.model.trim() };
       const patch: Record<string, unknown> = {
         version: 2, activeProviderId,
-        providers: providers.map(p => ({ id: p.id, label: p.label.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}) })),
+        providers: providers.map(p => ({ id: p.id, label: p.label.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), jsonMode: !!p.jsonMode })),
         assignments: cleanAssignments, maxTokens, reasoning,
         ...(Object.keys(providerApiKeys).length ? { providerApiKeys } : {}),
       };
@@ -329,6 +329,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                 <div className="tier-row"><span className="tier-name">{__t("名称")}</span><input className="input" aria-label={__t("供应商名称")} value={p.label} onChange={e => updateProvider(p.id, { label: e.target.value })} /></div>
                 <div className="tier-row"><span className="tier-name">{__t("网关地址")}</span><input className="input" type="url" aria-label={__t("供应商网关地址")} value={p.baseUrl} spellCheck={false} autoComplete="off" onChange={e => updateProvider(p.id, { baseUrl: e.target.value })} /></div>
                 <div className="tier-row"><span className="tier-name">{__t("API 密钥")}</span><input className="input" type="password" aria-label={__t("供应商 API 密钥")} value={providerKeys[p.id] || ""} autoComplete="off" placeholder={p.hasApiKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={e => setProviderKeys(k => ({ ...k, [p.id]: e.target.value }))} /></div>
+                <label className="check-row"><input type="checkbox" checked={!!p.jsonMode} onChange={e => updateProvider(p.id, { jsonMode: e.target.checked })} aria-label={__t("JSON 模式")} /><span>{__t("JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持")}</span></label>
                 <div className="provider-actions">
                   <button className="btn sm" type="button" disabled={testingProvider === p.id} onClick={() => void test(p)}>{testingProvider === p.id ? __t("测试中…") : __t("测试连接")}</button>
                   {testResults[p.id] ? <span className={"test-inline" + (testResults[p.id]!.ok ? " ok" : " fail")}>{testResults[p.id]!.ok ? __t("已连接 · ") + testResults[p.id]!.models.length + __t(" 个模型 · ") + testResults[p.id]!.latencyMs + " ms" : __t("连接失败：") + testResults[p.id]!.message}</span> : null}

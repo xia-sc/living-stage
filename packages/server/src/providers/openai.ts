@@ -10,6 +10,8 @@ export interface OpenAIConfig {
   /** M2-3 成本配置：max_tokens（0 不传）与 reasoning_effort（仅 low/medium/high 时传） */
   maxTokens?: number;
   reasoning?: string;
+  /** 可选 JSON 输出模式：附加 response_format:{type:"json_object"}（部分网关不支持） */
+  jsonMode?: boolean;
 }
 
 export interface ChatResult { content: string; usage?: TokenUsage }
@@ -19,6 +21,7 @@ export function buildChatBody(cfg: OpenAIConfig, model: string, messages: { role
   const body: Record<string, unknown> = { model, messages, temperature };
   if (typeof cfg.maxTokens === "number" && Number.isFinite(cfg.maxTokens) && cfg.maxTokens > 0) body.max_tokens = Math.floor(cfg.maxTokens);
   if (cfg.reasoning && ["low", "medium", "high"].includes(cfg.reasoning)) body.reasoning_effort = cfg.reasoning;
+  if (cfg.jsonMode) body.response_format = { type: "json_object" };
   if (stream) body.stream = true;
   return body;
 }
@@ -111,6 +114,7 @@ export function openAICompatibleDriver(cfg: OpenAIConfig): ProviderDriver {
     ...cfg,
     maxTokens: req.maxTokens !== undefined ? req.maxTokens : cfg.maxTokens,
     reasoning: req.reasoning !== undefined ? req.reasoning : cfg.reasoning,
+    jsonMode: req.jsonMode !== undefined ? req.jsonMode : cfg.jsonMode,
   });
   return {
     protocol: "openai-compatible",

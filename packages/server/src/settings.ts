@@ -16,7 +16,7 @@ export interface ModelSettings extends ResolvedModelConfig {
   baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string;
 }
 export interface PublicProviderSettings {
-  id: string; label: string; protocol: ProviderProtocol; baseUrl: string; defaultModels?: string[]; hasApiKey: boolean;
+  id: string; label: string; protocol: ProviderProtocol; baseUrl: string; defaultModels?: string[]; jsonMode?: boolean; hasApiKey: boolean;
 }
 export interface PublicModelSettings {
   baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string;
@@ -115,6 +115,7 @@ function normalizeProviders(raw: unknown): ProviderSettings[] {
       id, label: (labelRaw || id).slice(0, 60), protocol: protocol as ProviderProtocol,
       baseUrl: normalizeBaseUrl(o.baseUrl, "provider " + id + " baseUrl"),
       ...(defaultModels ? { defaultModels } : {}),
+      ...(o.jsonMode === true ? { jsonMode: true } : {}),
     });
   }
   return out;
@@ -151,7 +152,7 @@ function normalizeShared(raw: { temperature?: unknown; maxTokens?: unknown; reas
   return { temperature, maxTokens, reasoning };
 }
 function providerStored(p: ProviderSettings): ProviderSettings {
-  return { id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}) };
+  return { id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), ...(p.jsonMode ? { jsonMode: true } : {}) };
 }
 function stripKey(p: ResolvedProviderSettings): ProviderSettings { return providerStored(p); }
 function defaultProviderFromEnv(env: Record<string, string>): ProviderSettings {
@@ -179,7 +180,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       let baseUrl: string;
       try { baseUrl = normalizeBaseUrl(rawBase || fallbackBase, "provider " + id + " baseUrl"); } catch { baseUrl = normalizeBaseUrl(fallbackBase, "provider " + id + " baseUrl"); }
       const defaultModels = normalizeDefaultModels(o.defaultModels);
-      return { id, label, protocol, baseUrl, ...(defaultModels ? { defaultModels } : {}) };
+      return { id, label, protocol, baseUrl, ...(defaultModels ? { defaultModels } : {}), ...(o.jsonMode === true ? { jsonMode: true } : {}) };
     }).filter(p => p.id);
     if (!providersStored.length) providersStored = [defaultProviderFromEnv(env)];
     const rawAssign = (raw.assignments && typeof raw.assignments === "object" && !Array.isArray(raw.assignments)) ? raw.assignments as Record<string, unknown> : {};
@@ -259,7 +260,7 @@ export function publicSettings(s: ModelSettings): PublicModelSettings {
     activeProviderId: s.activeProviderId,
     providers: s.providers.map(p => ({
       id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, hasApiKey: !!p.apiKey,
-      ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}),
+      ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), jsonMode: !!p.jsonMode,
     })),
     assignments: JSON.parse(JSON.stringify(s.assignments)) as ModelAssignments,
   };

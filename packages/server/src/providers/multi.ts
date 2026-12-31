@@ -38,6 +38,7 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
       maxTokens: config.maxTokens > 0 ? config.maxTokens : undefined,
       reasoning: config.reasoning || undefined,
       signal: call.signal, timeoutMs: call.timeoutMs,
+      jsonMode: call.expectJson === true && !!provider.jsonMode,
     };
     if (onToken) return driver.chatStream(req, (d) => { if (d.text) onToken(d.text); });
     return driver.chat(req);

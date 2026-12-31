@@ -517,6 +517,8 @@ export interface LlmTransportCall {
   temperature: number;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** 该调用期望返回 JSON（用于供应商可选 JSON 模式；summary 为纯文本不启用） */
+  expectJson?: boolean;
 }
 export interface LlmTransport {
   name: string;
@@ -531,7 +533,7 @@ export function createLlmAdapter(transport: LlmTransport): LLMAdapter {
     name: transport.name,
     async performStage(req, onToken) {
       const prompt = buildStagePrompt(req);
-      const call: LlmTransportCall = { task: "stage", messages: chatMessages(prompt.system, prompt.user), temperature: 0.8, signal: req.signal };
+      const call: LlmTransportCall = { task: "stage", messages: chatMessages(prompt.system, prompt.user), temperature: 0.8, signal: req.signal, expectJson: true };
       const result = onToken ? await transport.stream(call, onToken) : await transport.chat(call);
       const raw = result.content;
       const blocks = parseStageResponse(raw, !!req.strictCharacterId);
@@ -545,56 +547,56 @@ export function createLlmAdapter(transport: LlmTransport): LLMAdapter {
     },
     async performSuggestions(req) {
       const prompt = buildSuggestionPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.7 });
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.7, expectJson: true });
       const options = parseSuggestionOptions(result.content);
       if (!options) throw new Error("行动建议输出不是 2–3 个合法选项 JSON：" + String(result.content || "").slice(0, 200));
       return { options, raw: result.content, usage: result.usage };
     },
     async performWrapHint(req) {
       const prompt = buildWrapHintPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2 });
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2, expectJson: true });
       const hint = parseWrapHint(result.content);
       if (!hint) throw new Error("收尾建议输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { ...hint, raw: result.content, usage: result.usage };
     },
     async performDraft(req) {
       const prompt = buildDraftPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.6 });
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.6, expectJson: true });
       const draft = parseDirectorJson(result.content);
       if (!draft) throw new Error("草案输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { draft, raw: result.content, usage: result.usage };
     },
     async performReview(req) {
       const prompt = buildReviewPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2 });
+      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2, expectJson: true });
       const parsed = parseReviewResult(result.content);
       if (!parsed) throw new Error("评审输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { ...parsed, raw: result.content, usage: result.usage };
     },
     async performWorkshopPremise(req) {
       const prompt = buildWorkshopPremisePrompt(req);
-      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.75, timeoutMs: 90000 });
+      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.75, timeoutMs: 90000, expectJson: true });
       const data = parseDirectorJson(result.content);
       if (!data) throw new Error("剧本工坊公开区输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { data, raw: result.content, usage: result.usage };
     },
     async performWorkshopTruth(req) {
       const prompt = buildWorkshopTruthPrompt(req);
-      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.75, timeoutMs: 90000 });
+      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.75, timeoutMs: 90000, expectJson: true });
       const data = parseDirectorJson(result.content);
       if (!data) throw new Error("剧本工坊隐藏真相输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { data, raw: result.content, usage: result.usage };
     },
     async performWorkshopScenes(req) {
       const prompt = buildWorkshopScenesPrompt(req);
-      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.7, timeoutMs: 90000 });
+      const result = await transport.chat({ task: "workshop", modelOverride: req.model, messages: chatMessages(prompt.system, prompt.user), temperature: 0.7, timeoutMs: 90000, expectJson: true });
       const data = parseDirectorJson(result.content);
       if (!data) throw new Error("剧本工坊章节场次输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { data, raw: result.content, usage: result.usage };
     },
     async performScribe(req) {
       const prompt = buildScribePrompt(req);
-      const result = await transport.chat({ task: "scribe", messages: chatMessages(prompt.system, prompt.user), temperature: 0.1, signal: req.signal });
+      const result = await transport.chat({ task: "scribe", messages: chatMessages(prompt.system, prompt.user), temperature: 0.1, signal: req.signal, expectJson: true });
       const raw = result.content;
       let parsed: unknown;
       try { parsed = JSON.parse(raw); } catch { throw new Error("场记输出不是合法 JSON：" + raw.slice(0, 120)); }
@@ -611,10 +613,11 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
     return override || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
   };
   const tempFor = (call: LlmTransportCall): number => call.task === "stage" ? (cfg.temperature ?? call.temperature) : call.temperature;
+  const cfgFor = (call: LlmTransportCall): OpenAIConfig => ({ ...cfg, jsonMode: !!cfg.jsonMode && call.expectJson === true });
   return createLlmAdapter({
     name: "openai-compatible",
-    chat: (call) => callChat(cfg, modelFor(call.task, call.modelOverride), call.messages, tempFor(call), call.signal, call.timeoutMs),
-    stream: (call, onToken) => callChatStream(cfg, modelFor(call.task, call.modelOverride), call.messages, tempFor(call), onToken, call.signal, call.timeoutMs),
+    chat: (call) => callChat(cfgFor(call), modelFor(call.task, call.modelOverride), call.messages, tempFor(call), call.signal, call.timeoutMs),
+    stream: (call, onToken) => callChatStream(cfgFor(call), modelFor(call.task, call.modelOverride), call.messages, tempFor(call), onToken, call.signal, call.timeoutMs),
   });
 }
 

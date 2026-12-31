@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 多供应商可选 JSON mode（实测可用）
+
+- **Provider 配置**：`providers[]` 新增可选 `jsonMode`（持久化 / 校验 / 公开设置返回 / 设置 UI 供应商卡片复选框）；默认关闭。
+- **OpenAI 兼容**：仅对期望 JSON 的调用附加 `response_format: { type: "json_object" }`（主演出、场记、建议、收尾建议、草案、评审、工坊）；纯文本摘要与流式文本不附加；旧 `openAIAdapter` 同样遵守；关闭时不传。
+- **Gemini**：仅对期望 JSON 的调用在 `generationConfig` 附加 `responseMimeType: "application/json"`；Anthropic 驱动忽略该选项（走提示词约束）。不替代确定性校验，模型仍可能返回非法 JSON 并按原有 schema 校验拒绝。
+- **测试**：新增 `tests/json-mode.test.mts`（mock HTTP 验证 OpenAI response_format / Gemini responseMimeType 只加在 JSON 调用、开关生效、设置持久化）；全量 184 项通过，`typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 多供应商 Phase 2（Anthropic + Google Gemini 原生驱动）
 
 - 新增 `packages/server/src/providers/http.ts`（共享大小上限 / 错误脱敏 / 超时取消 / SSE 事件读取）、`anthropic.ts`（Messages API 非流式 + SSE、usage、错误脱敏、`/v1/models`）、`gemini.ts`（generateContent / streamGenerateContent alt=sse、systemInstruction、generationConfig、usageMetadata、安全拦截映射、`/v1beta/models`）、`registry.ts`（按协议选择驱动）；OpenAI 驱动复用共享 HTTP 工具。

@@ -15,6 +15,8 @@ export interface ProviderChatRequest {
   reasoning?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** 可选：要求供应商返回 JSON（OpenAI response_format / Gemini responseMimeType）；不替代校验 */
+  jsonMode?: boolean;
 }
 
 export interface ProviderChatResult { content: string; usage?: TokenUsage }
@@ -33,6 +35,7 @@ export interface ProviderSettings {
   protocol: ProviderProtocol;
   baseUrl: string;
   defaultModels?: string[];
+  jsonMode?: boolean;
 }
 export interface ResolvedProviderSettings extends ProviderSettings { apiKey: string }
 

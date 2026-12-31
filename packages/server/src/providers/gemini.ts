@@ -23,6 +23,7 @@ function buildBody(req: ProviderChatRequest): Record<string, unknown> {
     temperature: Number.isFinite(req.temperature) ? Math.max(0, Math.min(2, req.temperature)) : 0.8,
   };
   if (typeof req.maxTokens === "number" && Number.isFinite(req.maxTokens) && req.maxTokens > 0) generationConfig.maxOutputTokens = Math.floor(req.maxTokens);
+  if (req.jsonMode) generationConfig.responseMimeType = "application/json";
   return {
     contents,
     ...(systemParts.length ? { systemInstruction: { parts: [{ text: systemParts.join("\n\n") }] } } : {}),
