@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 性能优化规划（后续排期）
+
+- 新增 `docs/PERF-PLAN.md`：基于真实模型实测（`docs/audit/2026-12-31-perf-hotspots.md`）把可优化项排为 PERF-1…7（P1 工坊 truth / 基准与 timings / 严格并发上限；P2 核心回合提示词瘦身 / 两章基线；P3 前端拆包 / 感知等待），含基线、目标、验收、不做边界；ROADMAP 增加待排期小节、README 文档列表补链接。
+
 ## 2026-12-31 · 真实模型性能热点实测 + 严格知识模式并发优化
 
 - **实测**：用真实模型（Magpie · `deepseek/deepseek-flash`）在内存库实测核心链路并记录到 `docs/audit/2026-12-31-perf-hotspots.md`：普通回合 ~6.7 s（主演出 4.0 s + 场记 2.7 s，流式首字 ~1.6 s）、行动建议 ~2.3 s、场次摘要 ~1.2 s、收尾建议 ~1.3 s、严格模式 ~10.7 s（主演出 6.4 s + 角色单人 2.1 s 串行 + 场记 2.2 s）、工坊轻量抽卡 ~70.6 s（premise 22.3 s + truth 48.3 s，最大热点）；CPU 微基准（buildContext / stateAt / verifyReplay / retrieveLore）<0.2 ms/op，服务端不是瓶颈。

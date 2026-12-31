@@ -287,3 +287,16 @@ npm run audit:source -- <SillyTavern 仓库路径>
 - [x] **顶栏统一设置**：首页 / 舞台 / 工坊顶栏只保留一个「设置」按钮，`SettingsModal` 四个 Tab——「模型与网关」（网关 / 密钥 / 三档模型 + 工坊生成模型 / max_tokens / reasoning / 严格知识模式 / 连接测试）、「界面与舞台」（界面语言、主题夜幕 / 纸页、舞台显示输出后处理 / 按角色着色、行动建议）、「用户档案（persona）」、「外部 Agent」（Skill + Authoring Draft + MCP / CLI 状态与安装）；移除顶栏独立语言 / 主题 / 用户档案 / 模型按钮、侧栏重复入口、输入区行动建议开关与独立 `PersonaModal`。
 - [x] **偏好持久化到本机服务端**：新增 `packages/server/src/preferences.ts`（settings key `ui_preferences`）与 `GET/PUT /api/settings/preferences`；前端 `packages/web/src/preferences.ts` 首次无记录时自动迁移旧 localStorage，之后以服务端为准并镜像 localStorage 作缓存；覆盖主题 / 语言 / 行动建议 / 后处理 / 角色着色 / 导出携带 persona / 工坊生成模型 / 自定义题材与基调 / 右栏宽度；工坊草稿仍仅本机。
 - [x] **M3 评审文风打磨**：`buildStagePrompt` 追加【演出打磨】约束（避免固定动作 / 比喻复读、action 不重复套括号、narration 只写可闻可见且不揣测心理 / 不补未揭示设定、调度连贯）；`renderBlocks` 对已带外层括号的动作不重复包裹；`tests/m3-review.test.mts` 钉住。
+
+## 性能优化规划（2026-12-31，待排期）
+
+> 真实模型实测见 [docs/audit/2026-12-31-perf-hotspots.md](docs/audit/2026-12-31-perf-hotspots.md)；完整优先级 / 验收口径见 [docs/PERF-PLAN.md](docs/PERF-PLAN.md)。已落地：严格知识模式角色调用与主演出并发（`9e8ad0b`）。
+
+- [ ] **PERF-1（P1）工坊抽卡延迟**：truth 单次 ~48 s / 轻量总 ~70.6 s 是最大热点；先补两章基线与模型对比，再压缩 truth 提示词 / 安全输出预算，仍慢时评估拆并行子调用；目标同模型 P50 降 ≥30%，不升校验失败率。
+- [ ] **PERF-2（P1）可复现基准 + 回合 timings**：`scripts/perf-bench.mts`（显式开关才调真实模型、内存库、不写 data/）+ 回合 manifest 可选耗时字段。
+- [ ] **PERF-3（P1）严格模式并发上限 / 退避**：并发角色调用限制（建议 4）与 429 / 网络失败轻量退避，补 4–6 NPC 实测与确定性 mock 测试。
+- [ ] **PERF-4（P2）核心回合提示词瘦身 / 流式体验**：场记 / 主演出 token 与提示词可无损压缩项、`max_tokens` / `reasoning` 配置验证、前缀缓存调查；不并行主演出与场记。
+- [ ] **PERF-5（P2）两章完整弧光工坊基线 + 时间提示校准**。
+- [ ] **PERF-6（P3）前端包体拆包 / 长会话渲染**（当前 708 KB 主 JS，>500 KB 警告）。
+- [ ] **PERF-7（P3）按需接口与场末摘要感知等待**（测后再决定是否后台化）。
+- 不做：不并行主演出与场记、不缓存跳过模型校验、不做服务端 CPU / SQLite 优化（<0.2 ms/op）、不削弱隔离 / 校验 / 确认边界、不新增重型依赖。

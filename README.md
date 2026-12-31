@@ -13,6 +13,7 @@
 - 项目规矩（含借鉴边界与版权红线）：[AGENTS.md](AGENTS.md)
 - 来源重合审计记录：[docs/audit/2026-12-29-st-overlap.md](docs/audit/2026-12-29-st-overlap.md)（M0 基线；扩展扫描后的最新基线由集成收尾写入 `docs/audit/`）
 - 外部 Agent 写剧本与导入（Authoring Draft + Skill + MCP + CLI）：[docs/AUTHORING.md](docs/AUTHORING.md)、Skill 源 [skills/living-stage-author/SKILL.md](skills/living-stage-author/SKILL.md)。
+- 性能实测与优化规划：[docs/audit/2026-12-31-perf-hotspots.md](docs/audit/2026-12-31-perf-hotspots.md)、[docs/PERF-PLAN.md](docs/PERF-PLAN.md)。
 - 代码审计与修复记录（2026-12-30）：[docs/audit/2026-12-30-code-audit.md](docs/audit/2026-12-30-code-audit.md)、[CHANGELOG.md](CHANGELOG.md)
 
 **版权红线**：SillyTavern 为 AGPL-3.0；本项目只参考其抽象设计理念、功能逻辑、算法思想与产品思路，**严禁直接复用其代码、图片、提示词/界面文案、示例卡与示例世界书**。详见 AGENTS.md 第 1 节；提交前用 `npm run audit:source -- <SillyTavern 路径>` 检查。
