@@ -5,6 +5,8 @@
 
 **开源协议**：[Apache License 2.0](LICENSE) · 中文 / English 界面 · 无需云端账号 · 数据保存在本机
 
+**语言**：[English](README.en.md) · 中文
+
 **[🚀 快速开始](#快速开始)**
 
 ---
