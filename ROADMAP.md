@@ -165,7 +165,7 @@
 > **已实现（M4 MVP，2026-12-30）**：设计 [docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md)（§14 已确认）+ 评审 `docs/audit/m4-workshop-design-review-20261230.md` + 设计图 `design/prototype/m4-workshop.html`；实现 `packages/engine/src/workshop.ts`、`packages/server/src/workshop.ts`、`packages/web/src/workshop.tsx`、`tests/m4-workshop.test.mts`。五步流程（灵感种子 → 抽卡结果 → 我的角色 → 草案预览 → 进入第一场）；抽卡 2 次 summaryModel 调用（公开区 → 隐藏区），单区 / 整卡重抽保留已编辑；playable 约束与确定性兜底；本地草稿；发布事务建 1 章 1 场 0 回合 0 事件，ScriptMeta.source=workshop / tags / workshop 随 .lspkg 往返。
 
 - [x] **剧本工坊（原候选 B；排期 M4，依赖 M3 的动态章节与我的视角体验层）**：先轻量版——LLM 抽卡生成可编辑剧本种子（公开引子 / 人物 / 第一场 / 隐藏真相分离）→ 从 playable 候选选「我的角色」→ 确认创建 → 默认「我的视角」进入第一场。
-- [ ] **防技术型剧透的后置项（产品稳定后再考虑，不是明确不做）**：后端按视角过滤返回、隐藏上下文检查器全知内容、输出防泄露校验、严格知识模式按角色调用。
+- [ ] **防技术型剧透的后置项（产品稳定后再考虑，不是明确不做）**：后端按视角过滤返回、隐藏上下文检查器全知内容、输出防泄露校验（严格知识模式按角色调用已完成并支持并发）。
 - [ ] Electron/Tauri 桌面壳；多供应商原生适配器；插件 / 模组系统；向量检索；语音 / 图像 / 地图；联机。
 
 ## 玩法设计预案与排期（原「待评估候选」；2026-12-30 已排期）
@@ -288,7 +288,7 @@ npm run audit:source -- <SillyTavern 仓库路径>
 - [x] **偏好持久化到本机服务端**：新增 `packages/server/src/preferences.ts`（settings key `ui_preferences`）与 `GET/PUT /api/settings/preferences`；前端 `packages/web/src/preferences.ts` 首次无记录时自动迁移旧 localStorage，之后以服务端为准并镜像 localStorage 作缓存；覆盖主题 / 语言 / 行动建议 / 后处理 / 角色着色 / 导出携带 persona / 工坊生成模型 / 自定义题材与基调 / 右栏宽度；工坊草稿仍仅本机。
 - [x] **M3 评审文风打磨**：`buildStagePrompt` 追加【演出打磨】约束（避免固定动作 / 比喻复读、action 不重复套括号、narration 只写可闻可见且不揣测心理 / 不补未揭示设定、调度连贯）；`renderBlocks` 对已带外层括号的动作不重复包裹；`tests/m3-review.test.mts` 钉住。
 
-## 性能优化规划（2026-12-31，待排期）
+## 性能优化规划（2026-12-31，已完成；PERF-4 仅余可选验证）
 
 > 真实模型实测见 [docs/audit/2026-12-31-perf-hotspots.md](docs/audit/2026-12-31-perf-hotspots.md)；完整优先级 / 验收口径见 [docs/PERF-PLAN.md](docs/PERF-PLAN.md)。已落地：严格知识模式角色调用与主演出并发（`9e8ad0b`）。
 
