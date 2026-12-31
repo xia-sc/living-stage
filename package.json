@@ -17,7 +17,8 @@
     "perf:bench": "node scripts/perf-bench.mts",
     "start": "node packages/server/src/server.ts",
     "dev:web": "npm run dev --workspace @living-stage/web",
-    "build:web": "npm run build --workspace @living-stage/web"
+    "build:web": "npm run build --workspace @living-stage/web",
+    "perf:workshop-matrix": "node scripts/perf-workshop-matrix.mts"
   },
   "workspaces": [
     "packages/*"

@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · PERF-1 收尾：模型对比矩阵与 truth 并行拆分评估
+
+- 新增 `scripts/perf-workshop-matrix.mts`（`npm run perf:workshop-matrix -- --real --stage m1|m2|m3`）：固定 3 个 seed（harbor / tender / absurd）、内存库不写 `data/`、默认拒绝联网；记录逐次运行、失败重试、tokens、墙钟与 P50/P90 汇总。
+- 模型对比（`docs/audit/2026-12-31-perf-workshop-matrix.md`）：`deepseek/deepseek-flash` 轻量 P50 40.3 s / truth P50 17.7 s / 首轮 100%（6/6），两章 P50 65.9 s（4/4，首轮 50%）；openkodo 首轮 67% + P90 78.4 s，opencode-go 较慢，commandcode / auto 冒烟淘汰；**保持当前模型不变**。
+- truth 拆分并行经真实模型验证：两章 truth P50 25.2 vs 24.4 s、轻量 23.7 vs 22.5 s，tokens 两章 26,089 vs 18,510（+41%）——无稳定收益且成本上升；实验性拆分代码与测试已回退，保留单调用路径。
+- 文档：PERF-1-PLAN 执行结果、PERF-PLAN 第五轮进展、ROADMAP 勾选 PERF-1；前端提示 30–60 / 60–120 秒与实测一致，无需改 UI。
+
 ## 2026-12-31 · PERF-1 收尾规划（文档）
 
 - 新增 `docs/PERF-1-PLAN.md`：先做同 seed 模型对比（`scripts/perf-workshop-matrix.mts`、3 个固定 seed、M1 冒烟 / M2 轻量矩阵 / M3 两章复核、P50/P90 与校验通过率门槛）；仅在不达标时把 truth 拆为 `core(facts/threads/secrets)` 与 `reveal(revealPlan/ending)` 两个并行子调用，走同一套归一化 / 校验 / 回退，不动重抽与 SSE 阶段；含适配器接口、测试清单与不做边界；PERF-PLAN / ROADMAP 已链接。

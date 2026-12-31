@@ -101,3 +101,12 @@
 - **不把两个并行子调用直接当最终草案**：必须先合并再走现有完整校验与人工可编辑流程，发布前仍不写库。
 - **不静默改用户模型默认值**：模型对比只给推荐与前端提示，默认档位仍由用户设置。
 - **不为了延迟牺牲质量**：若拆分后校验通过率下降或人工抽查不自洽，保留单调用方案并只采用更快的模型结论。
+
+## 执行结果（2026-12-31）
+
+- **阶段 M 已完成**，详见 [docs/audit/2026-12-31-perf-workshop-matrix.md](audit/2026-12-31-perf-workshop-matrix.md)：
+  - M1 冒烟：commandcode（101.5 s）与 auto（78.5 s）淘汰；opencode-go、openkodo 与 deepseek 进入 M2。
+  - M2 轻量矩阵（3 seeds × 2 次）：deepseek/deepseek-flash 6/6 成功、首轮 100%、墙钟 P50 40.3 s、truth P50 17.7 s，全面领先或持平；openkodo 首轮仅 67%、P90 78.4 s；opencode-go P50 54.3 s。**不换模型**（保持 deepseek/deepseek-flash）。
+  - M3 两章弧光（deepseek，4 次）：单调用成功 4/4、首轮 50%（1 次 scenes 重试 + 1 次 premise 重试）、墙钟 P50 65.9 s / P90 81.5 s、truth P50 24.4 s。
+- **阶段 S 已评估并否决**：按本规划临时实现 `performWorkshopTruthPart` 两路并行后实测——轻量 harbor 40.8 s（单调用 38.6 s，truth 23.7 vs 22.5 s）、两章 P50 60.1 s（单调用 65.9 s，差值在波动内；truth P50 25.2 vs 24.4 s），但平均 tokens 26,089 vs 18,510（+41%）。延迟下限由单次调用固定开销主导，拆分无稳定收益且增加 token 成本与维护面，**实验代码与拆分测试已回退，只保留单调用**。
+- **PERF-1 结论**：模型与 truth 并行两个方向均已完成验证；保持单调用与当前默认模型，矩阵脚本（`npm run perf:workshop-matrix -- --real --stage m1|m2|m3`）留作后续新模型复测。

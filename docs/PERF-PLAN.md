@@ -138,3 +138,10 @@
 - `App.tsx` 懒加载 `Workshop`、`manage.tsx` 全部弹层与 `EventsPanel`（`React.lazy` + `Suspense`，接口不变）；`vite.config.ts` 用 `rolldownOptions.output.codeSplitting.groups` 拆出 react / markdown chunk。
 - 构建：主应用 JS 709.8 kB（gzip 223 kB）→ 261.5 kB（gzip 88 kB）；react 217.5 kB、markdown 104.6 kB、workshop 61.2 kB（按需）、manage 67.3 kB（按需），>500 kB 警告消失；`npm test` / `typecheck` / `build:web` 通过。
 - 长会话窗口化：暂无 >100 回合实测卡顿证据，按「先量后用」暂不做。
+
+## 进展（第五轮 · PERF-1 收尾：模型对比完成、并行拆分否决）
+
+- 新增矩阵工具 `scripts/perf-workshop-matrix.mts`（`npm run perf:workshop-matrix -- --real --stage m1|m2|m3`；内存库 / 不写 data/ / 固定 3 seed）。
+- 实测结论（[docs/audit/2026-12-31-perf-workshop-matrix.md](audit/2026-12-31-perf-workshop-matrix.md)）：`deepseek/deepseek-flash` 仍是最佳（轻量 P50 40.3 s / truth P50 17.7 s / 首轮 100%；两章 P50 65.9 s）；openkodo 首轮 67% + P90 78.4 s，opencode-go 较慢，commandcode / auto 冒烟即淘汰。
+- truth 两路并行拆分经真实模型验证无稳定延迟收益（两章 truth P50 25.2 vs 24.4 s；轻量 23.7 vs 22.5 s），tokens 两章 +41%，已回退实验代码，保留单调用。
+- PERF-1 完成；前端提示 30–60 / 60–120 秒与实测一致。
