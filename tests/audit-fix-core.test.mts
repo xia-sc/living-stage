@@ -417,7 +417,7 @@ test("核心 ⑨ swipe apply 校验块；strict 模式 swipe 逐角色隔离；A
     const after = (await b.call("GET", "/api/scripts/demo-wuhang")).json.turns.find((t: any) => t.id === last.id);
     assert.deepEqual(after.blocks, cur.blocks, "非法备选不得应用");
     // API key 仅内存
-    const secret = "sk-core-secret-12345";
+    const secret = "unit-test-api-key";
     const put = await b.call("PUT", "/api/settings/model", { apiKey: secret, baseUrl: "http://127.0.0.1:3425/v1", temperature: 0.4 });
     assert.equal(put.status, 200); assert.equal(put.json.hasApiKey, true); assert.equal("apiKey" in put.json, false);
     const row = b.db.prepare("SELECT value_json FROM settings WHERE key = 'model'").get() as { value_json: string };
@@ -439,7 +439,7 @@ test("核心 ⑨ swipe apply 校验块；strict 模式 swipe 逐角色隔离；A
   const mock = http.createServer((req, res) => {
     let body = ""; req.on("data", c => body += c); req.on("end", () => {
       seenRequests.push(body);
-      if (req.url && req.url.includes("/error")) { res.writeHead(500, { "Content-Type": "text/plain" }); res.end(("failed key sk-core-secret-12345 " + "x".repeat(5000))); return; }
+      if (req.url && req.url.includes("/error")) { res.writeHead(500, { "Content-Type": "text/plain" }); res.end(("failed key unit-test-api-key " + "x".repeat(5000))); return; }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: "{\"blocks\":[]}" } }] }));
     });
@@ -447,17 +447,17 @@ test("核心 ⑨ swipe apply 校验块；strict 模式 swipe 逐角色隔离；A
   await new Promise<void>(r => mock.listen(0, "127.0.0.1", r));
   const maddr = mock.address(); const mport = typeof maddr === "object" && maddr ? maddr.port : 0;
   try {
-    const adapter = openAIAdapter({ baseUrl: "http://127.0.0.1:" + mport + "/v1", apiKey: "sk-core-secret-12345", stageModel: "m", scribeModel: "m" });
+    const adapter = openAIAdapter({ baseUrl: "http://127.0.0.1:" + mport + "/v1", apiKey: "unit-test-api-key", stageModel: "m", scribeModel: "m" });
     const baseReq: any = { script: { title: "t", premise: "", style: "", narratorTone: "", rules: [] }, scene: { title: "s", cast: ["rai"], locationId: "", time: "", mood: "" }, systemText: "sys", userInput: "hi", speaker: "director", cast: ["rai"], characterNames: { rai: "雷伊" } };
     const strictOut = await adapter.performStage({ ...baseReq, strictCharacterId: "rai" });
     assert.deepEqual(strictOut.blocks, [], "strict 单人空 blocks 应合法为空结果（silent）");
     await assert.rejects(() => adapter.performStage({ ...baseReq }), /不是合法舞台块/);
     // 错误脱敏：密钥与超长错误体不得进入错误消息
-    const errAdapter = openAIAdapter({ baseUrl: "http://127.0.0.1:" + mport + "/error", apiKey: "sk-core-secret-12345", stageModel: "m", scribeModel: "m" });
+    const errAdapter = openAIAdapter({ baseUrl: "http://127.0.0.1:" + mport + "/error", apiKey: "unit-test-api-key", stageModel: "m", scribeModel: "m" });
     let msg = "";
     try { await errAdapter.performStage({ ...baseReq }); } catch (e) { msg = String((e as Error).message || ""); }
     assert.ok(msg.includes("LLM HTTP 500"), msg);
-    assert.ok(!msg.includes("sk-core-secret-12345"), "错误消息不得包含 API key：" + msg);
+    assert.ok(!msg.includes("unit-test-api-key"), "错误消息不得包含 API key：" + msg);
     assert.ok(msg.length < 400, "错误消息应截断：" + msg.length);
   } finally { await new Promise<void>(r => mock.close(() => r())); }
 });

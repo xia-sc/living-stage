@@ -139,7 +139,7 @@ test("HTTP ⑥ 模型设置：GET 不泄露 key、PUT 保存、保留旧 key", a
   const { db, server, call } = await boot();
   const g0 = await call("GET", "/api/settings/model");
   assert.equal(g0.status, 200); assert.equal(typeof g0.json.baseUrl, "string"); assert.equal("apiKey" in g0.json, false);
-  const put = await call("PUT", "/api/settings/model", { baseUrl: "http://127.0.0.1:3425/v1", apiKey: "test-key-123", stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", temperature: 0.5 });
+  const put = await call("PUT", "/api/settings/model", { baseUrl: "http://127.0.0.1:3425/v1", apiKey: "unit-test-api-key", stageModel: "deepseek/deepseek-flash", scribeModel: "deepseek/deepseek-flash", temperature: 0.5 });
   assert.equal(put.status, 200); assert.equal(put.json.hasApiKey, true); assert.equal("apiKey" in put.json, false);
   const stored = repoSettingForTest(put.json, db);
   assert.equal(stored.hasApiKey, true, "PUT 后本次进程内应有 key（不回显、不落库）");

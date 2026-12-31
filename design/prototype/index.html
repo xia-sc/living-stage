@@ -917,7 +917,7 @@ sela：alive @dock 情绪:惊惧 | 目标:守住地窖 | 已知事实:门锁的�
     <button class="iconbtn" type="button" data-close-dialog aria-label="关闭模型设置"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="modal-body">
-    <div class="field"><label for="baseUrl">网关地址</label><input class="input" id="baseUrl" type="url" value="http://127.0.0.1:3425/v1" spellcheck="false" autocomplete="off"><div class="help">本机默认网关，来自 .env.local 的 <code>MAGPIE_BASE_URL</code>；可在此覆盖。</div></div>
+    <div class="field"><label for="baseUrl">网关地址</label><input class="input" id="baseUrl" type="url" value="http://127.0.0.1:3425/v1" spellcheck="false" autocomplete="off"><div class="help">本机默认网关，来自 .env.local 的 <code>BASE_URL</code>；可在此覆盖。</div></div>
     <div class="field"><label for="apiKey">API 密钥</label><input class="input" id="apiKey" type="password" placeholder="已从本机环境加载（原型不回显）" autocomplete="off"><div class="help">原型不保存密钥；真实实现只写本地配置，不进仓库、不进日志。</div></div>
     <div class="field"><span class="flabel">模型档位</span>
       <div class="tier-row"><span class="tier-name">主演出<small>质量优先</small></span><select class="input" aria-label="主演出模型">
@@ -945,7 +945,7 @@ sela：alive @dock 情绪:惊惧 | 目标:守住地窖 | 已知事实:门锁的�
     <div class="field"><span class="flabel">连接测试</span>
       <div class="test-status" id="connStatus" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span>尚未测试（原型不会发出请求）</div>
       <div style="margin-top:8px"><button class="btn sm" id="testConn" type="button">测试连接</button></div>
-      <div class="help">真实实现会调用 <code>/models</code> 与 <code>/chat/completions</code>；Magpie 上的 DeepSeek 带 reasoning，<code>max_tokens</code> 太小会被推理 token 吃光导致正文为空，主演出要留足或处理 <code>reasoning_content</code>。</div>
+      <div class="help">真实实现会调用 <code>/models</code> 与 <code>/chat/completions</code>；部分 DeepSeek 推理模型带 reasoning，<code>max_tokens</code> 太小会被推理 token 吃光导致正文为空，主演出要留足或处理 <code>reasoning_content</code>。</div>
     </div>
   </div>
   <div class="modal-foot"><button class="btn ghost" type="button" data-close-dialog>取消</button><button class="btn primary" type="button" data-toast="原型：保存模型配置（M1 将写入本机配置，不入库）">保存</button></div>

@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 发布前脱敏扫描
+
+- 全仓跟踪文件扫描：无真实密钥 / 私钥 / 外部邮箱 / 个人路径；`.env.local`、`data/`、`internal-docs/`、`dist/` 均未入库并已被忽略。
+- 清理测试中形似密钥的假 `sk-` 样本与可疑 apiKey 字面量为显式 `unit-test-api-key`（避免 GitHub 等 secret scanning 误报）；更新运行流程图与原型中的旧 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 为 `BASE_URL` / `API_KEY`，并泛化网关展示名称。
+- 重新构建 `dist`（`build:web`）。
+
 ## 2026-12-31 · AGENTS 精简 + README 界面预览
 
 - `AGENTS.md` 删除「文档与记录」及已完成的逐功能记录，仅保留版权红线、技术约束与验证命令。
@@ -18,7 +24,7 @@
 
 ## 2026-12-31 · 网关环境变量改名 BASE_URL / API_KEY
 
-- 模型网关地址与密钥环境变量由 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 改为通用的 `BASE_URL` / `API_KEY`（`settings.ts` 读取、`.env.example`、界面帮助文案、i18n 词表 / glossary、README、AGENTS、ROADMAP、基准脚本提示）；本机 `.env.local` 同步改名保留原值。
+- 模型网关地址与密钥环境变量由旧前缀改为通用的 `BASE_URL` / `API_KEY`（`settings.ts` 读取、`.env.example`、界面帮助文案、i18n 词表 / glossary、README、AGENTS、ROADMAP、基准脚本提示）；本机 `.env.local` 同步改名保留原值。
 - `tests/m2-stream.test.mts` ② 补 `BASE_URL` / `API_KEY` 环境变量解析断言。
 
 ## 2026-12-31 · README 重写与 Apache-2.0 开源协议
