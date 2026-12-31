@@ -137,3 +137,43 @@ test("M3 严格模式 ③ HTTP：PUT 开启后回合按角色分别调用（无�
   assert.equal(r2.json.turn.blocks.length, 3, "主演出的旁白 / 动作 / 对白照常保留");
   assert.ok(!r2.json.turn.manifest.strictKnowledge);
 });
+
+test("M3 严格模式 ④ 并发：各角色单人调用与主演出同时发起（不串行等待），结果按 cast 顺序合并且用量汇总", async () => {
+  const db = openDatabase(":memory:"); const repo = new Repo(db); await seedDemo(repo);
+  try {
+    repo.updateScriptMeta("demo-wuhang", { playerCharacterId: "rai" });
+    setStrictMode(repo, true);
+    const pending: { id: string; resolve: (r: any) => void }[] = [];
+    let mainStarted = false; let scribeCalls = 0;
+    const concAdapter: LLMAdapter = {
+      name: "strict-concurrency-mock",
+      async performStage(req) {
+        if (!req.strictCharacterId) { mainStarted = true; return { blocks: [{ kind: "narration", text: "雾在码头缓慢移动。" }] as StageBlock[] }; }
+        return new Promise((resolve) => {
+          pending.push({ id: req.strictCharacterId!, resolve });
+          if (pending.length === 2) {
+            // 反序完成，仍应按 cast 顺序合并
+            const second = pending[1]!; const first = pending[0]!;
+            second.resolve({ blocks: [{ kind: "dialogue", characterId: second.id, text: "塞拉斯后完成。" }], usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 } });
+            first.resolve({ blocks: [{ kind: "dialogue", characterId: first.id, text: "米拉先完成。" }], usage: { promptTokens: 4, completionTokens: 5, totalTokens: 9 } });
+          }
+        });
+      },
+      async performScribe() { scribeCalls++; return { operations: [] }; },
+    };
+    const resultPromise = new TurnRunner(repo, concAdapter).runTurn({ scriptId: "demo-wuhang", sceneId: "s1", speaker: "director", input: "让米拉与塞拉斯各自回应。" });
+    const res = await Promise.race([
+      resultPromise,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("严格角色调用仍串行等待或未与主演出并发")), 2000)),
+    ]);
+    assert.equal(mainStarted, true, "主演出已发起");
+    assert.deepEqual(pending.map(p => p.id), ["mira", "sela"], "两个角色调用同时发起，未等前一个完成");
+    assert.equal(res.status, "ok");
+    assert.equal(scribeCalls, 1, "合并完成后才调用一次场记");
+    const dialogueIds = res.turn.blocks.filter(b => b.kind === "dialogue").map(b => (b as { characterId?: string }).characterId);
+    assert.deepEqual(dialogueIds, ["mira", "sela"], "合并顺序按 cast，不随完成先后变化");
+    const man: any = res.turn.manifest;
+    assert.equal(man.strictCalls, 2); assert.deepEqual(man.strictCharacters.map((x: any) => x.id), ["mira", "sela"]);
+    assert.equal(man.usage.strict.totalTokens, 12, "用量按角色汇总（9 + 3）");
+  } finally { db.close(); }
+});

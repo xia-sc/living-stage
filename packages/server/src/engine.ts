@@ -174,6 +174,29 @@ export class TurnRunner {
     const abortedResult = (): RunTurnResult => ({ turn: made, event: null, diff: [], context: built.manifest as RunTurnResult["context"], status: "stage-failed", errors: [{ code: "aborted", message: "连接已断开，已中止本轮" }], aborted: true });
     const persistFailure = !input.retryOf;
 
+    // 严格知识模式的各角色对白与主演出互不依赖：并发发起（结果仍按 eligibleIds / cast 顺序合并），减少串行等待。
+    type StrictOutcome = { id: string; name: string; status: string; usage?: TokenUsage; lines: { kind: "dialogue"; characterId: string; text: string }[] };
+    let strictPromise: Promise<StrictOutcome[]> | null = null;
+    let strictEligibleIds: string[] = [];
+    if (strictMode) {
+      strictEligibleIds = strictCharacterCandidates(chars, scene, state, playerId);
+      const strictRecentText = recent.slice(-6).map(t => "#" + t.index + " " + t.text).join("\n").slice(0, 3000);
+      strictPromise = Promise.all(strictEligibleIds.map(async (cid): Promise<StrictOutcome> => {
+        const c = chars.find(x => x.id === cid)!; const cs = state.characters[cid];
+        const knownFacts = (cs?.knows || []).map(fid => state.facts[fid]?.content || "").filter(Boolean).slice(0, 30);
+        const strictSystem = buildStrictCharacterSystem({ script, scene, character: c, state: cs, knownFacts, recentText: strictRecentText, castNames: scene.cast.map(id => characterNames[id] || id), locationName: locName });
+        let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
+        for (let attempt = 0; attempt < 2 && !got; attempt++) {
+          if (aborted()) break;
+          try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); } catch { if (aborted()) break; /* retry once */ }
+        }
+        if (!got) return { id: cid, name: c.name, status: "failed", lines: [] };
+        const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2).map(l => ({ kind: "dialogue" as const, characterId: cid, text: l.text.trim() }));
+        return { id: cid, name: c.name, status: lines.length ? "spoke" : "silent", lines, ...(got.usage ? { usage: got.usage } : {}) };
+      }));
+      void strictPromise.catch(() => { /* 主流程 await 时处理 */ });
+    }
+
     let stageRes: { blocks: StageBlock[]; raw?: string; usage?: TokenUsage } | null = null;
     let stageErr = "";
     let stageRaw = "";
@@ -199,8 +222,9 @@ export class TurnRunner {
         stageRaw = raw || stageRes.raw || "";
       } catch (e) { if (aborted()) break; stageErr = String((e as Error)?.message || e); }
     }
-    if (aborted()) { setUsage(); return abortedResult(); }
+    if (aborted()) { if (strictPromise) await strictPromise.catch(() => []); setUsage(); return abortedResult(); }
     if (!stageRes) {
+      if (strictPromise) await strictPromise.catch(() => []);
       made.blocks = [];
       setUsage();
       if (persistFailure) this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
@@ -211,33 +235,20 @@ export class TurnRunner {
       if (preview && preview !== lastPreviewText) { lastPreviewText = preview; input.onStagePreview(preview); }
     }
     let mergedBlocks: StageBlock[] = stageRes.blocks;
-    if (strictMode) {
+    if (strictMode && strictPromise) {
       const merged: StageBlock[] = stageRes.blocks.filter(b => b.kind !== "dialogue");
-      const results: { id: string; name: string; status: string; usage?: TokenUsage }[] = [];
-      const eligibleIds = strictCharacterCandidates(chars, scene, state, playerId);
-      const recentText = recent.slice(-6).map(t => "#" + t.index + " " + t.text).join("\n").slice(0, 3000);
       input.onPhase?.("strict");
-      for (const cid of eligibleIds) {
-        if (aborted()) break;
-        const c = chars.find(x => x.id === cid)!; const cs = state.characters[cid];
-        const knownFacts = (cs?.knows || []).map(fid => state.facts[fid]?.content || "").filter(Boolean).slice(0, 30);
-        const strictSystem = buildStrictCharacterSystem({ script, scene, character: c, state: cs, knownFacts, recentText, castNames: scene.cast.map(id => characterNames[id] || id), locationName: locName });
-        let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
-        for (let attempt = 0; attempt < 2 && !got; attempt++) {
-          if (aborted()) break;
-          try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); } catch { if (aborted()) break; /* retry once */ }
-        }
-        if (aborted()) break;
-        if (!got) { results.push({ id: cid, name: c.name, status: "failed" }); continue; }
-        if (got.usage) usage.strict = sumUsage(usage.strict, got.usage);
-        const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2);
-        for (const l of lines) merged.push({ kind: "dialogue", characterId: cid, text: l.text.trim() });
-        results.push({ id: cid, name: c.name, status: lines.length ? "spoke" : "silent", ...(got.usage ? { usage: got.usage } : {}) });
-      }
+      const outcomes = await strictPromise;
       if (aborted()) { setUsage(); return abortedResult(); }
+      const results: { id: string; name: string; status: string; usage?: TokenUsage }[] = [];
+      for (const o of outcomes) {
+        if (o.usage) usage.strict = sumUsage(usage.strict, o.usage);
+        for (const l of o.lines) merged.push(l);
+        results.push({ id: o.id, name: o.name, status: o.status, ...(o.usage ? { usage: o.usage } : {}) });
+      }
       mergedBlocks = merged;
       (made.manifest as Record<string, unknown>).strictCharacters = results;
-      (made.manifest as Record<string, unknown>).strictCalls = eligibleIds.length;
+      (made.manifest as Record<string, unknown>).strictCalls = strictEligibleIds.length;
     }
     const blockErrors = validateStageBlocks(state, scene.cast, mergedBlocks, playerId ? [playerId] : []);
     made.blocks = mergedBlocks;
