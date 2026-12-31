@@ -14,6 +14,7 @@
     "accept:m0": "node scripts/m0-acceptance.mts",
     "mcp": "node packages/mcp/src/server.ts",
     "author:install": "node scripts/author-install.mts",
+    "perf:bench": "node scripts/perf-bench.mts",
     "start": "node packages/server/src/server.ts",
     "dev:web": "npm run dev --workspace @living-stage/web",
     "build:web": "npm run build --workspace @living-stage/web"

@@ -27,6 +27,10 @@ export interface RunTurnInput {
   excludeTurnId?: string;
   /** 原子重试标记：仅在成功时同一事务内回滚旧事件、标记旧回合 replaced、写入新回合；失败时不改动旧回合与旧状态、不写新回合 */
   retryOf?: { turnId: string; eventSeq: number | null };
+  /** 性能规划：严格模式角色单人调用的并发上限（默认 4） */
+  strictConcurrency?: number;
+  /** 性能规划：严格模式角色单人调用失败重试前的退避毫秒（默认 150；测试可传 0） */
+  strictRetryDelayMs?: number;
 }
 
 export interface RunTurnResult {
@@ -41,6 +45,9 @@ export interface RunTurnResult {
 }
 
 const MAX_NEW_BIT_PER_SCENE = 3;
+const STRICT_CONCURRENCY_DEFAULT = 4;
+const STRICT_RETRY_DELAY_MS = 150;
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 function sumUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined { if (!b) return a; if (!a) return b; return { promptTokens: a.promptTokens + b.promptTokens, completionTokens: a.completionTokens + b.completionTokens, totalTokens: a.totalTokens + b.totalTokens }; }
 
 /** 用户操作校验失败（HTTP 400；不改变状态）。 */
@@ -88,6 +95,7 @@ export class TurnRunner {
   constructor(repo: Repo, llm: LLMAdapter) { this.repo = repo; this.llm = llm; }
 
   async runTurn(input: RunTurnInput): Promise<RunTurnResult> {
+    const turnStartedAt = Date.now();
     const script = this.repo.getScript(input.scriptId);
     if (!script) throw new RepoNotFoundError("剧本不存在：" + input.scriptId);
     const scriptId = script.id;
@@ -169,7 +177,17 @@ export class TurnRunner {
       blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode }, createdAt: new Date().toISOString(),
     };
     const usage: { stage?: TokenUsage; scribe?: TokenUsage; strict?: TokenUsage } = {};
-    const setUsage = () => { (made.manifest as Record<string, unknown>).usage = usage; };
+    const timings: { stageMs?: number; firstTokenMs?: number; strictMs?: number; scribeMs?: number; totalMs?: number } = {};
+    let stageStartAt = 0; let stageEndAt = 0; let firstTokenAt = 0; let strictStartAt = 0; let strictEndAt = 0; let scribeStartAt = 0; let scribeEndAt = 0;
+    const syncTimings = () => {
+      const now = Date.now();
+      if (stageStartAt) { timings.stageMs = (stageEndAt || now) - stageStartAt; if (firstTokenAt) timings.firstTokenMs = firstTokenAt - stageStartAt; }
+      if (strictStartAt) timings.strictMs = (strictEndAt || now) - strictStartAt;
+      if (scribeStartAt) timings.scribeMs = (scribeEndAt || now) - scribeStartAt;
+      timings.totalMs = now - turnStartedAt;
+      (made.manifest as Record<string, unknown>).timings = timings;
+    };
+    const setUsage = () => { (made.manifest as Record<string, unknown>).usage = usage; syncTimings(); };
     const aborted = () => !!input.signal?.aborted;
     const abortedResult = (): RunTurnResult => ({ turn: made, event: null, diff: [], context: built.manifest as RunTurnResult["context"], status: "stage-failed", errors: [{ code: "aborted", message: "连接已断开，已中止本轮" }], aborted: true });
     const persistFailure = !input.retryOf;
@@ -181,19 +199,41 @@ export class TurnRunner {
     if (strictMode) {
       strictEligibleIds = strictCharacterCandidates(chars, scene, state, playerId);
       const strictRecentText = recent.slice(-6).map(t => "#" + t.index + " " + t.text).join("\n").slice(0, 3000);
-      strictPromise = Promise.all(strictEligibleIds.map(async (cid): Promise<StrictOutcome> => {
-        const c = chars.find(x => x.id === cid)!; const cs = state.characters[cid];
-        const knownFacts = (cs?.knows || []).map(fid => state.facts[fid]?.content || "").filter(Boolean).slice(0, 30);
-        const strictSystem = buildStrictCharacterSystem({ script, scene, character: c, state: cs, knownFacts, recentText: strictRecentText, castNames: scene.cast.map(id => characterNames[id] || id), locationName: locName });
-        let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
-        for (let attempt = 0; attempt < 2 && !got; attempt++) {
-          if (aborted()) break;
-          try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); } catch { if (aborted()) break; /* retry once */ }
-        }
-        if (!got) return { id: cid, name: c.name, status: "failed", lines: [] };
-        const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2).map(l => ({ kind: "dialogue" as const, characterId: cid, text: l.text.trim() }));
-        return { id: cid, name: c.name, status: lines.length ? "spoke" : "silent", lines, ...(got.usage ? { usage: got.usage } : {}) };
-      }));
+      const strictRetryDelayMs = Math.max(0, input.strictRetryDelayMs ?? STRICT_RETRY_DELAY_MS);
+      const strictConcurrency = Math.max(1, Math.floor(input.strictConcurrency ?? STRICT_CONCURRENCY_DEFAULT));
+      strictStartAt = Date.now();
+      if (!strictEligibleIds.length) {
+        strictPromise = Promise.resolve([]);
+      } else {
+        const outcomes: (StrictOutcome | undefined)[] = new Array(strictEligibleIds.length);
+        let nextIdx = 0;
+        const runOne = async (cid: string): Promise<StrictOutcome> => {
+          const c = chars.find(x => x.id === cid)!; const cs = state.characters[cid];
+          const knownFacts = (cs?.knows || []).map(fid => state.facts[fid]?.content || "").filter(Boolean).slice(0, 30);
+          const strictSystem = buildStrictCharacterSystem({ script, scene, character: c, state: cs, knownFacts, recentText: strictRecentText, castNames: scene.cast.map(id => characterNames[id] || id), locationName: locName });
+          let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
+          for (let attempt = 0; attempt < 2 && !got; attempt++) {
+            if (aborted()) break;
+            try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); }
+            catch { if (aborted()) break; if (attempt === 0 && strictRetryDelayMs > 0) await sleep(strictRetryDelayMs); /* retry once */ }
+          }
+          if (!got) return { id: cid, name: c.name, status: "failed", lines: [] };
+          const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2).map(l => ({ kind: "dialogue" as const, characterId: cid, text: l.text.trim() }));
+          return { id: cid, name: c.name, status: lines.length ? "spoke" : "silent", lines, ...(got.usage ? { usage: got.usage } : {}) };
+        };
+        strictPromise = (async () => {
+          const worker = async () => {
+            while (true) {
+              const idx = nextIdx++;
+              if (idx >= strictEligibleIds.length) return;
+              outcomes[idx] = await runOne(strictEligibleIds[idx]!);
+            }
+          };
+          const workers = Array.from({ length: Math.min(strictConcurrency, strictEligibleIds.length) }, () => worker());
+          await Promise.all(workers);
+          return outcomes.filter((x): x is StrictOutcome => !!x);
+        })();
+      }
       void strictPromise.catch(() => { /* 主流程 await 时处理 */ });
     }
 
@@ -201,6 +241,7 @@ export class TurnRunner {
     let stageErr = "";
     let stageRaw = "";
     let lastPreviewAt = 0; let lastPreviewText = "";
+    stageStartAt = Date.now();
     for (let attempt = 0; attempt < 2 && !stageRes; attempt++) {
       if (aborted()) break;
       let raw = "";
@@ -210,6 +251,7 @@ export class TurnRunner {
           cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, signal: input.signal,
         }, (chunk) => {
           raw += chunk;
+          if (!firstTokenAt && String(chunk).trim()) firstTokenAt = Date.now();
           // 预览提取节流（≥40ms 一次）：每个分片对完整 raw 重跑正则的 O(n²) 成本过高；最终完成后补发一次完整预览。
           const now = Date.now();
           if (input.onStagePreview && now - lastPreviewAt >= 40) {
@@ -222,9 +264,10 @@ export class TurnRunner {
         stageRaw = raw || stageRes.raw || "";
       } catch (e) { if (aborted()) break; stageErr = String((e as Error)?.message || e); }
     }
-    if (aborted()) { if (strictPromise) await strictPromise.catch(() => []); setUsage(); return abortedResult(); }
+    stageEndAt = Date.now();
+    if (aborted()) { if (strictPromise) { await strictPromise.catch(() => []); strictEndAt = Date.now(); } setUsage(); return abortedResult(); }
     if (!stageRes) {
-      if (strictPromise) await strictPromise.catch(() => []);
+      if (strictPromise) { await strictPromise.catch(() => []); strictEndAt = Date.now(); }
       made.blocks = [];
       setUsage();
       if (persistFailure) this.repo.insertTurn(made, { status: "stage-failed", error: stageErr });
@@ -239,6 +282,7 @@ export class TurnRunner {
       const merged: StageBlock[] = stageRes.blocks.filter(b => b.kind !== "dialogue");
       input.onPhase?.("strict");
       const outcomes = await strictPromise;
+      strictEndAt = Date.now();
       if (aborted()) { setUsage(); return abortedResult(); }
       const results: { id: string; name: string; status: string; usage?: TokenUsage }[] = [];
       for (const o of outcomes) {
@@ -256,6 +300,7 @@ export class TurnRunner {
     if (aborted()) { setUsage(); return abortedResult(); }
     const turnText = renderBlocks(mergedBlocks, characterNames).slice(0, 3000);
 
+    scribeStartAt = Date.now();
     let scribeRaw: string | undefined = undefined;
     let scribeError = "";
     let opsRaw: unknown[] = [];
@@ -275,6 +320,7 @@ export class TurnRunner {
         scribeValErrors = val.errors;
       } catch (e) { if (aborted()) break; scribeError = String((e as Error)?.message || e); }
     }
+    scribeEndAt = Date.now();
     if (aborted()) { setUsage(); return abortedResult(); }
     if (!scribeOk && scribeValErrors.length === 0) {
       setUsage();

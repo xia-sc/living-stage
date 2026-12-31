@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 性能规划第一轮：基准脚本 + 工坊 truth 瘦身 + 严格并发上限 / 退避 + 回合 timings
+
+- **基准脚本**：新增 `scripts/perf-bench.mts`（`npm run perf:bench -- --real`，显式 `--real` / `PERF_REAL=1` 才联网；内存库不写 `data/`；支持 `turn / strict / suggestions / summary / wrap-hint / workshop / workshop-arc`、`--model`、`--out`）。实测：轻量抽卡 45.1 s（premise 16.1 + truth 29.0）、两章弧光 65.2 s（premise 15.9 + scenes 19.2 + truth 30.1）。
+- **工坊 truth**：`buildWorkshopTruthPrompt` 只送隐藏区需要的公开字段（`compactPublic`，不重复 style / narratorTone / rules 等）并追加「篇幅精简」说明；契约 / 校验 / 隔离不变。
+- **严格模式并发上限 / 退避**：`RunTurnInput.strictConcurrency`（默认 4）限制在途角色调用、`strictRetryDelayMs`（默认 150 ms）重试前退避；结果仍按 cast 顺序合并。
+- **回合 timings**：manifest 记录 `timings: { stageMs, firstTokenMs, strictMs, scribeMs, totalMs }`（仅观测，不影响状态 / 事件 / 校验）；`tests/m3-strict.test.mts` ⑤ 钉住并发上限与 timings。
+
 ## 2026-12-31 · 性能优化规划（后续排期）
 
 - 新增 `docs/PERF-PLAN.md`：基于真实模型实测（`docs/audit/2026-12-31-perf-hotspots.md`）把可优化项排为 PERF-1…7（P1 工坊 truth / 基准与 timings / 严格并发上限；P2 核心回合提示词瘦身 / 两章基线；P3 前端拆包 / 感知等待），含基线、目标、验收、不做边界；ROADMAP 增加待排期小节、README 文档列表补链接。

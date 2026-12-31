@@ -177,3 +177,36 @@ test("M3 严格模式 ④ 并发：各角色单人调用与主演出同时发起
     assert.equal(man.usage.strict.totalTokens, 12, "用量按角色汇总（9 + 3）");
   } finally { db.close(); }
 });
+
+test("M3 严格模式 ⑤ 并发上限：strictConcurrency 限制在途角色调用数，结果仍按 cast 顺序合并；manifest 记录耗时 timings", async () => {
+  const db = openDatabase(":memory:"); const repo = new Repo(db); await seedDemo(repo);
+  try {
+    repo.updateScriptMeta("demo-wuhang", { playerCharacterId: "rai" });
+    // 在场 4 名可调用 NPC：mira / sela / mor（active）/ wei（planned 不排除）；lao 已归档被排除
+    repo.updateSceneCast("demo-wuhang", "s1", ["rai", "mira", "sela", "mor", "wei"]);
+    setStrictMode(repo, true);
+    let active = 0; let maxActive = 0; const started: string[] = [];
+    const capAdapter: LLMAdapter = {
+      name: "strict-cap-mock",
+      async performStage(req) {
+        if (!req.strictCharacterId) return { blocks: [{ kind: "narration", text: "雾起。" }] as StageBlock[] };
+        active++; maxActive = Math.max(maxActive, active); started.push(req.strictCharacterId);
+        await new Promise(r => setTimeout(r, 15));
+        active--;
+        return { blocks: [{ kind: "dialogue", characterId: req.strictCharacterId, text: "回应。" }], usage: { promptTokens: 2, completionTokens: 1, totalTokens: 3 } };
+      },
+      async performScribe() { return { operations: [] }; },
+    };
+    const res = await new TurnRunner(repo, capAdapter).runTurn({ scriptId: "demo-wuhang", sceneId: "s1", speaker: "director", input: "让所有人回应。", strictConcurrency: 2, strictRetryDelayMs: 0 });
+    assert.equal(res.status, "ok", JSON.stringify(res.errors || []));
+    assert.equal(started.length, 4, "四名可调用 NPC 都发起");
+    assert.ok(maxActive <= 2, "同时在途不超过 strictConcurrency=2，实际 " + maxActive);
+    assert.ok(maxActive >= 2, "确实并发（至少 2 个同时在途）");
+    const man: any = res.turn.manifest;
+    assert.deepEqual(man.strictCharacters.map((x: any) => x.id), ["mira", "sela", "mor", "wei"], "结果仍按 cast 顺序");
+    assert.deepEqual(res.turn.blocks.filter(b => b.kind === "dialogue").map(b => (b as any).characterId), ["mira", "sela", "mor", "wei"], "合并顺序按 cast");
+    assert.equal(man.usage.strict.totalTokens, 12);
+    assert.equal(typeof man.timings.totalMs, "number"); assert.ok(man.timings.totalMs >= 0);
+    assert.equal(typeof man.timings.stageMs, "number"); assert.equal(typeof man.timings.strictMs, "number"); assert.equal(typeof man.timings.scribeMs, "number");
+  } finally { db.close(); }
+});

@@ -111,3 +111,11 @@
 - **不做服务端 CPU / SQLite 优化**：实测 <0.2 ms/op，瓶颈全是模型延迟。
 - **不为了延迟削弱**：我的视角 / 严格知识隔离 / 隐藏真相隔离 / playable / 可编辑草案与用户确认边界都不改。
 - **不新增重型依赖**：基准脚本与优化只用 Node 内置与现有库。
+
+## 进展（2026-12-31 第一轮）
+
+- **PERF-2 已完成**：`scripts/perf-bench.mts` + `npm run perf:bench -- --real`（默认不联网，内存库不写 `data/`，支持 `--model / --scenarios / --out`）；回合 manifest 增 `timings`（stageMs / firstTokenMs / strictMs / scribeMs / totalMs），由 `tests/m3-strict.test.mts` ⑤ 钉住。
+- **PERF-3 已完成**：`strictConcurrency` 默认 4 的 worker 池限制在途角色调用 + `strictRetryDelayMs` 默认 150 ms 重试退避，结果按 cast 顺序合并；测试 ⑤ 验证同时在途 ≤2（传 strictConcurrency=2）与顺序 / 用量 / timings。
+- **PERF-1 第一轮**：`buildWorkshopTruthPrompt` 改送 `compactPublic`（去掉 style / narratorTone / rules / 部分人物与场次冗余字段）+ 输出「篇幅精简」约束；真实模型实测轻量抽卡 **45.1 s**（premise 16.1 s + truth 29.0 s，较基线 70.6 s 下降约 36%）、两章弧光 **65.2 s**（premise 15.9 + scenes 19.2 + truth 30.1）。仍待模型对比与（若需要）并行 truth 子调用。
+- **PERF-5 基线**：两章弧光已进基准脚本，基线见上；前端「10–30 s / 30–60 s」成本提示仍待按模型校准。
+- 其余（PERF-4 提示词瘦身、PERF-6 前端拆包、PERF-7 感知等待）未动。

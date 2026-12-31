@@ -547,6 +547,7 @@ export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPro
   const system = [
     "你是互动叙事剧本的工坊编剧：基于给定的公开引子，创作这部原创短篇互动剧本的『隐藏真相』。必须原创，不模仿 / 不引用任何现有作品、角色、IP、真实人物。",
     "只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。隐藏事实 1–5 条；线索 ≤4 条；人物秘密 ≤5 条；揭晓节奏 ≤4 条；所有 ref 唯一（f1/f2、t1、s1），人物引用只能用公开区中已有的 cast ref。",
+    "篇幅精简：每条隐藏事实 / 线索备注 / 人物秘密用 1–2 句写清（建议 30–120 字，避免堆砌修饰、重复同义信息或长篇解释）；揭晓节奏每条一句话；在信息完整的前提下控制输出长度。",
     ...(isArc ? ["两章完整弧光：hidden.revealPlan 至少 2 条，并用 chapterRef / sceneRef 指向 public.chapters 中已有的 ch1 / ch2 与场次 ref（s1..）；必须输出 hidden.ending.text（终局真相 / 真正结局，≤600 字）与可选 hidden.ending.goal（玩家可感知的收束方向）；终局关键必须同时落入至少一条隐藏事实的 knownByRefs（由某 NPC 知道）或线索 note / 人物秘密中，避免主演出无从得知结局。"] : []),
     "隔离：隐藏区写真相、谁知道什么、线索备注、人物秘密、揭晓节奏；不得与公开区出现同一段未公开文本（公开区已有的人物名 / 地名可以出现）。",
     "知识边界：knownByRefs 只列应当知道该隐藏事实 / 秘密的 NPC（可为空 / 无人知道），且不得包含任何 playable=true 的角色；subjectRef 是秘密关于谁，可以是 playable 角色（但 ta 不知情）；playable 的角色不能知道任何隐藏事实或秘密。尽量让每条隐藏事实至少被一位 NPC 知道，或在线索备注 / 人物秘密 / 揭晓节奏中提到它。",
@@ -558,9 +559,21 @@ export function buildWorkshopTruthPrompt(req: WorkshopTruthRequest): WorkshopPro
     ...(req.userName ? ["【用户指定角色】public.cast 中名为「" + req.userName + "」的角色是用户指定的可扮演角色（playable=true）：绝不能把 ta 列入 hidden.facts[].knownByRefs、hidden.secrets[].knownByRefs，也不要把 ta 当作任何隐藏事实的知情者；ta 可以作为 hidden.secrets[].subjectRef 或 threads[].relatedRefs。"] : []),
     langLine(req.seed),
   ].filter(Boolean).join("\n");
+  const pub = req.publicDraft;
+  // 只把隐藏区真正需要的公开字段送给模型（不重复送 style / narratorTone / rules 等），减少 prompt token。
+  const compactPublic = {
+    title: pub.title, premise: pub.premise, intro: pub.intro,
+    locations: pub.locations.map(l => ({ ref: l.ref, name: l.name, description: l.description })),
+    cast: pub.cast.map(c => ({ ref: c.ref, name: c.name, role: c.role, publicBio: c.publicBio, playable: c.playable, initialLocationRef: c.initialLocationRef })),
+    chapters: pub.chapters.map(ch => ({
+      ref: ch.ref, title: ch.title, arcStage: ch.arcStage, synopsis: ch.synopsis,
+      scenes: ch.scenes.map(sc => ({ ref: sc.ref, title: sc.title, locationRef: sc.locationRef, goal: sc.goal, beat: sc.beat, onstageRefs: sc.onstageRefs })),
+    })),
+    starterLore: pub.starterLore, starterFacts: pub.starterFacts,
+  };
   const user = [
     seedLine(req.seed),
-    "【公开引子】\n" + JSON.stringify(req.publicDraft),
+    "【公开引子】\n" + JSON.stringify(compactPublic),
     req.currentHidden ? "【现有隐藏草案（局部重抽参考）】\n" + JSON.stringify(req.currentHidden) : "",
     "【输出 JSON 结构】" + schema,
   ].filter(Boolean).join("\n");
