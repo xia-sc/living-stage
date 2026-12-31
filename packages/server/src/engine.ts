@@ -1,6 +1,6 @@
 // 单轮演出引擎：编译上下文 → 主调用演出 → 场记提取 → 确定性校验 → 落库事件 + diff。
 import { diffOperations, hydrateState, type StateDiff, type WorldState } from "../../engine/src/state.ts";
-import { buildContext, retrieveLore, budgetForTotal, budgetOf, DEFAULT_BUDGET, type Budget } from "../../engine/src/context.ts";
+import { buildContext, retrieveLore, budgetForTotal, budgetOf, estimateTokens, DEFAULT_BUDGET, type Budget } from "../../engine/src/context.ts";
 import { validateOperations, validateStageBlocks, normalizeOperations, sanitizeModelOperations, type ValidationError } from "../../engine/src/validate.ts";
 import type { CharacterMeta, DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
@@ -10,6 +10,7 @@ import { RepoNotFoundError, RepoConflictError, type Repo } from "./repo.ts";
 import { getPersona } from "./persona.ts";
 import { buildStrictCharacterSystem, getStrictMode } from "./strict.ts";
 import { getContextBudget } from "./settings.ts";
+import { logEvent, classifyErrorKind } from "./logger.ts";
 
 export interface RunTurnInput {
   scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
@@ -49,7 +50,19 @@ const MAX_NEW_BIT_PER_SCENE = 3;
 const STRICT_CONCURRENCY_DEFAULT = 4;
 const STRICT_RETRY_DELAY_MS = 150;
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
-function sumUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined { if (!b) return a; if (!a) return b; return { promptTokens: a.promptTokens + b.promptTokens, completionTokens: a.completionTokens + b.completionTokens, totalTokens: a.totalTokens + b.totalTokens }; }
+function sumUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined {
+  if (!b) return a; if (!a) return b;
+  const addOptional = (x?: number, y?: number): number | undefined => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  const cached = addOptional(a.cachedTokens, b.cachedTokens);
+  const cacheWrite = addOptional(a.cacheWriteTokens, b.cacheWriteTokens);
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+    ...(cached !== undefined ? { cachedTokens: cached } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
+  };
+}
 
 /** 用户操作校验失败（HTTP 400；不改变状态）。 */
 export class OperationValidationError extends Error {
@@ -96,6 +109,26 @@ export class TurnRunner {
   constructor(repo: Repo, llm: LLMAdapter) { this.repo = repo; this.llm = llm; }
 
   async runTurn(input: RunTurnInput): Promise<RunTurnResult> {
+    const startedAt = Date.now();
+    try {
+      const result = await this.runTurnInner(input);
+      const m = result.turn.manifest as Record<string, unknown>;
+      logEvent("turn_result", {
+        scriptId: input.scriptId, branchId: result.turn.branchId, sceneId: result.turn.sceneId,
+        turnId: result.turn.id, turnIndex: result.turn.index, status: result.status,
+        errorCodes: (result.errors || []).map(e => e.code),
+        usage: m.usage ?? null, timings: m.timings ?? null,
+        budgetTotal: result.context.budget.total, contextTokens: result.context.totalTokens,
+        droppedCount: result.context.dropped.length, durationMs: Date.now() - startedAt,
+      });
+      return result;
+    } catch (e) {
+      logEvent("turn_result", { scriptId: input.scriptId, sceneId: input.sceneId, status: "error", errorKind: classifyErrorKind(e), durationMs: Date.now() - startedAt });
+      throw e;
+    }
+  }
+
+  private async runTurnInner(input: RunTurnInput): Promise<RunTurnResult> {
     const turnStartedAt = Date.now();
     const script = this.repo.getScript(input.scriptId);
     if (!script) throw new RepoNotFoundError("剧本不存在：" + input.scriptId);
@@ -151,10 +184,22 @@ export class TurnRunner {
       const keep = uncovered.slice(uncovered.length - RECENT_KEEP);
       const prefixCount = usableSceneTurns.length - keep.length;
       if (oldUncovered.length > 0) {
+        const compressStartedAt = Date.now();
         try {
           const mem = await generateSceneMemory(this.repo, this.llm, scriptId, scene, oldUncovered, usableSceneTurns.slice(0, prefixCount));
-          if (mem) { memory = { text: mem.text, meta: mem.meta }; uncovered = keep; }
-        } catch { /* 压缩失败保留旧逻辑，不让本轮失败 */ }
+          if (mem) {
+            memory = { text: mem.text, meta: mem.meta }; uncovered = keep;
+            logEvent("scene_memory_compress", {
+              scriptId, branchId, sceneId: scene.id, ok: true, compressedTurns: oldUncovered.length, keptTurns: keep.length,
+              memoryTokens: estimateTokens(mem.text), durationMs: Date.now() - compressStartedAt,
+            });
+          } else {
+            logEvent("scene_memory_compress", { scriptId, branchId, sceneId: scene.id, ok: false, errorKind: "empty", compressedTurns: oldUncovered.length, keptTurns: keep.length, durationMs: Date.now() - compressStartedAt });
+          }
+        } catch (e) {
+          logEvent("scene_memory_compress", { scriptId, branchId, sceneId: scene.id, ok: false, errorKind: classifyErrorKind(e), compressedTurns: oldUncovered.length, keptTurns: keep.length, durationMs: Date.now() - compressStartedAt });
+          /* 压缩失败保留旧逻辑，不让本轮失败 */
+        }
       }
     }
     const coveredTo = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
@@ -166,6 +211,14 @@ export class TurnRunner {
       script, chapter, scene, state, characters: state.characters, threads, recent,
       summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene), sceneMemory: memory?.text || undefined },
       lore, retrievedLore, budget: effectiveBudget, persona,
+    });
+    logEvent("context_build", {
+      scriptId, branchId, sceneId: scene.id, turnIndex: turnsAll.length,
+      budgetTotal: built.manifest.budget.total, budget: built.manifest.budget,
+      totalTokens: built.totalTokens, sections: built.manifest.sections,
+      recentTurns: recent.length, sceneTurns: usableSceneTurns.length,
+      memoryTokens: memory?.text ? estimateTokens(memory.text) : 0,
+      droppedCount: built.dropped.length, dropped: built.dropped.map(d => d.what).slice(0, 20),
     });
     // M3 建议 5：私密心声只在我的视角的主演出里作为「你心里知道」注入；不进入公开正文 / 场记 / 事件。
     const recentMonologues = playerId && input.playerView === true ? this.repo.listMonologues(scriptId, branchId, playerId).filter(m => m.sceneId === scene.id).slice(-3) : [];

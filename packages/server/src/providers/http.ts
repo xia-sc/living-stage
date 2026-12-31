@@ -56,12 +56,28 @@ export function toOpenAITokenUsage(raw: unknown): TokenUsage | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const u = raw as Record<string, unknown>; const p = Number(u.prompt_tokens ?? 0); const c = Number(u.completion_tokens ?? 0); const t = Number(u.total_tokens ?? p + c);
   if (![p, c, t].every(Number.isFinite)) return undefined;
-  return { promptTokens: p, completionTokens: c, totalTokens: t };
+  const out: TokenUsage = { promptTokens: p, completionTokens: c, totalTokens: t };
+  const details = u.prompt_tokens_details as Record<string, unknown> | undefined;
+  const cachedRaw = details && typeof details === "object" ? details.cached_tokens : undefined;
+  const deepseekHit = u.prompt_cache_hit_tokens;
+  if (cachedRaw !== undefined || deepseekHit !== undefined) {
+    const cached = Number(cachedRaw !== undefined ? cachedRaw : deepseekHit);
+    if (Number.isFinite(cached) && cached >= 0) out.cachedTokens = cached;
+  }
+  const detailsWrite = details && typeof details === "object" ? details.cache_creation_tokens : undefined;
+  const writeRaw = detailsWrite !== undefined ? detailsWrite : u.prompt_cache_write_tokens;
+  if (writeRaw !== undefined) {
+    const w = Number(writeRaw); if (Number.isFinite(w) && w >= 0) out.cacheWriteTokens = w;
+  }
+  return out;
 }
-export function makeUsage(promptTokens: number, completionTokens: number, totalTokens?: number): TokenUsage | undefined {
+export function makeUsage(promptTokens: number, completionTokens: number, totalTokens?: number, cachedTokens?: number, cacheWriteTokens?: number): TokenUsage | undefined {
   const p = Number(promptTokens), c = Number(completionTokens), t = Number(totalTokens ?? p + c);
   if (![p, c, t].every(Number.isFinite)) return undefined;
-  return { promptTokens: p, completionTokens: c, totalTokens: t };
+  const out: TokenUsage = { promptTokens: p, completionTokens: c, totalTokens: t };
+  if (cachedTokens !== undefined && Number.isFinite(cachedTokens) && cachedTokens >= 0) out.cachedTokens = cachedTokens;
+  if (cacheWriteTokens !== undefined && Number.isFinite(cacheWriteTokens) && cacheWriteTokens >= 0) out.cacheWriteTokens = cacheWriteTokens;
+  return out;
 }
 
 /** 读取标准 SSE 流：以空行分隔事件，兼容单行跨 TCP chunk 与多行 data；返回是否被取消/超时。 */

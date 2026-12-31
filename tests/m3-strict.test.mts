@@ -57,7 +57,7 @@ test("M3 严格模式 ① 设置 API 与纯上下文 / 单人提示：全局开�
   // 单人调用提示
   const p = buildStagePrompt({ script, scene, systemText: sys, userInput: "让米拉说一句。", speaker: "director", cast: scene.cast, characterNames: { rai: "雷伊", mira: "米拉", sela: "塞拉斯" }, playerId: "rai", strictCharacterId: "mira" });
   assert.ok(p.system.includes("【严格知识模式 · 单人视角】") && p.system.includes("「米拉」（mira）"));
-  assert.ok(p.system.includes("只为角色「米拉」（mira）生成对白") && p.system.includes("只能使用上文列出的信息"));
+  assert.ok(p.system.includes("只为角色「米拉」（mira）生成对白") && p.system.includes("只能使用以下列出的信息"));
   assert.ok(p.system.includes("不得替其他角色发言，不写旁白或动作"));
   assert.ok(p.system.includes("characterId") && p.system.includes("mira") && p.system.includes("blocks"), "输出 JSON 说明含 characterId / mira / blocks 形状");
   assert.ok(p.system.includes("若本轮 ta 不适合开口") && p.system.includes("[]"), "允许空 blocks 表示沉默");

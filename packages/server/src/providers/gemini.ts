@@ -36,7 +36,8 @@ function usageFrom(data: any): TokenUsage | undefined {
   if (!u || typeof u !== "object") return undefined;
   const p = Number(u.promptTokenCount ?? 0); const c = Number(u.candidatesTokenCount ?? 0);
   const t = Number(u.totalTokenCount ?? p + c);
-  return makeUsage(p, c, t);
+  const cached = u.cachedContentTokenCount !== undefined ? Number(u.cachedContentTokenCount) : undefined;
+  return makeUsage(p, c, t, Number.isFinite(cached) ? cached : undefined);
 }
 
 /** 从候选内容提取正文：忽略 thought（思考）部分；遇到安全策略拦截抛出错误。 */

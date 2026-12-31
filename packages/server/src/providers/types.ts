@@ -1,5 +1,13 @@
 // 多供应商适配层：统一聊天 / 流式 / 模型列表接口，引擎与提示词逻辑不感知供应商。
-export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** 命中提示词缓存的输入 token（OpenAI cached_tokens / DeepSeek prompt_cache_hit_tokens / Anthropic cache_read_input_tokens / Gemini cachedContentTokenCount） */
+  cachedTokens?: number;
+  /** 写入缓存的输入 token（Anthropic cache_creation_input_tokens 等） */
+  cacheWriteTokens?: number;
+}
 
 export type ProviderProtocol = "openai-compatible" | "anthropic" | "gemini";
 

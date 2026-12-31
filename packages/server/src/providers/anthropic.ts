@@ -41,9 +41,12 @@ function extractText(data: any): string {
 
 function usageFrom(u: any): TokenUsage | undefined {
   if (!u || typeof u !== "object") return undefined;
-  const input = Number(u.input_tokens ?? 0) + Number(u.cache_creation_input_tokens ?? 0) + Number(u.cache_read_input_tokens ?? 0);
+  const input = Number(u.input_tokens ?? 0);
+  const cacheWrite = u.cache_creation_input_tokens !== undefined ? Number(u.cache_creation_input_tokens) : undefined;
+  const cacheRead = u.cache_read_input_tokens !== undefined ? Number(u.cache_read_input_tokens) : undefined;
+  const prompt = input + (Number.isFinite(cacheWrite) ? cacheWrite! : 0) + (Number.isFinite(cacheRead) ? cacheRead! : 0);
   const output = Number(u.output_tokens ?? 0);
-  return makeUsage(input, output);
+  return makeUsage(prompt, output, prompt + (Number.isFinite(output) ? output : 0), cacheRead, cacheWrite);
 }
 
 function headers(cfg: ProviderHttpConfig, stream: boolean): Record<string, string> {
@@ -91,12 +94,12 @@ export function anthropicDriver(cfg: ProviderHttpConfig): ProviderDriver {
           onDelta({ text: content });
           return { content, usage: usageFrom(data?.usage) };
         }
-        let content = ""; let inputTokens = 0; let outputTokens = 0;
+        let content = ""; let inputTokens = 0; let outputTokens = 0; let cacheReadTokens: number | undefined; let cacheWriteTokens: number | undefined;
         const applyUsage = (u: any) => {
           if (!u || typeof u !== "object") return;
-          if (u.input_tokens !== undefined || u.cache_creation_input_tokens !== undefined || u.cache_read_input_tokens !== undefined) {
-            inputTokens = Number(u.input_tokens ?? 0) + Number(u.cache_creation_input_tokens ?? 0) + Number(u.cache_read_input_tokens ?? 0);
-          }
+          if (u.input_tokens !== undefined) inputTokens = Number(u.input_tokens ?? 0);
+          if (u.cache_creation_input_tokens !== undefined) cacheWriteTokens = Number(u.cache_creation_input_tokens ?? 0);
+          if (u.cache_read_input_tokens !== undefined) cacheReadTokens = Number(u.cache_read_input_tokens ?? 0);
           if (u.output_tokens !== undefined) outputTokens = Number(u.output_tokens ?? 0);
         };
         await readSseEvents(res, req.signal, ctx.ctrl, (event, dataText) => {
@@ -124,7 +127,8 @@ export function anthropicDriver(cfg: ProviderHttpConfig): ProviderDriver {
         }, () => content.length);
         if (content.length > MAX_LLM_CONTENT_CHARS) throw new Error("LLM 输出过长");
         if (!content.trim()) throw new Error("LLM 流式返回空内容（Anthropic 未返回 text 块）");
-        return { content, usage: makeUsage(inputTokens, outputTokens) };
+        const promptTokens = inputTokens + (Number.isFinite(cacheWriteTokens) ? cacheWriteTokens! : 0) + (Number.isFinite(cacheReadTokens) ? cacheReadTokens! : 0);
+        return { content, usage: makeUsage(promptTokens, outputTokens, promptTokens + outputTokens, cacheReadTokens, cacheWriteTokens) };
       } finally { ctx.clear(); }
     },
     async listModels(signal?: AbortSignal) {

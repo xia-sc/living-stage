@@ -240,6 +240,8 @@ npm run perf:workshop-matrix -- --real --stage m1
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | 主演出 / 场记 / 摘要档位模型 |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | 输出上限（≤0 不传）与 `reasoning_effort`（low / medium / high） |
 | `LIVING_STAGE_CONTEXT_BUDGET` | 每轮动态故事上下文总预算（默认 3500；界面可选精简 3500 / 标准 8000 / 长上下文 16000 / 自定义 1500–64000） |
+| `LIVING_STAGE_LOG` | 启动服务时写结构化 JSONL 运行日志（默认开启；`0` / `off` 关闭；日志在 `data/logs/`，已 gitignore，只记用量与耗时，不记正文与密钥） |
+| `LIVING_STAGE_LOG_DIR` | 运行日志目录（默认 `data/logs`） |
 | `LIVING_STAGE_LLM=scripted` | 使用脚本化假适配器（离线演示 / 自动化） |
 
 ---

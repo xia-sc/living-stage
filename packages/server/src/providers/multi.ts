@@ -2,6 +2,8 @@
 import { createLlmAdapter, type LlmTask, type LlmTransport, type LlmTransportCall, type LLMAdapter } from "../llm.ts";
 import { createProviderDriver } from "./registry.ts";
 import type { ProviderChatResult, ProviderDriver, ResolvedModelConfig, ResolvedProviderSettings } from "./types.ts";
+import { estimateTokens } from "../../../engine/src/context.ts";
+import { logEvent, cacheHitRatio, classifyErrorKind } from "../logger.ts";
 
 export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
   const byId = new Map<string, ResolvedProviderSettings>();
@@ -30,18 +32,37 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
     return { provider, model };
   };
   const dispatch = async (call: LlmTransportCall, onToken?: (chunk: string) => void): Promise<ProviderChatResult> => {
-    const { provider, model } = resolveTask(call.task, call.modelOverride);
-    const driver = driverFor(provider);
-    const temperature = call.task === "stage" ? (Number.isFinite(config.temperature) ? config.temperature : call.temperature) : call.temperature;
-    const req = {
-      model, messages: call.messages, temperature,
-      maxTokens: config.maxTokens > 0 ? config.maxTokens : undefined,
-      reasoning: config.reasoning || undefined,
-      signal: call.signal, timeoutMs: call.timeoutMs,
-      jsonMode: call.expectJson === true && !!provider.jsonMode,
-    };
-    if (onToken) return driver.chatStream(req, (d) => { if (d.text) onToken(d.text); });
-    return driver.chat(req);
+    const startedAt = Date.now();
+    const estPromptTokens = estimateTokens(call.messages.map(m => m.content).join("\n\n"));
+    const baseLog: Record<string, unknown> = { task: call.task, stream: !!onToken, estPromptTokens, providerId: null, protocol: null, model: null };
+    try {
+      const { provider, model } = resolveTask(call.task, call.modelOverride);
+      baseLog.providerId = provider.id; baseLog.protocol = provider.protocol; baseLog.model = model;
+      const driver = driverFor(provider);
+      const temperature = call.task === "stage" ? (Number.isFinite(config.temperature) ? config.temperature : call.temperature) : call.temperature;
+      const req = {
+        model, messages: call.messages, temperature,
+        maxTokens: config.maxTokens > 0 ? config.maxTokens : undefined,
+        reasoning: config.reasoning || undefined,
+        signal: call.signal, timeoutMs: call.timeoutMs,
+        jsonMode: call.expectJson === true && !!provider.jsonMode,
+      };
+      const res = onToken
+        ? await driver.chatStream(req, (d) => { if (d.text) onToken(d.text); })
+        : await driver.chat(req);
+      const u = res.usage;
+      logEvent("llm_call", {
+        ...baseLog, ok: true, durationMs: Date.now() - startedAt,
+        promptTokens: u?.promptTokens, completionTokens: u?.completionTokens, totalTokens: u?.totalTokens,
+        cachedTokens: u?.cachedTokens, cacheWriteTokens: u?.cacheWriteTokens,
+        cacheHitRatio: cacheHitRatio(u?.promptTokens, u?.cachedTokens),
+        jsonMode: call.expectJson === true && !!provider.jsonMode,
+      });
+      return res;
+    } catch (e) {
+      logEvent("llm_call", { ...baseLog, ok: false, durationMs: Date.now() - startedAt, errorKind: classifyErrorKind(e) });
+      throw e;
+    }
   };
   const transport: LlmTransport = {
     name: "multi-provider",

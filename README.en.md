@@ -240,6 +240,8 @@ Benchmarks refuse network access by default and use in-memory SQLite, never writ
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | Stage / scribe / summary model tiers |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | Output limit (≤0 omitted) and `reasoning_effort` (low / medium / high) |
 | `LIVING_STAGE_CONTEXT_BUDGET` | Per-turn dynamic story context budget (default 3500; UI presets Compact 3500 / Standard 8000 / Long context 16000 / custom 1500–64000) |
+| `LIVING_STAGE_LOG` | Write structured JSONL runtime logs when starting the server (on by default; `0` / `off` disables; files under gitignored `data/logs/`, metadata and timings only, never prompts or keys) |
+| `LIVING_STAGE_LOG_DIR` | Runtime log directory (default `data/logs`) |
 | `LIVING_STAGE_LLM=scripted` | Use the scripted mock adapter (offline demo / automation) |
 
 ---

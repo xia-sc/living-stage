@@ -2,6 +2,14 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 缓存友好提示词顺序 + 缓存用量统计 + 运行日志
+
+- **提示词布局**：`buildContext` 段落输出顺序改为按变化频率 `rules → scene → threads → lore → summary → states → recent`（稳定前缀在前，每回合必变的 recent 在末尾）；`buildStagePrompt` 把稳定演出规则/格式/打磨/角色与视角约束放在上下文之前，随说者变化的「第二人称叙述」放到 system 末尾；严格知识模式单人调用同样指令前置（文案「以下列出的信息」）。
+- **缓存用量**：`TokenUsage` 新增可选 `cachedTokens` / `cacheWriteTokens`；OpenAI 兼容解析 `prompt_tokens_details.cached_tokens` 与 DeepSeek `prompt_cache_hit_tokens`，Anthropic 解析 `cache_read_input_tokens` / `cache_creation_input_tokens`（promptTokens 保持含缓存总量），Gemini 解析 `cachedContentTokenCount`；回合 `sumUsage` 同步累加。
+- **日志模块**：新增 `packages/server/src/logger.ts`（JSONL 写 `data/logs/living-stage-YYYY-MM-DD.jsonl`，已 gitignore；`startServer` 默认启用，`LIVING_STAGE_LOG=0` 关闭，`LIVING_STAGE_LOG_DIR` 可改目录）；记录 `server_start` / `context_build` / `scene_memory_compress` / `llm_call`（含 `estPromptTokens`、usage、缓存字段、`cacheHitRatio`、耗时、`errorKind`）/ `turn_result`，不记提示词、正文、用户输入与密钥。
+- **文档**：README / README.en 环境变量表补充日志变量；AGENTS 记录日志脱敏规则与提示词顺序约定。
+- **测试**：新增 `tests/cache-stats.test.mts`（段顺序与提示前缀布局、三家供应商缓存字段解析、日志事件字段与脱敏/关闭后不写入）；`npm test` 190 项通过、`typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 可配置上下文预算档位 / 自定义上限
 
 - **引擎**：新增 `MIN_CONTEXT_BUDGET=1500` / `MAX_CONTEXT_BUDGET=64000` / `CONTEXT_BUDGET_PRESETS` 与 `budgetForTotal(total)`（3500 返回默认分项；其他总量按权重等比缩放且分项之和等于总量；`maxCharacters` 固定 6）。

@@ -293,11 +293,15 @@ export function buildContext(input: BuildInput): BuiltContext {
     }
   }
 
-  // ---- 输出（保持既有段顺序：rules, scene, states, threads, lore, recent, summary） ----
-  const sections: IncludedSection[] = [...requiredSections];
-  if (loreText) sections.push({ key: "lore", text: loreText, tokens: estimateTokens(loreText), required: false });
-  if (recentText) sections.push({ key: "recent", text: recentText, tokens: estimateTokens(recentText), required: false });
-  if (summaryText) sections.push({ key: "summary", text: summaryText, tokens: estimateTokens(summaryText), required: false });
+  // ---- 输出顺序按「变化频率」排列以利提示词前缀缓存：稳定段在前，较慢变化段随后，最易变的 states / recent 在末尾 ----
+  const byKey = new Map<SectionKey, IncludedSection>();
+  for (const sec of requiredSections) byKey.set(sec.key, sec);
+  if (loreText) byKey.set("lore", { key: "lore", text: loreText, tokens: estimateTokens(loreText), required: false });
+  if (recentText) byKey.set("recent", { key: "recent", text: recentText, tokens: estimateTokens(recentText), required: false });
+  if (summaryText) byKey.set("summary", { key: "summary", text: summaryText, tokens: estimateTokens(summaryText), required: false });
+  const SECTION_ORDER: SectionKey[] = ["rules", "scene", "threads", "lore", "summary", "states", "recent"];
+  const sections: IncludedSection[] = [];
+  for (const key of SECTION_ORDER) { const sec = byKey.get(key); if (sec) sections.push(sec); }
   const systemText = sections.map(s => s.text).join(SEP);
   // 真实总 token（含段落分隔符），与 systemText 保持同一口径
   const totalTokens = estimateTokens(systemText);

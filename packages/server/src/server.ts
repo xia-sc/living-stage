@@ -25,6 +25,7 @@ import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
 import { getStrictMode, setStrictMode } from "./strict.ts";
 import { getUiPreferences, saveUiPreferences, PreferencesError } from "./preferences.ts";
+import { enableFileLogging, logEvent, logFilePath } from "./logger.ts";
 import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDraft, updateDirectorDraft, confirmDirectorDraft, discardDirectorDraft, DirectorError } from "./director.ts";
 import { exportCharacterCard, contentDispositionHeader } from "./cards.ts";
 import { drawWorkshopDraft, redrawWorkshopDraft, publishWorkshopDraft, WorkshopError } from "./workshop.ts";
@@ -1567,6 +1568,8 @@ export async function startServer(): Promise<{ server: Server; port: number; rep
   const server = createApp(repo);
   const port = Number(process.env.PORT || 4173);
   await new Promise<void>((resolveListen) => server.listen(port, "127.0.0.1", resolveListen));
+  enableFileLogging();
+  logEvent("server_start", { port, version: "0.1.0", logFile: logFilePath() });
   return { server, port, repo, db };
 }
 

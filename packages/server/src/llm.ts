@@ -169,16 +169,17 @@ export interface StagePrompt { system: string; user: string }
 export function buildStagePrompt(req: StageRequest): StagePrompt {
   if (req.strictCharacterId) {
     const sid = req.strictCharacterId; const sname = req.characterNames[sid] || sid;
-    const system = req.systemText
-      + "\n\n【严格知识模式 · 单人视角】本轮只为角色「" + sname + "」（" + sid + "）生成对白。你只能使用上文列出的信息（该角色亲口知道的事实、自身状态、公开场景与本场已公开正文）；不得引用、猜中或暗示未列出的真相、他人秘密、线索备注、设定库或全知事实；不得替其他角色发言，不写旁白或动作。"
+    // 稳定指令在前、动态上下文在后，便于供应商提示词前缀缓存命中
+    const instructions = "【严格知识模式 · 单人视角】本轮只为角色「" + sname + "」（" + sid + "）生成对白。你只能使用以下列出的信息（该角色亲口知道的事实、自身状态、公开场景与本场已公开正文）；不得引用、猜中或暗示未列出的真相、他人秘密、线索备注、设定库或全知事实；不得替其他角色发言，不写旁白或动作。"
       + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"dialogue\",\"characterId\":\"" + sid + "\",\"text\":\"...\"}]}；text 是一句符合该角色身份与处境的发言（≤80 字）；若本轮 ta 不适合开口，输出 {\"blocks\":[]}。";
-    return { system, user: "【本轮输入·" + req.speaker + "】" + req.userInput };
+    return { system: instructions + "\n\n" + req.systemText, user: "【本轮输入·" + req.speaker + "】" + req.userInput };
   }
   const player = req.playerId && req.characterNames[req.playerId] ? { id: req.playerId, name: req.characterNames[req.playerId] } : null;
   const speakable = req.cast.filter(id => id !== req.playerId);
   const names = speakable.map(c => c + "=" + (req.characterNames[c] || c)).join("、") || "（无，可由 AI 扮演的对白角色为空）";
   const playerRule = player ? "；严禁为用户角色「" + player.name + "」（" + player.id + "）输出 dialogue，不得代替 ta 发言、行动或做决定，即使 ta 在本轮说了话或做了事" : "";
-  let system = req.systemText + "\n\n【本轮可对白角色 id 与名字】" + names
+  // 稳定规则置于动态上下文之前（利于提示词前缀缓存）；随说者变化的「第二人称叙述」放在最后。
+  let instructions = "【本轮可对白角色 id 与名字】" + names
     + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块或解释。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}"
     + "\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能用上面列出的角色 id，不能替不在场或已死亡角色说话" + playerRule
     + "；narration 与 action 不带 characterId；只写舞台文本，不输出状态操作或 JSON 外说明。"
@@ -186,20 +187,22 @@ export function buildStagePrompt(req: StageRequest): StagePrompt {
     + "舞台说明统一：action 只写简短动作 / 场景本身，不要再套一层「（…）」或写「（旁白）」；narration 只写当前可闻可见的客观内容，不直接宣读人物心理、不用「像是…」猜测动机或声源，也不补出当前场景尚未揭示的设定。"
     + "调度连贯：位置、姿态或话题变化要有过渡，新话题先由在场角色提出或铺垫。";
   if (player) {
-    system += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：只演其他角色与世界对 ta 的回应；" +
+    instructions += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：只演其他角色与世界对 ta 的回应；" +
       "如本轮说者是 ta，用户输入就是 ta 自己的台词或行动，把选择留给用户。";
   }
   if (player && req.playerView) {
-    system += "\n【我的视角】只把「" + player.name + "」已知的事实当作确定信息；ta 尚未知道的事实、线索备注、其他人物目标与秘密属于未公开信息，除非用户输入已公开或剧情已揭示，不得主动揭示真相，可用隐瞒、回避、传闻或误解表现；仍不得替 ta 行动或做决定。";
+    instructions += "\n【我的视角】只把「" + player.name + "」已知的事实当作确定信息；ta 尚未知道的事实、线索备注、其他人物目标与秘密属于未公开信息，除非用户输入已公开或剧情已揭示，不得主动揭示真相，可用隐瞒、回避、传闻或误解表现；仍不得替 ta 行动或做决定。";
   }
+  let system = instructions + "\n\n" + req.systemText;
   if (player && req.speaker === player.id) {
-    system += "\n【第二人称叙述】本轮用户以「" + player.name + "」本人的身份发言或行动：旁白、舞台说明与其他角色对白指称 ta 时必须用「你」，不要用「" + player.name + "」或第三人称（此规则优先于旁白口吻的第三人称设定）；不得替 ta 行动、决定或写 ta 的台词，只描写世界反馈、他人反应与后果。";
+    system += "\n\n【第二人称叙述】本轮用户以「" + player.name + "」本人的身份发言或行动：旁白、舞台说明与其他角色对白指称 ta 时必须用「你」，不要用「" + player.name + "」或第三人称（此规则优先于旁白口吻的第三人称设定）；不得替 ta 行动、决定或写 ta 的台词，只描写世界反馈、他人反应与后果。";
   }
   const user = player && req.speaker === player.id
     ? "【用户以「" + player.name + "」的身份输入】" + req.userInput
     : "【本轮输入·" + req.speaker + "】" + req.userInput;
   return { system, user };
 }
+
 export interface SummaryPrompt { system: string; user: string }
 
 /** 组装摘要调用的 system / user 消息（场景摘要、章节摘要、滚动前情压缩三种）。 */
