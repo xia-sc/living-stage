@@ -1083,7 +1083,6 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
         <div className="ws-footer-actions">
           {step > 1 && step < 5 ? <button className="btn sm ghost" type="button" disabled={!!redrawing} onClick={() => goStep(step - 1)}>{__t("上一步")}</button> : null}
           {step === 2 && draft ? <button className="btn sm ghost" type="button" onClick={() => { if (draft && baseline) { saveAndLeave(); } }}>{__t("保存草稿")}</button> : null}
-          {step === 1 ? <button className="btn primary" type="button" disabled={!!drawing} onClick={() => void doDraw()}>{drawing ? __t("正在抽卡…") : __t("抽一张故事卡")}</button> : null}
           {step === 2 ? <button className="btn primary" type="button" disabled={!!redrawing} aria-busy={!!redrawing} onClick={() => goStep(3)}>{redrawing ? __t("重抽中…") : __t("下一步：选择我的角色")}</button> : null}
           {step === 3 ? <button className="btn primary" type="button" disabled={!!redrawing} onClick={() => goStep(4)}>{__t("预览草案")}</button> : null}
           {step === 4 ? <button className="btn primary" type="button" disabled={publishing || validating || !!redrawing || !validation || !validation.ok} onClick={() => { setPublishError(""); setConfirmOpen(true); }}>{__t("创建剧本并进入第一场")}</button> : null}
