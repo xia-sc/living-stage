@@ -61,6 +61,7 @@ export interface ScriptMeta {
   style: string; narratorTone: string; rules: string[];
   /** M4 来源：manual 缺省 / demo 演示 / workshop 剧本工坊（不用 origin，避免与章 / 场 origin 混淆） */ source?: "manual" | "demo" | "workshop";
   /** M4 题材 / 基调标签 */ tags?: string[];
+  /** 单个剧本的行动建议开关：false = 本剧本关闭（缺省/true = 开启；仍受全局设置「行动建议」约束） */ suggestionsEnabled?: boolean;
   /** M4 剧本工坊来源记录（不参与游玩；随 .lspkg 导出；draftId 用于发布幂等查重） */ workshop?: WorkshopMeta;
   /** 外部 Agent Authoring Draft 导入记录（不参与游玩；随 .lspkg 导出；draftId 用于导入幂等） */ authoring?: AuthoringMeta;
 }

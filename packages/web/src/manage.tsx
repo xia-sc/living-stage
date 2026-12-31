@@ -420,7 +420,7 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
   function saveScript(row: HTMLElement | null) {
     const rules = rv(row, "rules").split("\n").map(s => s.trim()).filter(Boolean);
     const tags = rv(row, "tags").split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 20);
-    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), mode: rv(row, "mode"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover, playerCharacterId: rv(row, "playerCharacterId"), tags }), __t("剧本信息已保存"));
+    void act(() => api.updateScript(scriptId, { title: rv(row, "title"), premise: rv(row, "premise"), intro: rv(row, "intro"), mode: rv(row, "mode"), style: rv(row, "style"), narratorTone: rv(row, "narratorTone"), rules, cover, playerCharacterId: rv(row, "playerCharacterId"), tags, suggestionsEnabled: rc(row, "suggestionsEnabled") }), __t("剧本信息已保存"));
   }
   function sceneCastFromRow(row: HTMLElement | null): string[] {
     const out: string[] = []; row?.querySelectorAll("input[data-cast]").forEach(el => { if ((el as HTMLInputElement).checked) out.push((el as HTMLInputElement).getAttribute("data-cast") || ""); });
@@ -481,6 +481,8 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("剧本类型用于剧本库标记与筛选（导演 / 沉浸）。沉浸剧本建议同时设置「我的角色」；动态章节导演草案在「动态导演」分区生成、编辑，确认后才落库。")}</div>
           <label className="mf-full">{__t("我的角色（只有你能扮演；AI 不会替 ta 说话或做决定）")}<select name="playerCharacterId" defaultValue={snap.script.playerCharacterId || ""}><option value="">{__t("不设置（只当导演或旁观）")}</option>{snap.characters.map(c => <option key={c.id} value={c.id}>{c.name}{c.tier === "bit" ? __t("（场次人物）") : ""}</option>)}</select></label>
           <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("选中后，说者行会显示「我 · 角色名」；该人物需在当前场出场才能发言（可在右栏人物表召回或加入本场）。主演出与场记不会替 ta 发言或决定 ta 的行动；历史回合不受影响。")}</div>
+          <label className="check-row mf-full"><input type="checkbox" name="suggestionsEnabled" defaultChecked={snap.script.suggestionsEnabled !== false} /><span>{__t("启用本剧行动建议")}</span></label>
+          <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("关闭后本剧本每轮结束不再请求或显示「轮到你了 · 行动建议」；设置里的全局行动建议开关仍然有效；不影响已有回合与历史数据。")}</div>
           <label className="mf-full">{__t("硬规则（每行一条）")}<textarea name="rules" defaultValue={snap.script.rules.join("\n")}></textarea></label>
           <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScript(e.currentTarget.closest("[data-row]") as HTMLElement)}>{__t("保存剧本信息")}</button></div>
         </div></div>

@@ -558,7 +558,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
             <div className="help">{__t("两项仅影响舞台显示，保存在本机浏览器；原文与事件流保持原样，可随时关闭对照。")}</div></div>
           <div className="field"><span className="flabel">{__t("行动建议")}</span>
             <label className="check-row"><input type="checkbox" checked={suggestionsOn} onChange={(e) => onSuggestionsChange(e.target.checked)} aria-label={__t("行动建议")} /><span>{__t("行动建议：每轮结束后给出 2–3 个带代价的可选行动；生成失败不影响正回合，关闭后不再请求 / 显示。")}</span></label>
-            <div className="help">{__t("仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。")}</div></div>
+            <div className="help">{__t("仅在设置了「我的角色」且本场未结束时生效；全局开关保存在本机浏览器；也可在「编辑剧本资料 → 剧本信息」为单个剧本关闭行动建议。")}</div></div>
         </>
       ) : null}
       {tab === "persona" ? (
@@ -1243,7 +1243,8 @@ export function App() {
   const ambientActive = ambientOn && view === "stage" && !!stageAmbient;
   const showScrim = !!drawer || mobileNav || (railOpen && narrow);
   const latestTurnOk = !!latestTurn && ((latestTurn.stateResult?.status || "ok") === "ok");
-  const canSuggest = suggestionsOn && !!myCharacter && !!playerId && playerInCast && !sceneDone && latestTurnOk;
+  const scriptSuggestionsEnabled = snap?.script?.suggestionsEnabled !== false;
+  const canSuggest = scriptSuggestionsEnabled && suggestionsOn && !!myCharacter && !!playerId && playerInCast && !sceneDone && latestTurnOk;
   const showSuggestionBox = canSuggest && (suggestionLoading || (!!suggestionOptions && suggestionOptions.turnId === latestTurn?.id && suggestionOptions.options.length > 0));
   const composerIsMonologue = composerMode === "monologue" && !!myCharacter;
   useEffect(() => {
@@ -1486,7 +1487,7 @@ export function App() {
         const n = visibleDiffRows(res.diff || [], isPlayerView, playerId).length;
         showToast(isOpening ? __t("AI 开场已生成 · 可点「编辑正文」修改或生成备选") : n ? __t("本轮完成 · 状态变化 ") + n + __t(" 项") : __t("本轮完成"));
         if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
-        if (suggestionsOn && myCharacter && playerInCast && !sceneDone) { void requestSuggestions(res.turn.id, myScene); }
+        if (scriptSuggestionsEnabled && suggestionsOn && myCharacter && playerInCast && !sceneDone) { void requestSuggestions(res.turn.id, myScene); }
       } else {
         const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
         setError(__t("本轮未通过校验：") + msg); showToast(__t("本轮未通过校验"));

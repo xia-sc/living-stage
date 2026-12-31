@@ -611,6 +611,10 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       }
       if (body.mode !== undefined && body.mode !== "director" && body.mode !== "immersive") throw new HttpError(400, "mode 只能是 director 或 immersive");
       if (body.mode !== undefined) patch.mode = body.mode;
+      if (body.suggestionsEnabled !== undefined) {
+        if (typeof body.suggestionsEnabled !== "boolean") throw new HttpError(400, "suggestionsEnabled 需为布尔值");
+        patch.suggestionsEnabled = body.suggestionsEnabled;
+      }
       const title = optTrimmed(body.title, "title", 200); if (title !== undefined) patch.title = title;
       const premise = optString(body.premise, "premise", 20000); if (premise !== undefined) patch.premise = premise;
       const intro = optString(body.intro, "intro", 200000); if (intro !== undefined) patch.intro = intro;

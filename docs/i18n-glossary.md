@@ -1363,7 +1363,6 @@
 | 1352 | 纸页 | Paper |
 | 1353 | 保留夜幕 / 纸页双主题；默认夜幕，选择保存在本机浏览器。 | Two themes are kept: Night / Paper; Night is the default and the choice is saved in this browser. |
 | 1354 | 行动建议：每轮结束后给出 2–3 个带代价的可选行动；生成失败不影响正回合，关闭后不再请求 / 显示。 | Action suggestions: after each turn, offer 2–3 optional actions with costs; failures never affect the real turn, and when off nothing is requested or shown. |
-| 1355 | 仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。 | Only applies when My Character is set and the scene is not finished; the toggle is saved in this browser. |
 | 1356 | 生成模型（可选）与 AI 剧本工坊第 1 步共享：抽卡与重抽都会使用这个模型；留空沿用摘要档位模型，只影响工坊调用。 | The optional generation model is shared with Step 1 of the AI Script Workshop: draws and redraws use this model; leave empty to use the summary-tier model. It only affects workshop calls. |
 | 1357 | 保存设置失败： | Failed to save settings:  |
 | 1358 | 外部 Agent | External Agent |
@@ -1459,3 +1458,6 @@
 | 1469 | 行动建议 / 收尾 / 评审 / 草案 | Suggestions / wrap / review / drafts |
 | 1470 | 可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。 | Configure multiple OpenAI-compatible gateways, Anthropic and Gemini providers; stage / scribe / story summary / suggestions & review / workshop tasks can each pick a provider and model. API keys stay in local environment variables or session memory only and are never written to the database. |
 | 1471 | 剧情摘要档位用于场末 / 章末摘要与前情压缩；建议与评审档位用于行动建议、收尾建议、导演草案与评审；工坊未单独指定时跟随剧情摘要。 | The story summary tier handles scene/chapter summaries and scene-memory compression; the suggestions & review tier handles action suggestions, wrap hints, director drafts and review; workshop falls back to story summary when not assigned separately. |
+| 1472 | 启用本剧行动建议 | Enable action suggestions for this script |
+| 1473 | 关闭后本剧本每轮结束不再请求或显示「轮到你了 · 行动建议」；设置里的全局行动建议开关仍然有效；不影响已有回合与历史数据。 | When off, this script will no longer request or show 'Your turn · action suggestions' after each turn; the global suggestions toggle in Settings still applies; existing turns and history are unaffected. |
+| 1474 | 仅在设置了「我的角色」且本场未结束时生效；全局开关保存在本机浏览器；也可在「编辑剧本资料 → 剧本信息」为单个剧本关闭行动建议。 | Only applies when My Character is set and the scene is not finished; the global toggle is stored in this browser; you can also disable action suggestions per script in Edit Script Info. |

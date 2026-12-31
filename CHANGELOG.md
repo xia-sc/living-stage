@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 单剧本行动建议开关
+
+- `ScriptMeta.suggestionsEnabled?: boolean`（缺省 / true = 开启；false = 本剧本关闭）；`PATCH /api/scripts/:id` 接受布尔值校验（非布尔 400），`Repo.updateScriptMeta` 落库，`.lspkg` 导出 / 导入往返保留（`SCRIPT_FIELDS`）。
+- 前端「编辑剧本资料 → 剧本信息」新增「启用本剧行动建议」复选框与说明；`canSuggest` 与回合结束后自动请求行动建议均同时检查单剧本开关与全局设置；历史数据 / 已有回合不受影响。
+- 全局「行动建议」帮助补充单剧本关闭入口；i18n / glossary 同步；新增 `tests/script-suggestions-toggle.test.mts`；`build:web` 已更新。
+
 ## 2026-12-31 · 拆分「剧情摘要 / 建议与评审」档位；优化行动建议列表排版
 
 - **任务路由**：新增 `assist` 档位（界面「建议与评审」），承担行动建议、收尾建议、导演草案、评审（`LlmTask = stage | scribe | summary | assist | workshop`）；`summary` 档位只负责场末 / 章末摘要与前情压缩；工坊未指定仍跟随 summary；旧设置缺少 `assist` 时自动回退到 summary 并在保存后落库；`multiProviderAdapter` / `openAIAdapter` / `settings.ts` / 前端设置状态与保存均支持 `assist`；补充多供应商路由测试。

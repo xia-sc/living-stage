@@ -30,7 +30,7 @@ const LIFECYCLES = ["planned", "active", "archived"];
 const ALIVE_STATUSES = ["alive", "injured", "unconscious", "dead", "missing"];
 const STANCES = ["ally", "friendly", "neutral", "wary", "hostile"];
 const THREAD_STATUSES = ["open", "advanced", "resolved", "abandoned"];
-const SCRIPT_FIELDS = ["id", "title", "premise", "intro", "cover", "mode", "playerCharacterId", "style", "narratorTone", "rules", "source", "tags", "workshop", "authoring"];
+const SCRIPT_FIELDS = ["id", "title", "premise", "intro", "cover", "mode", "playerCharacterId", "style", "narratorTone", "rules", "source", "tags", "suggestionsEnabled", "workshop", "authoring"];
 
 function sha256(bytes: Uint8Array): string { return createHash("sha256").update(Buffer.from(bytes)).digest("hex"); }
 function newId(prefix: string): string { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
@@ -312,6 +312,11 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   if (scriptObj.source !== undefined) {
     if (scriptObj.source !== "manual" && scriptObj.source !== "demo" && scriptObj.source !== "workshop") throw new Error("script.json.source 不合法");
     source = scriptObj.source;
+  }
+  let suggestionsEnabled: boolean | undefined;
+  if (scriptObj.suggestionsEnabled !== undefined) {
+    if (typeof scriptObj.suggestionsEnabled !== "boolean") throw new Error("script.json.suggestionsEnabled 不合法");
+    suggestionsEnabled = scriptObj.suggestionsEnabled;
   }
   const scriptTags = scriptObj.tags === undefined ? [] : asStringArray(scriptObj.tags, "script.json.tags");
   if (scriptTags.length > 20) throw new Error("script.json.tags 条目过多");
@@ -624,6 +629,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   if (coverDataUrl) meta.cover = coverDataUrl;
   if (source) meta.source = source;
   if (scriptTags.length) meta.tags = scriptTags;
+  if (suggestionsEnabled !== undefined) meta.suggestionsEnabled = suggestionsEnabled;
   if (workshopMeta) meta.workshop = workshopMeta;
   if (authoringMeta) meta.authoring = authoringMeta;
   const branchIdMap = new Map<string, string>(); for (const b of branches) branchIdMap.set(b.id, newId("branch"));

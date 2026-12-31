@@ -1448,4 +1448,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "行动建议 / 收尾 / 评审 / 草案": "Suggestions / wrap / review / drafts",
   "可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。": "Configure multiple OpenAI-compatible gateways, Anthropic and Gemini providers; stage / scribe / story summary / suggestions & review / workshop tasks can each pick a provider and model. API keys stay in local environment variables or session memory only and are never written to the database.",
   "剧情摘要档位用于场末 / 章末摘要与前情压缩；建议与评审档位用于行动建议、收尾建议、导演草案与评审；工坊未单独指定时跟随剧情摘要。": "The story summary tier handles scene/chapter summaries and scene-memory compression; the suggestions & review tier handles action suggestions, wrap hints, director drafts and review; workshop falls back to story summary when not assigned separately.",
+  "启用本剧行动建议": "Enable action suggestions for this script",
+  "关闭后本剧本每轮结束不再请求或显示「轮到你了 · 行动建议」；设置里的全局行动建议开关仍然有效；不影响已有回合与历史数据。": "When off, this script will no longer request or show 'Your turn · action suggestions' after each turn; the global suggestions toggle in Settings still applies; existing turns and history are unaffected.",
+  "仅在设置了「我的角色」且本场未结束时生效；全局开关保存在本机浏览器；也可在「编辑剧本资料 → 剧本信息」为单个剧本关闭行动建议。": "Only applies when My Character is set and the scene is not finished; the global toggle is stored in this browser; you can also disable action suggestions per script in Edit Script Info.",
 };
