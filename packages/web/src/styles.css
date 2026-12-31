@@ -519,6 +519,8 @@ code { font-size: 11px; background: var(--muted); padding: 1px 5px; border-radiu
 .manage-row .mr-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11px; color: var(--text-muted); }
 .manage-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
 .manage-fields .mf-full { grid-column: 1 / -1; }
+.manage-fields .check-row { flex-direction: row; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.manage-fields input[type="checkbox"] { width: auto; height: auto; padding: 0; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
 .manage-fields label { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: var(--text-muted); }
 .manage-fields input, .manage-fields select, .manage-fields textarea { width: 100%; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); font-size: 12px; font-family: inherit; }
 .manage-fields textarea { min-height: 56px; resize: vertical; line-height: 1.55; }

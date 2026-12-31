@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 设置 → 用户档案：导出携带 checkbox 排版错位
+
+- **现象**：设置弹层「用户档案」Tab 里「导出剧本包时携带用户档案…」一行 checkbox 被拉得很宽、文字被挤窄，排版异常。
+- **根因**：`.manage-fields input { width: 100%; padding: 6px 8px; ... }` 同时命中了 checkbox，checkbox 在 flex 行里撑满宽度；该行原为临时 inline flex，未套 `.check-row` 样式。
+- **修法**：该行改为 `div.mf-full.check-row` 并把文案放进 `<span>`；`styles.css` 增加 `.manage-fields .check-row` 行布局与 `.manage-fields input[type="checkbox"] { width: auto; height: auto; padding: 0; margin: 3px 0 0; flex: none; accent-color: var(--accent); }` 重置。`npm test` / `typecheck` / `npm run build:web` 通过。
+
 ## 2026-12-31 · 设置项集中到顶栏统一「设置」弹层
 
 - **需求**：设置入口与开关分散在首页 / 舞台 / 工坊顶栏（语言、主题、用户档案、模型与网关）、侧栏底部与输入区（行动建议），集中为一处放在顶栏。

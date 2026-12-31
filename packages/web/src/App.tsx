@@ -269,8 +269,8 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
               <label>{__t("口头禅 / 说话习惯")}<input value={persona.catchphrase || ""} onChange={e => setPersonaField("catchphrase", e.target.value)} placeholder={__t("可选")} aria-label={__t("口头禅")} /></label>
               <label className="mf-full">{__t("雷点（请避免的称呼 / 桥段 / 内容）")}<textarea value={persona.petPeeves || ""} onChange={e => setPersonaField("petPeeves", e.target.value)} placeholder={__t("可选")} aria-label={__t("雷点")} /></label>
               <label className="mf-full">{__t("扮演偏好（希望的氛围 / 互动方式）")}<textarea value={persona.playPreferences || ""} onChange={e => setPersonaField("playPreferences", e.target.value)} placeholder={__t("可选")} aria-label={__t("扮演偏好")} /></label>
-              <div className="mf-full" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "var(--text-2)" }}>
-                <input type="checkbox" aria-label={__t("导出剧本包时携带用户档案")} checked={carryPersona} onChange={e => setCarryPersona(e.target.checked)} />{__t("导出剧本包时携带用户档案（默认不携带；导入带档案的包会写入本机用户档案）")}</div>
+              <div className="mf-full check-row">
+                <input type="checkbox" aria-label={__t("导出剧本包时携带用户档案")} checked={carryPersona} onChange={e => setCarryPersona(e.target.checked)} /><span>{__t("导出剧本包时携带用户档案（默认不携带；导入带档案的包会写入本机用户档案）")}</span></div>
               <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。")}</div>
             </div>
           )}
