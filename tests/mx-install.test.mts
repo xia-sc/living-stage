@@ -1,10 +1,10 @@
 // Authoring 安装器（npm run author:install 的纯函数核心）：Skill 复制、MCP 配置合并、dry-run / 幂等 / 错误保护。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { installAuthoring, buildMcpEntry, ALL_CLIENTS, DEFAULT_BASE_URL, SKILL_NAME, MCP_SERVER_NAME } from "../packages/mcp/src/install.ts";
+import { dirname, join } from "node:path";
+import { installAuthoring, inspectAuthoringInstall, buildMcpEntry, buildDshManagedBlock, buildMagpieMcpEntry, ALL_CLIENTS, DEFAULT_BASE_URL, SKILL_NAME, MCP_SERVER_NAME, MAGPIE_AGENTS } from "../packages/mcp/src/install.ts";
 
 function tempDir(t: { after: (fn: () => unknown) => void }): string {
   const dir = mkdtempSync(join(tmpdir(), "ls-author-install-"));
@@ -15,7 +15,7 @@ const repoRoot = process.cwd();
 
 test("Install ① 用户级默认安装：opencode / claude 复制 Skill，三个客户端写入 HTTP MCP 配置；cursor 跳过 Skill", (t) => {
   const root = tempDir(t); const home = join(root, "home"); mkdirSync(home, { recursive: true });
-  const report = installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot });
+  const report = installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot, clients: ["opencode", "claude", "cursor"] });
   assert.equal(report.transport, "http"); assert.equal(report.scope, "user"); assert.equal(report.dryRun, false);
   assert.equal(report.mcpUrl, DEFAULT_BASE_URL + "/mcp");
   assert.equal(report.actions.length, 6);
@@ -91,7 +91,7 @@ test("Install ③ 项目级 + stdio：写到项目内 skills / opencode.json / .
 
 test("Install ④ dry-run 不写任何文件；skills-only / mcp-only 只做对应部分", (t) => {
   const root = tempDir(t); const home = join(root, "home"); mkdirSync(home, { recursive: true });
-  const dry = installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot, dryRun: true });
+  const dry = installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot, dryRun: true, clients: ["opencode", "claude", "cursor"] });
   assert.equal(dry.dryRun, true);
   assert.equal(dry.actions.length, 6);
   assert.ok(dry.actions.every(a => a.action === "created" || a.action === "skipped"));
@@ -129,7 +129,7 @@ test("Install ⑤ 非法配置 JSON 报错且不改文件；未知客户端报�
   assert.throws(() => installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot, clients: ["opencode"] }), /不是合法 JSON/);
   assert.equal(readFileSync(ocFile, "utf8"), "{ broken json", "失败时不修改原文件");
   assert.throws(() => installAuthoring({ home, projectRoot: join(root, "proj"), repoRoot, clients: ["unknown" as never] }), /不支持的客户端/);
-  assert.deepEqual([...ALL_CLIENTS], ["opencode", "claude", "cursor"]);
+  assert.deepEqual([...ALL_CLIENTS], ["opencode", "claude", "cursor", "dsh", "magpie"]);
 });
 
 function readdirSafe(dir: string): string[] {
@@ -205,4 +205,101 @@ test("Install ⑦ 设置界面 API：GET 状态 / POST 写入（注入临时 hom
   assert.equal((await call("POST", "/api/authoring/install", { transport: "bad" })).status, 400);
   assert.equal((await call("POST", "/api/authoring/install", { clients: ["nope"] })).status, 400);
   assert.equal((await call("POST", "/api/authoring/install", { skillOnly: true, mcpOnly: true })).status, 400);
+});
+
+function fakeMagpieRunner(home: string, calls: string[][]) {
+  return (args: string[]) => {
+    calls.push(args);
+    const libFile = join(home, ".config", "magpie", "library.json");
+    let lib: any = { instructions: { agents: [], sets: [{ id: "default", name: "", on: true }], each: true }, mcp: null, skills: null, applied: {} };
+    try { lib = JSON.parse(readFileSync(libFile, "utf8")); } catch { /* new */ }
+    if (args[0] === "library" && args[1] === "skill" && args[2] === "take-over") {
+      const name = args[3]!; const staging = join(home, ".agents", "skills", name);
+      if (!existsSync(join(staging, "SKILL.md"))) return { ok: false, stdout: "", stderr: "no skill" };
+      const dest = join(home, ".config", "magpie", "library", "skills", name);
+      rmSync(dest, { recursive: true, force: true }); mkdirSync(dirname(dest), { recursive: true }); cpSync(staging, dest, { recursive: true });
+      lib.skills = Array.isArray(lib.skills) ? lib.skills.filter((x: any) => x.name !== name) : [];
+      lib.skills.push({ name, agents: [...MAGPIE_AGENTS], home: { dir: staging } });
+      mkdirSync(dirname(libFile), { recursive: true }); writeFileSync(libFile, JSON.stringify(lib, null, 2), "utf8");
+      return { ok: true, stdout: "ok", stderr: "" };
+    }
+    if (args[0] === "library" && args[1] === "mcp" && args[2] === "show") {
+      const cur = (Array.isArray(lib.mcp) ? lib.mcp : []).find((x: any) => x.name === args[3]);
+      return cur ? { ok: true, stdout: JSON.stringify(cur), stderr: "" } : { ok: false, stdout: "", stderr: "no server" };
+    }
+    if (args[0] === "library" && args[1] === "mcp" && args[2] === "rm") {
+      lib.mcp = (Array.isArray(lib.mcp) ? lib.mcp : []).filter((x: any) => x.name !== args[3]);
+      writeFileSync(libFile, JSON.stringify(lib, null, 2), "utf8");
+      return { ok: true, stdout: "ok", stderr: "" };
+    }
+    if (args[0] === "library" && args[1] === "mcp" && args[2] === "add") {
+      const rest = args.slice(3); const name = rest.shift()!;
+      const optsMap: Record<string, string> = {}; const positional: string[] = [];
+      for (const a of rest) { if (a === "--local") continue; if (/^(agents|env)=/.test(a)) { const i = a.indexOf("="); optsMap[a.slice(0, i)] = a.slice(i + 1); } else positional.push(a); }
+      const entry: any = { name, agents: (optsMap.agents || "").split(",").filter(Boolean), local: true };
+      if (positional[0] && /^https?:\/\//.test(positional[0])) { entry.transport = "http"; entry.url = positional[0]; }
+      else { entry.transport = "stdio"; entry.command = positional[0]; entry.args = positional.slice(1); if (optsMap.env) { const i = optsMap.env.indexOf("="); entry.env = { [optsMap.env.slice(0, i)]: optsMap.env.slice(i + 1) }; } }
+      lib.mcp = Array.isArray(lib.mcp) ? lib.mcp.filter((x: any) => x.name !== name) : [];
+      lib.mcp.push(entry);
+      lib.applied = lib.applied || {}; for (const ag of entry.agents) lib.applied[ag] = { ...(lib.applied[ag] || {}), mcp: [name] };
+      writeFileSync(libFile, JSON.stringify(lib, null, 2), "utf8");
+      return { ok: true, stdout: "ok", stderr: "" };
+    }
+    if (args[0] === "library" && args[1] === "sync") return { ok: true, stdout: "ok", stderr: "" };
+    return { ok: false, stdout: "", stderr: "unsupported " + args.join(" ") };
+  };
+}
+
+test("Install ⑧ dsh 与 magpie：dsh 复制 Skill + 写入 cordis.patch.yml 管理块；magpie 通过 CLI 写入 Library（MCP + Skill）；状态 / 幂等 / 切换 transport / project scope 跳过", (t) => {
+  const root = tempDir(t); const home = join(root, "home"); const project = join(root, "project");
+  mkdirSync(home, { recursive: true }); mkdirSync(project, { recursive: true });
+  const desktopPatch = join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml");
+  mkdirSync(dirname(desktopPatch), { recursive: true });
+  writeFileSync(desktopPatch, "- id: existing\n  name: \"@x/y\"\n  config:\n    a: 1\n", "utf8");
+  const calls: string[][] = [];
+  const runner = fakeMagpieRunner(home, calls);
+  const baseUrl = "http://127.0.0.1:4173";
+  const rep = installAuthoring({ home, projectRoot: project, repoRoot, clients: ["dsh", "magpie"], transport: "http", baseUrl, magpieRunner: runner });
+  assert.equal(rep.actions.length, 4);
+  const by = (client: string, kind: string) => rep.actions.find(a => a.client === client && a.kind === kind)!;
+  assert.equal(by("dsh", "skill").action, "created");
+  assert.equal(by("dsh", "mcp").action, "updated");
+  assert.equal(by("magpie", "skill").action, "created");
+  assert.equal(by("magpie", "mcp").action, "created");
+  assert.ok(existsSync(join(home, ".dsh", "skills", SKILL_NAME, "SKILL.md")));
+  const patch = readFileSync(desktopPatch, "utf8");
+  assert.ok(patch.includes("- id: existing"), "保留原配置");
+  assert.ok(patch.includes(buildDshManagedBlock({ transport: "http", baseUrl, repoRoot }).trim()));
+  assert.ok(patch.includes(baseUrl + "/mcp"));
+  const lib1 = JSON.parse(readFileSync(join(home, ".config", "magpie", "library.json"), "utf8"));
+  assert.deepEqual(lib1.mcp[0], buildMagpieMcpEntry({ transport: "http", baseUrl, repoRoot }));
+  assert.ok(lib1.skills.some((x: any) => x.name === SKILL_NAME));
+  assert.ok(existsSync(join(home, ".config", "magpie", "library", "skills", SKILL_NAME, "SKILL.md")));
+  assert.ok(calls.some(c => c.join(" ") === "library skill take-over " + SKILL_NAME));
+  assert.ok(calls.some(c => c[0] === "library" && c[1] === "sync"));
+  const st1 = inspectAuthoringInstall({ home, projectRoot: project, repoRoot, transport: "http", baseUrl });
+  assert.equal(st1.clients.dsh.skill.status, "installed"); assert.equal(st1.clients.dsh.mcp.status, "configured");
+  assert.equal(st1.clients.magpie.skill.status, "installed"); assert.equal(st1.clients.magpie.mcp.status, "configured");
+  // 幂等：再次安装全部 unchanged
+  const rep2 = installAuthoring({ home, projectRoot: project, repoRoot, clients: ["dsh", "magpie"], transport: "http", baseUrl, magpieRunner: runner });
+  assert.deepEqual(rep2.actions.map(a => a.action), ["unchanged", "unchanged", "unchanged", "unchanged"]);
+  // 切到 stdio：dsh 替换管理块（不重复），magpie 更新 Library 条目
+  const rep3 = installAuthoring({ home, projectRoot: project, repoRoot, clients: ["dsh", "magpie"], transport: "stdio", baseUrl, magpieRunner: runner });
+  assert.deepEqual(rep3.actions.map(a => a.action), ["unchanged", "updated", "unchanged", "updated"]);
+  const patch3 = readFileSync(desktopPatch, "utf8");
+  assert.equal((patch3.match(/# living-stage-mcp \(managed by Living Stage\)/g) || []).length, 1, "管理块只保留一份");
+  assert.ok(patch3.includes(buildDshManagedBlock({ transport: "stdio", baseUrl, repoRoot }).trim()));
+  assert.ok(patch3.includes("- id: existing"));
+  const lib3 = JSON.parse(readFileSync(join(home, ".config", "magpie", "library.json"), "utf8"));
+  assert.equal(lib3.mcp.length, 1);
+  assert.deepEqual(lib3.mcp[0], buildMagpieMcpEntry({ transport: "stdio", baseUrl, repoRoot }));
+  const st3 = inspectAuthoringInstall({ home, projectRoot: project, repoRoot, transport: "stdio", baseUrl });
+  assert.equal(st3.clients.dsh.mcp.status, "configured"); assert.equal(st3.clients.magpie.mcp.status, "configured");
+  // 旧 http 状态下检查为 outdated
+  const stOld = inspectAuthoringInstall({ home, projectRoot: project, repoRoot, transport: "http", baseUrl });
+  assert.equal(stOld.clients.dsh.mcp.status, "outdated"); assert.equal(stOld.clients.magpie.mcp.status, "outdated");
+  // project scope：dsh / magpie 跳过，不写文件
+  const repProject = installAuthoring({ home, projectRoot: project, repoRoot, clients: ["dsh", "magpie"], scope: "project", magpieRunner: runner });
+  assert.equal(repProject.actions.length, 4);
+  assert.ok(repProject.actions.every(a => a.action === "skipped"));
 });

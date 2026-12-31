@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1384 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1385 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1394,3 +1394,4 @@
 | 1384 | Skill 与 MCP 配置已写入（{0} 项更新） | Skill & MCP config written ({0} updated) |
 | 1385 | Skill 与 MCP 配置已是最新 | Skill & MCP config is already up to date |
 | 1386 | 读取外部 Agent 配置状态失败： | Failed to load external agent config status:  |
+| 1387 | 会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。dsh 写入 ~/.dsh/profiles/*/cordis.patch.yml；magpie 通过本机 magpie CLI 写入 Library 与同步。 | Copies skills/living-stage-author into each client's skills folder and merges the MCP config entry (keeping other settings and servers). dsh writes ~/.dsh/profiles/*/cordis.patch.yml; magpie writes and syncs the Library through the local magpie CLI. |

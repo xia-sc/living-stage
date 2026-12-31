@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 外部 Agent 配置支持 DeepSeek Harness (dsh) 与 Magpie
+
+- **需求**：设置的「外部 Agent」Tab 与安装器支持 dsh 和 magpie。
+- **改法**：`packages/mcp/src/install.ts` 的 `InstallClient` 扩展为 `opencode / claude / cursor / dsh / magpie`：dsh → Skill 复制到 `~/.dsh/skills/living-stage-author`，MCP 以带标记的 `- insert:` 管理块写入各 `~/.dsh/profiles/*/cordis.patch.yml`（`@deepseek-ai/dsh-mcp-client`，`streamable-http` + url 或 stdio `node <server.ts>` + `LIVING_STAGE_URL`；重复安装只保留一份，保留原文件内容），`dshPatchFiles` 找不到 profile 时按 `desktop` 写入，状态按管理块是否与当前 transport/baseUrl 一致判定 configured / outdated / missing；magpie 通过可注入 `magpieRunner`（默认 spawn 本机 `magpie` 命令）调用 CLI：MCP `library mcp show/rm/add living-stage <url|node serverPath> agents=dsh,opencode --local` + `library sync`，Skill 先复制到 `~/.agents/skills/living-stage-author` 再 `library skill take-over living-stage-author`（已存在则覆盖 library skill 目录并 `library sync`）；状态只读 `~/.config/magpie/library.json`（`mcp` 条目与期望条目 deep-equal；`skills` 含条目且目录与源一致）；dsh / magpie 仅支持用户级（`--scope project` 时动作 skipped）。`packages/web` 的外部 Agent Tab 增加 dsh / magpie 勾选与状态展示（类型 `AuthorInstallClient` 扩展、默认全选）；`scripts/author-install.mts` usage 更新。`tests/mx-install.test.mts` 增加 ⑧（dsh 管理块 / 保留原内容 / 幂等 / 切换 transport / 状态；magpie 用 fake runner 模拟 Library 全流程与幂等；project scope 跳过），并用临时目录 + fake runner 保证测试不 spawn 子进程。同步 AGENTS / docs/AUTHORING.md / i18n-en / glossary。`npm test`（171 项）/ `typecheck` / `build:web` 通过；另以临时 home + 临时 XDG_CONFIG_HOME 实测本机真实 magpie CLI 的 dsh + magpie 安装 / 状态 / 幂等 / 切换 stdio 正常。
+
 ## 2026-12-31 · 设置新增「外部 Agent」Tab：Skill + Authoring Draft + MCP / CLI 配置进界面
 
 - **需求**：把外部 Agent 写剧本的 Skill / Authoring Draft / MCP / CLI 配置也放到统一设置里，不必手动跑 `npm run author:install` 或拼配置。

@@ -22,7 +22,7 @@ export interface BranchInfo { id: string; scriptId: string; name: string; fromSe
 export interface ScriptSnapshot { script: ScriptMeta; branchId: string; branchName?: string; mainBranchId?: string; branches?: BranchInfo[]; chapters: ChapterSnapshot[]; scenes: SceneSnapshot[]; characters: CharacterSnapshot[]; threads: ThreadSnapshot[]; facts: FactSnapshot[]; lore: LoreSnapshot[]; locations: LocationSnapshot[]; turns: TurnSnapshot[]; events: { seq: number; turnId: string | null; source: string; createdAt: string }[] }
 export interface ModelSettingsPublic { baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string; temperature: number; maxTokens?: number; reasoning?: string; hasApiKey: boolean }
 export interface UiPreferences { theme: "night" | "paper"; lang: "zh" | "en"; suggestions: boolean; postprocess: boolean; colors: boolean; packagePersona: boolean; workshopModel: string; workshopCustomGenres: string[]; workshopCustomTones: string[]; railWidth: number | null }
-export type AuthorInstallClient = "opencode" | "claude" | "cursor";
+export type AuthorInstallClient = "opencode" | "claude" | "cursor" | "dsh" | "magpie";
 export interface AuthoringInstallAction { client: AuthorInstallClient; kind: "skill" | "mcp"; path: string; action: "created" | "updated" | "unchanged" | "skipped"; note?: string }
 export interface AuthoringInstallClientStatus {
   skill: { path: string | null; status: "installed" | "outdated" | "missing" | "not-supported" };

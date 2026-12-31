@@ -12,7 +12,7 @@ function usage(): string {
     "",
     "用法：node scripts/author-install.mts [选项]",
     "",
-    "  --clients <列表>   opencode,claude,cursor 的子集（默认全部）",
+    "  --clients <列表>   opencode,claude,cursor,dsh,magpie 的子集（默认全部；dsh / magpie 仅支持用户级）",
     "  --scope <user|project>  写入用户主目录（默认）或当前项目目录",
     "  --transport <http|stdio>  MCP 连接方式：http = 幕间内嵌 /mcp 端点（默认）；stdio = node packages/mcp/src/server.ts",
     "  --url <地址>     幕间服务地址（默认 http://127.0.0.1:4173）",
@@ -23,7 +23,7 @@ function usage(): string {
     "  --project <目录>  覆盖项目根目录（--scope project 时生效，默认当前目录）",
     "  -h, --help        显示帮助",
     "",
-    "客户端配置：opencode → ~/.config/opencode/opencode.json（mcp.servers.living-stage）；claude → ~/.claude.json（mcpServers）；cursor → ~/.cursor/mcp.json（mcpServers）。",
+    "客户端配置：opencode → ~/.config/opencode/opencode.json（mcp.servers.living-stage）；claude → ~/.claude.json（mcpServers）；cursor → ~/.cursor/mcp.json（mcpServers）；dsh → ~/.dsh/profiles/*/cordis.patch.yml。",
     "Skill 安装到 opencode / claude 的 skills/living-stage-author（cursor 不使用 SKILL.md，会跳过并提示）。",
   ].join("\n");
 }

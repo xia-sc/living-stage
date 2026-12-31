@@ -171,6 +171,8 @@ Claude Code / 通用 `mcpServers`（`~/.claude.json` 或项目 `.mcp.json`）：
 
 Cursor（`~/.cursor/mcp.json` 或项目 `.cursor/mcp.json`）同样使用 `mcpServers.living-stage = { "type": "http", "url": "http://127.0.0.1:4173/mcp" }`。
 
+DeepSeek Harness（dsh）与 magpie 由安装器单独处理（见下方一键安装 / 设置界面）：dsh 在各 `~/.dsh/profiles/*/cordis.patch.yml` 写入 `@deepseek-ai/dsh-mcp-client` 的 streamable-http / stdio 插入块；magpie 通过本机 `magpie` CLI 写入其 Library（`living-stage` MCP 服务器与 `living-stage-author` Skill）并同步到 agents。
+
 ### 方式二：stdio 进程
 
 ```bash
@@ -219,17 +221,19 @@ npm run author:install -- --scope project --transport stdio
 npm run author:install -- --dry-run
 ```
 
-- 默认（`--scope user`）把 `skills/living-stage-author/` 复制到 `~/.config/opencode/skills/living-stage-author`（OpenCode）与 `~/.claude/skills/living-stage-author`（Claude Code），并合并写入 MCP 配置：
-  - OpenCode：`~/.config/opencode/opencode.json` → `mcp.servers.living-stage`
-  - Claude：`~/.claude.json` → `mcpServers.living-stage`
+- 默认（`--scope user`）把 `skills/living-stage-author/` 复制到对应客户端的 skills 目录并写入 MCP 配置：
+  - OpenCode：`~/.config/opencode/opencode.json` → `mcp.servers.living-stage`；Skill 在 `~/.config/opencode/skills/living-stage-author`
+  - Claude：`~/.claude.json` → `mcpServers.living-stage`；Skill 在 `~/.claude/skills/living-stage-author`
   - Cursor：`~/.cursor/mcp.json` → `mcpServers.living-stage`（Cursor 不使用 `SKILL.md`，Skill 项显示 skipped 并提示）
-- 默认 `--transport http` 写入内嵌端点 `http://127.0.0.1:4173/mcp`（OpenCode 为 `{ "type": "remote", "url": … }`；Claude / Cursor 为 `{ "type": "http", "url": … }`）；`--transport stdio` 写入 `node <仓库>/packages/mcp/src/server.ts` 与 `LIVING_STAGE_URL`（OpenCode 为 `{ "type": "local", "command": [...], "environment": … }`；其他为 `{ "command": "node", "args": [...], "env": … }`）。
-- `--scope project` 写到项目目录（`.opencode/skills/`、`.claude/skills/`、`opencode.json`、`.mcp.json`、`.cursor/mcp.json`）；`--clients` 限定客户端；`--skills-only` / `--mcp-only` 只做对应部分；`--dry-run` 只打印不写文件；`--home` / `--project` 覆盖目录（测试用）。
+  - DeepSeek Harness（dsh）：Skill 在 `~/.dsh/skills/living-stage-author`；MCP 在 `~/.dsh/profiles/*/cordis.patch.yml` 追加由幕间管理的 `- insert:` 块（`@deepseek-ai/dsh-mcp-client`，`serverName: "living-stage"`，http 为 `streamable-http` + url，stdio 为 `node <server.ts>` + `LIVING_STAGE_URL`）；重复安装只保留一份管理块，保留原有其他内容
+  - Magpie：通过本机 `magpie` CLI 操作 Library（先 `library skill take-over living-stage-author` 或覆盖 library skill 目录并 `library sync`；`library mcp show/rm/add living-stage <url|node server.ts> agents=dsh,opencode --local` + `library sync`；http 写 `url`，stdio 写 `command: node` / `args` / `env.LIVING_STAGE_URL`）；`magpie library.json` 的 MCP 条目与 `agents: ["dsh","opencode"]`、`local: true` 一致即视为已配置
+- 默认 `--transport http` 写入内嵌端点 `http://127.0.0.1:4173/mcp`（OpenCode 为 `{ "type": "remote", "url": … }`；Claude / Cursor 为 `{ "type": "http", "url": … }`；dsh 为 `streamable-http`；magpie 为 `transport: "http"`）；`--transport stdio` 写入 `node <仓库>/packages/mcp/src/server.ts` 与 `LIVING_STAGE_URL`。
+- `--scope project` 只作用于 OpenCode / Claude / Cursor（`.opencode/skills/`、`.claude/skills/`、`opencode.json`、`.mcp.json`、`.cursor/mcp.json`）；dsh / magpie 仅支持用户级（project scope 时动作标记 skipped）；`--clients` 限定客户端（`opencode,claude,cursor,dsh,magpie`）；`--skills-only` / `--mcp-only` 只做对应部分；`--dry-run` 只打印不写文件；`--home` / `--project` 覆盖目录（测试用）。
 - 合并配置时保留原有其他字段与其他 MCP 服务；已存在且相同的条目报告 `unchanged`（幂等）；配置文件可含 JSONC 注释 / 尾随逗号（写入时规范化为标准 JSON）；原配置文件不是合法 JSON 时报错且**不修改**原文件。重启已打开的客户端会话后生效。
 
 ### 设置界面（幕间内 → 顶栏「设置 → 外部 Agent」）
 
-同一套安装器已接入设置弹层：可查看 OpenCode / Claude Code / Cursor 的 Skill 与 MCP 配置状态（已安装 / 需更新 / 未安装 / 不适用；已配置 / 需更新 / 未配置 / 配置错误），勾选客户端、选择连接方式（HTTP 内嵌 `/mcp` 或 stdio）、点「安装 / 更新 Skill 与 MCP 配置」即写入；下方同时展示当前 MCP 端点、stdio 命令与 CLI 命令。
+同一套安装器已接入设置弹层：可查看 OpenCode / Claude Code / Cursor / DeepSeek Harness (dsh) / Magpie 的 Skill 与 MCP 配置状态（已安装 / 需更新 / 未安装 / 不适用；已配置 / 需更新 / 未配置 / 配置错误），勾选客户端、选择连接方式（HTTP 内嵌 `/mcp` 或 stdio）、点「安装 / 更新 Skill 与 MCP 配置」即写入；下方同时展示当前 MCP 端点、stdio 命令与 CLI 命令。dsh / magpie 仅支持用户级配置。
 
 - `GET /api/authoring/install/status?transport=http|stdio&scope=user|project`：只读状态 + `mcpUrl` / `serverPath`（`createApp` 的 `AppOptions.authorHome / authorProjectRoot` 供测试注入临时目录）。
 - `POST /api/authoring/install`：body `{ clients?, transport?, scope?, skillOnly?, mcpOnly? }`，baseUrl 取当前请求 Host；返回 `{ install, status }`。
@@ -240,6 +244,8 @@ Skill 源目录：`skills/living-stage-author/`（`SKILL.md` 为入口，`refere
 
 - OpenCode（全局）：把整个目录复制 / 链接到 `~/.config/opencode/skills/living-stage-author`（Windows 为 `C:\Users\<你>\.config\opencode\skills\living-stage-author`）；项目内也可放 `.opencode/skills/`。
 - Claude Code：复制到 `~/.claude/skills/living-stage-author`（或项目 `.claude/skills/`）。
+- DeepSeek Harness（dsh）：复制到 `~/.dsh/skills/living-stage-author`；MCP 由安装器写入 `~/.dsh/profiles/*/cordis.patch.yml`。
+- Magpie：使用 `magpie library` CLI 写入 Library（`living-stage` MCP 服务器与 `living-stage-author` Skill）并同步到 agents。
 - 其他支持 Agent Skills（`SKILL.md` + `name` / `description` frontmatter）的宿主按各自的 skills 目录放置即可。
 
 Skill 中同时写了 MCP 优先与 CLI 兜底两种调用方式；未安装 MCP 配置时 Agent 仍可完成完整流程。
@@ -256,9 +262,9 @@ Skill 中同时写了 MCP 优先与 CLI 兜底两种调用方式；未安装 MCP
 
 - `tests/mx-authoring.test.mts`：示例校验 / 预览 / 错误与默认值 / 图片资产（封面 / 头像 / 背景 / 环境音）校验与落库 / HTTP 校验与导入全量状态断言 / 幂等与 422 不落库 / 增量更新（同 ref 保留 id、省略移除、新实体、确认门禁、有回合后 409）/ 删除（确认门禁、仅 Authoring 剧本）/ `.lspkg` 往返保留 `authoring` 与资产。
 - `tests/mx-mcp.test.mts`：JSON-RPC 协议分发、离线工具、服务未启动提示、真实本地服务上的 health / import / 幂等 / list / get、更新 / 删除工具的确认门禁、内嵌 Streamable HTTP `/mcp` 端点（initialize / 通知 202 / tools / 批量 / 415 / 405 / DELETE）。
-- `tests/mx-install.test.mts`：一键安装器（默认用户级三客户端、配置合并保留其他服务、幂等 unchanged、项目级 + stdio、dry-run、skills-only / mcp-only、非法 JSON 保护）。
+- `tests/mx-install.test.mts`：一键安装器（用户级默认三客户端、配置合并保留其他服务、幂等 unchanged、项目级 + stdio、dry-run、skills-only / mcp-only、非法 JSON 保护、dsh 管理块与状态 / 切换 transport、magpie Library 路径的模拟 CLI 测试、设置界面 API）。
 
 ## 边界与后续
 
 - **已实现**：Authoring Draft v1 图片资产（封面 / 头像 / 章幕与场头背景 / 环境音；仅 base64 data URL ≤2MB 或内置背景预设，不接受外链 / SVG / 本地文件）；MCP / CLI / HTTP 的更新导入剧本（整体替换，仅无回合 / 事件 / 额外分支时允许，同 ref 保留 id）与删除导入剧本（仅 Authoring 导入剧本），均需用户确认（`confirm: true` / `confirmed: true` / `--confirm`）；内嵌无状态 Streamable HTTP MCP 端点 `POST /mcp`；`npm run author:install` 一键安装 Skill 与写入 opencode / claude / cursor 配置。
-- **边界 / 未做**：更新不是字段级增量 patch——会按新草案重建初始实体，不保留用户在编辑器里对这些实体的后续改动；已有演出（回合 / 事件 / 分支）的剧本不能更新 / 用该工具删除，请用新 `draftId` 导入新剧本并在幕间界面取舍。内嵌 `/mcp` 无状态（不提供 GET SSE 推送流 / 会话恢复），返回 JSON 而非 SSE 流。安装器只支持 opencode / claude / cursor（user / project 两种作用域），不自动探测其他客户端。图片资产不读取本地文件路径；大图片会增大草案 JSON（请求体上限 32MB）。
+- **边界 / 未做**：更新不是字段级增量 patch——会按新草案重建初始实体，不保留用户在编辑器里对这些实体的后续改动；已有演出（回合 / 事件 / 分支）的剧本不能更新 / 用该工具删除，请用新 `draftId` 导入新剧本并在幕间界面取舍。内嵌 `/mcp` 无状态（不提供 GET SSE 推送流 / 会话恢复），返回 JSON 而非 SSE 流。安装器支持 opencode / claude / cursor / dsh（DeepSeek Harness）/ magpie（通过本机 `magpie` CLI 操作其 Library）；dsh / magpie 仅用户级，其余支持 user / project 两种作用域。magpie 集成需要本机已安装 `magpie` 命令（未安装时写入会报错）。图片资产不读取本地文件路径；大图片会增大草案 JSON（请求体上限 32MB）。

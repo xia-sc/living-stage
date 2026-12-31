@@ -146,7 +146,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [persona, setPersona] = useState<UserPersona>({});
   const [carryPersona, setCarryPersona] = useState(false);
   const [agentTransport, setAgentTransport] = useState<"http" | "stdio">("http");
-  const [agentClients, setAgentClients] = useState<Record<AuthorInstallClient, boolean>>({ opencode: true, claude: true, cursor: true });
+  const [agentClients, setAgentClients] = useState<Record<AuthorInstallClient, boolean>>({ opencode: true, claude: true, cursor: true, dsh: true, magpie: true });
   const [agentStatus, setAgentStatus] = useState<AuthoringInstallStatus | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentInstalling, setAgentInstalling] = useState(false);
@@ -191,11 +191,12 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     try { const r = await api.testModel(); setTestResult(r); } catch (e) { setTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message }); } finally { setTesting(false); }
   }
   const setPersonaField = (k: keyof UserPersona, v: string) => setPersona(prev => ({ ...prev, [k]: v }));
-  const agentClientLabels: Record<AuthorInstallClient, string> = { opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor" };
+  const agentClientList: AuthorInstallClient[] = ["opencode", "claude", "cursor", "dsh", "magpie"];
+  const agentClientLabels: Record<AuthorInstallClient, string> = { opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor", dsh: "DeepSeek Harness (dsh)", magpie: "Magpie" };
   const skillStatusLabel = (s: string) => s === "installed" ? __t("已安装") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未安装") : __t("不适用");
   const mcpStatusLabel = (s: string) => s === "configured" ? __t("已配置") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未配置") : __t("配置错误");
   async function installAgentConfig() {
-    const clients = (["opencode", "claude", "cursor"] as AuthorInstallClient[]).filter(c => agentClients[c]);
+    const clients = agentClientList.filter(c => agentClients[c]);
     if (!clients.length) { showToast(__t("请至少选择一个客户端")); return; }
     setAgentInstalling(true); setAgentError("");
     try {
@@ -329,18 +330,17 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           </div>
           <div className="field"><span className="flabel">{__t("写入的客户端")}</span>
             <div className="agent-clients">
-              {(["opencode", "claude", "cursor"] as AuthorInstallClient[]).map(c => (
+              {agentClientList.map(c => (
                 <label key={c} className="check-row"><input type="checkbox" checked={agentClients[c]} onChange={(e) => setAgentClients(prev => ({ ...prev, [c]: e.target.checked }))} /><span>{agentClientLabels[c]}</span></label>
               ))}
             </div>
             <div style={{ marginTop: "8px" }}><button className="btn primary" type="button" disabled={agentInstalling} onClick={() => void installAgentConfig()}>{agentInstalling ? __t("写入中…") : __t("安装 / 更新 Skill 与 MCP 配置")}</button></div>
-            <div className="help">{__t("会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。")}</div>
-          </div>
+            <div className="help">{__t("会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。dsh 写入 ~/.dsh/profiles/*/cordis.patch.yml；magpie 通过本机 magpie CLI 写入 Library 与同步。")}</div></div>
           <div className="field"><span className="flabel">{__t("安装状态")}</span>
             {agentLoading && !agentStatus ? <div className="rail-empty"><span className="spinner" aria-hidden="true"></span> {__t("读取安装状态…")}</div> : null}
             {agentStatus ? (
               <div className="agent-status">
-                {(["opencode", "claude", "cursor"] as AuthorInstallClient[]).map(c => {
+                {agentClientList.map(c => {
                   const st = agentStatus.clients[c];
                   return (
                     <div className="agent-client" key={c}>
