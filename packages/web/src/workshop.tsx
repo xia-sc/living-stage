@@ -10,6 +10,14 @@ import type {
   WorkshopPublishResult, WorkshopChecks, WorkshopChapterDraft, WorkshopSceneDraft, WorkshopBeat, WorkshopArcStage,
 } from "./types.ts";
 
+/** 工坊抽卡已等待秒数：每秒刷新，仅展示。 */
+function DrawElapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  const sec = Math.max(0, Math.floor((now - startedAt) / 1000));
+  return <span className="ws-draw-elapsed">{__t("已等待 {0} 秒", [String(sec)])}</span>;
+}
+
 const DRAFTS_KEY = "lsp-workshop-drafts";
 const CUSTOM_GENRES_KEY = "lsp-workshop-custom-genres";
 const CUSTOM_TONES_KEY = "lsp-workshop-custom-tones";
@@ -517,7 +525,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
   const [myCharacterRef, setMyCharacterRef] = useState("");
   const [mode, setMode] = useState<"immersive" | "director">("director");
   const [savedList, setSavedList] = useState<SavedEntry[]>(() => loadSaved());
-  const [drawing, setDrawing] = useState<{ phase: string } | null>(null);
+  const [drawing, setDrawing] = useState<{ phase: string; startedAt: number } | null>(null);
   const [drawingHidden, setDrawingHidden] = useState(false);
   const drawAbortRef = useRef<AbortController | null>(null);
   const [redrawing, setRedrawing] = useState<WorkshopSection | null>(null);
@@ -655,9 +663,9 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
   async function doDraw() {
     if (drawing) return;
     const ctrl = new AbortController(); drawAbortRef.current = ctrl;
-    setDrawing({ phase: "understand" }); setDrawingHidden(false); setErrorText(""); setNotice("");
+    setDrawing({ phase: "understand", startedAt: Date.now() }); setDrawingHidden(false); setErrorText(""); setNotice("");
     try {
-      const r = await workshopDrawStream(seed, (phase) => setDrawing({ phase }), { signal: ctrl.signal, model: chosenModel });
+      const r = await workshopDrawStream(seed, (phase) => setDrawing(prev => prev ? { ...prev, phase } : { phase, startedAt: Date.now() }), { signal: ctrl.signal, model: chosenModel });
       setDraft(r.draft); setBaseline(clone(r.draft)); setPrevious([]); setWarnings(r.warnings || []);
       resetDraftForUser(r.draft);
       setStep(2); setDrawing(null); setDrawingHidden(false);
@@ -872,7 +880,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
                 <button className="btn sm ghost" type="button" onClick={onCreateDemo}>{__t("从演示剧本开始")}</button>
                 <button className="btn sm ghost" type="button" onClick={onCreateBlank}>{__t("空白新建")}</button>
               </div>
-              <p className="ws-hint">{drawIsArc ? __t("两章完整弧光：一般 30–60 秒，约 3 次摘要档位模型调用；取消会保留输入。") : __t("一般 10–30 秒，约 1–2 次摘要档位模型调用；取消会保留输入。")}</p>
+              <p className="ws-hint">{drawIsArc ? __t("两章完整弧光：一般 60–120 秒（视所选模型），约 3 次模型调用；取消会保留输入。") : __t("一般 30–60 秒（视所选模型），约 1–2 次模型调用；取消会保留输入。")}</p>
             </section>
             <aside className="ws-side">
               <div className="ws-card">
@@ -1108,7 +1116,8 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
           <div className="ws-modal ws-draw-modal">
             <div className="ws-eyebrow">{__t("SEED CARD · DRAFTING")}</div>
             <h2>{__t("正在为你抽一张故事种子卡…")}</h2>
-            <p className="ws-hint">{__t("一般 10–30 秒，约 1–2 次摘要档位模型调用。可以取消并保留输入。")}</p>
+            <p className="ws-hint">{drawIsArc ? __t("两章完整弧光：一般 60–120 秒，约 3 次模型调用。可以取消并保留输入。") : __t("一般 30–60 秒，约 1–2 次模型调用。可以取消并保留输入。")}</p>
+            <p className="ws-hint ws-draw-meta">{__t("当前模型：{0}", [chosenModel || (defaultModel ? __t("摘要档位（{0}）", [defaultModel]) : __t("摘要档位模型"))])}{" · "}{drawing ? <DrawElapsed startedAt={drawing.startedAt} /> : null}</p>
             <p className="ws-draw-activity" role="status" aria-live="polite">{phaseActivity}</p>
             <ol className="ws-draw-phases">
               {phaseLabels.map((label, i) => (
@@ -1132,7 +1141,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
 
       {drawing && drawingHidden ? (
         <div className="ws-drawing-chip" role="status">
-          <span>{__t("正在后台抽卡…")}</span>
+          <span>{__t("正在后台抽卡…")}</span>{drawing ? <DrawElapsed startedAt={drawing.startedAt} /> : null}
           <button className="btn sm ghost" type="button" onClick={() => setDrawingHidden(false)}>{__t("查看进度")}</button>
           <button className="btn sm ghost" type="button" onClick={cancelDraw}>{__t("取消")}</button>
         </div>

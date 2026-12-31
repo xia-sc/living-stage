@@ -1395,3 +1395,10 @@
 | 1385 | Skill 与 MCP 配置已是最新 | Skill & MCP config is already up to date |
 | 1386 | 读取外部 Agent 配置状态失败： | Failed to load external agent config status:  |
 | 1387 | 会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。dsh 写入 ~/.dsh/profiles/*/cordis.patch.yml；magpie 通过本机 magpie CLI 写入 Library 与同步。 | Copies skills/living-stage-author into each client's skills folder and merges the MCP config entry (keeping other settings and servers). dsh writes ~/.dsh/profiles/*/cordis.patch.yml; magpie writes and syncs the Library through the local magpie CLI. |
+| 1400 | 当前模型：{0} | Current model: {0} |
+| 1401 | 摘要档位模型 | summary-tier model |
+| 1402 | 摘要档位（{0}） | summary tier ({0}) |
+| 1403 | 一般 30–60 秒，约 1–2 次模型调用。可以取消并保留输入。 | Usually 30–60 seconds, about 1–2 model calls. You can cancel and keep your input. |
+| 1404 | 两章完整弧光：一般 60–120 秒，约 3 次模型调用。可以取消并保留输入。 | Two-chapter full arc: usually 60–120 seconds, about 3 model calls. You can cancel and keep your input. |
+| 1405 | 一般 30–60 秒（视所选模型），约 1–2 次模型调用；取消会保留输入。 | Usually 30–60 seconds (depending on the selected model), about 1–2 model calls; cancelling keeps your input. |
+| 1406 | 两章完整弧光：一般 60–120 秒（视所选模型），约 3 次模型调用；取消会保留输入。 | Two-chapter full arc: usually 60–120 seconds (depending on the selected model), about 3 model calls; cancelling keeps your input. |
