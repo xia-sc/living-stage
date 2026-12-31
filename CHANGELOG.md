@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · ROADMAP 迁入 internal-docs
+
+- 将 `ROADMAP.md` 迁至 `internal-docs/ROADMAP.md`（已在 `.gitignore` 覆盖范围内），从 Git 跟踪移除；README 文档区移除路线图链接并更新说明；其内部路径引用同步指向 `internal-docs/`。
+
 ## 2026-12-31 · 设计 / 审计文档迁入 internal-docs（不随开源仓库发布）
 
 - 将 `docs/DESIGN.md`、`docs/M4-WORKSHOP*.md`、`docs/PERF*-PLAN.md` 与 `docs/audit/` 迁至 `internal-docs/` 并加入 `.gitignore`（从 Git 跟踪中移除）；`docs/` 保留开源文档 `AUTHORING.md` 与 `i18n-glossary.md`。

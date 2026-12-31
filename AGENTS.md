@@ -1,6 +1,6 @@
 # AGENTS.md — 幕间（Living Stage）项目规矩
 
-本项目是一个独立本地的 AI 互动叙事软件（工作名「幕间」）。先读 `internal-docs/DESIGN.md`（设计方案）、`ROADMAP.md`（路线图）与 `README.md`（当前状态）。本文件只保留「不知道就会改坏」的规矩。
+本项目是一个独立本地的 AI 互动叙事软件（工作名「幕间」）。先读 `internal-docs/DESIGN.md`（设计方案）、`internal-docs/ROADMAP.md`（路线图）与 `README.md`（当前状态）。本文件只保留「不知道就会改坏」的规矩。
 
 **命名**：顶层单位叫**剧本（Script）**——章、场、角色、地点、设定、线索、事实、回合与事件都是同一本剧本的组成部分。界面/文档用「剧本」，代码/数据库用 `Script` / `scripts` / `scriptId` / `script_id`；旧称 作品 / Work / `works` / `work_id` 已废弃，不要再引入。引用 ST 的「角色卡」时只表示 CCv3 导入来源，不代表本项目的单位。
 
@@ -33,7 +33,7 @@ SillyTavern（下称 ST）以 **AGPL-3.0** 发布。本项目**不是** ST 的�
 - 模型设置 `packages/server/src/settings.ts`：优先级 stored settings > process.env > `.env.local` > 默认；接口不回显 API key，日志不记密钥；**API key 不写入 SQLite**（仅当前进程内 per-Repo 内存覆盖，重启后失效；持久请写入 `.env.local`/环境变量；stored settings 只保存非密钥模型字段）；`POST /api/settings/model/test` 真实请求 `/models`。M2-3 增 `maxTokens`（`max_tokens`，≤0 不传；env `LIVING_STAGE_MAX_TOKENS`）与 `reasoning`（`reasoning_effort`：low/medium/high，否则不传；env `LIVING_STAGE_REASONING`），publicSettings 返回它们，前端设置弹层可改。
 - 前端 `packages/web`：React 19 + Vite 8（`src/App.tsx` 单文件 + `api.ts`/`types.ts`/`sprite.ts`/`styles.css` 从原型提取）；界面以 `design/prototype/index.html` 定稿为准；改完必须 `npm run build:web`，否则 `npm start` 仍托管旧 dist。首页三个视图 `view: "home" | "intro" | "stage"`：启动进剧本库；卡片单击 280ms 进介绍页、双击取消定时器直接 `enterStage`；介绍 Markdown 存 `ScriptMeta.intro`，用 `marked` + `DOMPurify` 渲染（不要自己拼 HTML）；封面存 `ScriptMeta.cover`（png/jpeg/webp/gif 的 base64 data URL ≤2MB），卡片有图用 `img.cover-bg`（cover + 暗色遮罩），无图回退渐变色块。
 - 回合主演出/场记失败各允许一次自动重试；场记输出必须按 schema 严格校验并带正文 evidence，校验失败不写状态事件（已测）。
-- UI 以定稿原型为准：`design/prototype/index.html` + `design-system/living-stage/MASTER.md`；5 条决策（双主题默认夜幕、右栏默认收起顶栏打开、右栏三 Tab、状态变化入口只在回合上、模型设置顶栏弹层）见 `design/prototype/NOTES.md` 与 `ROADMAP.md` 决策记录。改 UI 先读这两份。
+- UI 以定稿原型为准：`design/prototype/index.html` + `design-system/living-stage/MASTER.md`；5 条决策（双主题默认夜幕、右栏默认收起顶栏打开、右栏三 Tab、状态变化入口只在回合上、模型设置顶栏弹层）见 `design/prototype/NOTES.md` 与 `internal-docs/ROADMAP.md` 决策记录。改 UI 先读这两份。
 - 模型网关默认读取本机 `.env.local`（`BASE_URL` / `API_KEY` 等，已 gitignore），界面不回显密钥。
 - 分层：`packages/engine` **纯 TS、零 IO、零环境依赖**（状态投影、校验、上下文编译、检索）；`packages/server` 负责落库、事务、LLM 适配；`packages/web`（M1）只消费引擎与 server。同一语义只写一份实现。
 - 状态变更必须走 `Repo.appendEvent` / `TurnRunner` 同一事务入口，事件**只追加**；回退/撤销写成新的 system 事件，不删历史；分支互不影响。
@@ -61,7 +61,7 @@ npm run audit:source -- <SillyTavern 仓库路径>   # ST 来源重合审计（�
 
 ## 4. 文档与记录
 
-- 设计方案：`internal-docs/DESIGN.md`；路线图：`ROADMAP.md`；UI 原型与决策：`design/prototype/NOTES.md`；设计系统：`design-system/living-stage/MASTER.md`；审计记录：`internal-docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
+- 设计方案：`internal-docs/DESIGN.md`；路线图：`internal-docs/ROADMAP.md`；UI 原型与决策：`design/prototype/NOTES.md`；设计系统：`design-system/living-stage/MASTER.md`；审计记录：`internal-docs/audit/<日期>-<主题>.md`；当前状态：`README.md`。
 - 文档只写会漂移的量级，不写精确计数（计数以 `npm test` 实测为准）。
 - 新增「明确不做」的结论写回 `internal-docs/DESIGN.md` 对应小节，不在多份文档重复维护。
 

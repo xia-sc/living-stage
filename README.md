@@ -244,11 +244,10 @@ data/                    本机 SQLite 数据库与运行时数据（不入库�
 
 - [docs/AUTHORING.md](docs/AUTHORING.md) — 外部 Agent 写剧本（Authoring Draft + Skill + MCP / CLI）
 - [docs/i18n-glossary.md](docs/i18n-glossary.md) — 界面文案中英文对照表
-- [ROADMAP.md](ROADMAP.md) — 路线图与里程碑记录
 - [CHANGELOG.md](CHANGELOG.md) — 变更记录
 - [design/prototype/](design/prototype/) — UI 原型、运行流程图与截图
 
-> 详细设计方案、审计报告与性能实测记录保存在本地 `internal-docs/` 目录，不随开源仓库发布。
+> 详细设计方案、路线图、审计报告与性能实测记录保存在本地 `internal-docs/` 目录，不随开源仓库发布。
 
 ---
 
