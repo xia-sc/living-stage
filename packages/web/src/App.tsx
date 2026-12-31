@@ -1384,6 +1384,16 @@ export function App() {
     persistPref({ colors: enabled });
     showToast(enabled ? __t("按角色着色已开启") : __t("按角色着色已关闭"));
   }
+  async function disableScriptSuggestions() {
+    const myScript = scriptIdRef.current; if (!myScript) return;
+    try {
+      await api.updateScript(myScript, { suggestionsEnabled: false });
+      if (scriptIdRef.current !== myScript) return;
+      await loadSnapshot(myScript);
+      if (scriptIdRef.current !== myScript) return;
+      showToast(__t("已关闭本剧本的行动建议（可在编辑剧本资料 → 剧本信息重新开启）"));
+    } catch (e) { showToast(__t("关闭行动建议失败：") + (e as Error).message); }
+  }
   async function requestSuggestions(turnId: string, sceneIdArg: string) {
     const myScript = scriptIdRef.current; if (!myScript) return;
     const myBranch = branchRef.current;
@@ -1948,7 +1958,7 @@ export function App() {
               <div className="turn-suggest" role="region" aria-label={__t("轮到你了 · 行动建议")}>
                 <div className="turn-suggest-head">
                   <span className="turn-suggest-title">{__t("轮到你了 · {0}", [myCharacter?.name || __t("你")])}</span>
-                  <button className="suggest-toggle" type="button" onClick={() => setSuggestionsEnabled(false)} aria-label={__t("关闭行动建议")}>{__t("关闭行动建议")}</button>
+                  <button className="suggest-toggle" type="button" onClick={() => void disableScriptSuggestions()} aria-label={__t("关闭本剧行动建议")} title={__t("只关闭本剧本的行动建议；全局开关在 设置 → 界面与舞台")}>{__t("关闭本剧行动建议")}</button>
                 </div>
                 {suggestionLoading ? (
                   <div className="turn-suggest-loading"><span className="spinner" aria-hidden="true"></span>{__t("正在准备行动建议…")}</div>

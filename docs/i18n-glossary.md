@@ -1461,3 +1461,7 @@
 | 1472 | 启用本剧行动建议 | Enable action suggestions for this script |
 | 1473 | 关闭后本剧本每轮结束不再请求或显示「轮到你了 · 行动建议」；设置里的全局行动建议开关仍然有效；不影响已有回合与历史数据。 | When off, this script will no longer request or show 'Your turn · action suggestions' after each turn; the global suggestions toggle in Settings still applies; existing turns and history are unaffected. |
 | 1474 | 仅在设置了「我的角色」且本场未结束时生效；全局开关保存在本机浏览器；也可在「编辑剧本资料 → 剧本信息」为单个剧本关闭行动建议。 | Only applies when My Character is set and the scene is not finished; the global toggle is stored in this browser; you can also disable action suggestions per script in Edit Script Info. |
+| 1475 | 关闭本剧行动建议 | Disable suggestions for this script |
+| 1476 | 只关闭本剧本的行动建议；全局开关在 设置 → 界面与舞台 | Only disables action suggestions for this script; the global toggle is in Settings → Interface & Stage |
+| 1477 | 已关闭本剧本的行动建议（可在编辑剧本资料 → 剧本信息重新开启） | Action suggestions disabled for this script (re-enable in Edit Script Info → Script info) |
+| 1478 | 关闭行动建议失败： | Failed to disable action suggestions:  |

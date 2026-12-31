@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 行动建议卡片内「关闭」改为只关闭本剧本
+
+- 行动建议区域的「关闭行动建议」链接改为调用 `PATCH /api/scripts/:id { suggestionsEnabled: false }`，只关闭当前剧本（全局开关仍在 设置 → 界面与舞台）；按钮文案改为「关闭本剧行动建议」并提示重新开启入口；i18n / glossary 同步。
+
 ## 2026-12-31 · 单剧本行动建议开关
 
 - `ScriptMeta.suggestionsEnabled?: boolean`（缺省 / true = 开启；false = 本剧本关闭）；`PATCH /api/scripts/:id` 接受布尔值校验（非布尔 400），`Repo.updateScriptMeta` 落库，`.lspkg` 导出 / 导入往返保留（`SCRIPT_FIELDS`）。
