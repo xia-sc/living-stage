@@ -3,7 +3,7 @@
 // 或由 createApiClient(getOptions) 在调用瞬间读取当前舞台上下文并写入 X-Branch-Id 头。
 import { createContext, useContext } from "react";
 import { t as __t } from "./i18n.ts";
-import type { ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UiPreferences, UserPersona, WrapHintResult, WorkshopDrawResult, WorkshopDraft, WorkshopPublishResult, WorkshopSection, WorkshopSeed, WorkshopValidationResult } from "./types.ts";
+import type { AuthorInstallClient, AuthoringInstallResult, AuthoringInstallStatus, ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UiPreferences, UserPersona, WrapHintResult, WorkshopDrawResult, WorkshopDraft, WorkshopPublishResult, WorkshopSection, WorkshopSeed, WorkshopValidationResult } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -186,6 +186,14 @@ export function createApiClient(getOptions: () => ApiOptions) {
     savePersona: (patch: Partial<UserPersona>) => request<UserPersona>("PUT", "/api/settings/persona", patch, o()),
     getPreferences: () => request<{ preferences: UiPreferences; stored: boolean }>("GET", "/api/settings/preferences", undefined, o()),
     savePreferences: (patch: Partial<UiPreferences>) => request<{ preferences: UiPreferences }>("PUT", "/api/settings/preferences", patch, o()),
+    authoringInstallStatus: (params?: { transport?: "http" | "stdio"; scope?: "user" | "project" }) => {
+      const q = new URLSearchParams();
+      if (params?.transport) q.set("transport", params.transport);
+      if (params?.scope) q.set("scope", params.scope);
+      const qs = q.toString();
+      return request<AuthoringInstallStatus>("GET", "/api/authoring/install/status" + (qs ? "?" + qs : ""), undefined, o());
+    },
+    installAuthoring: (payload: { clients?: AuthorInstallClient[]; transport?: "http" | "stdio"; scope?: "user" | "project"; skillOnly?: boolean; mcpOnly?: boolean }) => request<AuthoringInstallResult>("POST", "/api/authoring/install", payload, o()),
     monologues: (id: string, opts?: ApiOptions) => request<{ monologues: InnerMonologue[] }>("GET", scriptPath(id, "/monologues"), undefined, o(opts)),
     addMonologue: (id: string, payload: { sceneId: string; text: string }, opts?: ApiOptions) => request<{ monologue: InnerMonologue }>("POST", scriptPath(id, "/monologues"), payload, o(opts)),
     deleteMonologue: (id: string, monoId: string, opts?: ApiOptions) => request<{ ok: boolean }>("DELETE", scriptPath(id, "/monologues/" + encodeURIComponent(monoId)), undefined, o(opts)),

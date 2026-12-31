@@ -227,6 +227,13 @@ npm run author:install -- --dry-run
 - `--scope project` 写到项目目录（`.opencode/skills/`、`.claude/skills/`、`opencode.json`、`.mcp.json`、`.cursor/mcp.json`）；`--clients` 限定客户端；`--skills-only` / `--mcp-only` 只做对应部分；`--dry-run` 只打印不写文件；`--home` / `--project` 覆盖目录（测试用）。
 - 合并配置时保留原有其他字段与其他 MCP 服务；已存在且相同的条目报告 `unchanged`（幂等）；配置文件可含 JSONC 注释 / 尾随逗号（写入时规范化为标准 JSON）；原配置文件不是合法 JSON 时报错且**不修改**原文件。重启已打开的客户端会话后生效。
 
+### 设置界面（幕间内 → 顶栏「设置 → 外部 Agent」）
+
+同一套安装器已接入设置弹层：可查看 OpenCode / Claude Code / Cursor 的 Skill 与 MCP 配置状态（已安装 / 需更新 / 未安装 / 不适用；已配置 / 需更新 / 未配置 / 配置错误），勾选客户端、选择连接方式（HTTP 内嵌 `/mcp` 或 stdio）、点「安装 / 更新 Skill 与 MCP 配置」即写入；下方同时展示当前 MCP 端点、stdio 命令与 CLI 命令。
+
+- `GET /api/authoring/install/status?transport=http|stdio&scope=user|project`：只读状态 + `mcpUrl` / `serverPath`（`createApp` 的 `AppOptions.authorHome / authorProjectRoot` 供测试注入临时目录）。
+- `POST /api/authoring/install`：body `{ clients?, transport?, scope?, skillOnly?, mcpOnly? }`，baseUrl 取当前请求 Host；返回 `{ install, status }`。
+
 ### 手动安装 Skill
 
 Skill 源目录：`skills/living-stage-author/`（`SKILL.md` 为入口，`references/` 与 `examples/` 随目录携带）。

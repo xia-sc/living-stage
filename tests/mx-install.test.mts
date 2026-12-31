@@ -144,3 +144,65 @@ function readdirRecursive(dir: string): string[] {
   }
   return out;
 }
+
+test("Install ⑦ 设置界面 API：GET 状态 / POST 写入（注入临时 home，不触碰真实用户目录）/ 非法参数 400", async (t) => {
+  const root = tempDir(t); const home = join(root, "home"); const project = join(root, "project");
+  mkdirSync(home, { recursive: true }); mkdirSync(project, { recursive: true });
+  const { openDatabase, Repo, createApp } = await import("../packages/server/src/index.ts");
+  const db = openDatabase(":memory:"); const repo = new Repo(db);
+  const server = createApp(repo, { authorHome: home, authorProjectRoot: project }) as unknown as { listen: (port: number, host: string, cb: () => void) => void; address: () => { port: number } | null; close: (cb: () => void) => void; closeAllConnections?: () => void };
+  await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+  const port = server.address()!.port; const base = "http://127.0.0.1:" + port;
+  t.after(async () => { server.closeAllConnections?.(); await new Promise<void>(r => server.close(() => r())); db.close(); });
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, { method, headers: body !== undefined ? { "Content-Type": "application/json" } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const text = await res.text(); let json: any = null; try { json = JSON.parse(text); } catch { /* text */ }
+    return { status: res.status, json, text };
+  };
+  const g0 = await call("GET", "/api/authoring/install/status?transport=http");
+  assert.equal(g0.status, 200, g0.text);
+  assert.equal(g0.json.transport, "http"); assert.equal(g0.json.scope, "user");
+  assert.equal(g0.json.mcpUrl, base + "/mcp");
+  assert.equal(g0.json.clients.opencode.skill.status, "missing");
+  assert.equal(g0.json.clients.opencode.mcp.status, "missing");
+  assert.equal(g0.json.clients.cursor.skill.status, "not-supported");
+  assert.ok(String(g0.json.serverPath).endsWith(join("packages", "mcp", "src", "server.ts")));
+  // 写入全部客户端（http）
+  const p1 = await call("POST", "/api/authoring/install", { clients: ["opencode", "claude", "cursor"], transport: "http" });
+  assert.equal(p1.status, 200, p1.text);
+  assert.equal(p1.json.install.actions.length, 6);
+  assert.equal(p1.json.status.clients.opencode.skill.status, "installed");
+  assert.equal(p1.json.status.clients.opencode.mcp.status, "configured");
+  assert.equal(p1.json.status.clients.claude.mcp.status, "configured");
+  assert.equal(p1.json.status.clients.cursor.mcp.status, "configured");
+  assert.equal(p1.json.status.clients.cursor.skill.status, "not-supported");
+  assert.ok(existsSync(join(home, ".config", "opencode", "skills", SKILL_NAME, "SKILL.md")));
+  assert.ok(existsSync(join(home, ".claude", "skills", SKILL_NAME, "SKILL.md")));
+  const oc = JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8"));
+  assert.deepEqual(oc.mcp.servers[MCP_SERVER_NAME], { type: "remote", url: base + "/mcp" });
+  // 再次写入：幂等 unchanged
+  const p2 = await call("POST", "/api/authoring/install", { clients: ["opencode", "claude", "cursor"], transport: "http" });
+  assert.equal(p2.status, 200); assert.ok(p2.json.install.actions.every((a: any) => a.action === "unchanged" || a.action === "skipped"));
+  // 手动改坏 opencode 里的地址 → 状态显示 outdated
+  oc.mcp.servers[MCP_SERVER_NAME].url = "http://127.0.0.1:1/mcp";
+  writeFileSync(join(home, ".config", "opencode", "opencode.json"), JSON.stringify(oc, null, 2), "utf8");
+  const g1 = await call("GET", "/api/authoring/install/status?transport=http");
+  assert.equal(g1.json.clients.opencode.mcp.status, "outdated");
+  // 切换 stdio 只更新 opencode
+  const p3 = await call("POST", "/api/authoring/install", { clients: ["opencode"], transport: "stdio" });
+  assert.equal(p3.status, 200, p3.text);
+  assert.equal(p3.json.status.clients.opencode.mcp.status, "configured");
+  assert.equal(p3.json.status.transport, "stdio");
+  const oc2 = JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8"));
+  assert.equal(oc2.mcp.servers[MCP_SERVER_NAME].type, "local");
+  assert.ok(Array.isArray(oc2.mcp.servers[MCP_SERVER_NAME].command));
+  // 修改 skill 文件 → outdated
+  writeFileSync(join(home, ".config", "opencode", "skills", SKILL_NAME, "SKILL.md"), "modified", "utf8");
+  const g2 = await call("GET", "/api/authoring/install/status?transport=stdio");
+  assert.equal(g2.json.clients.opencode.skill.status, "outdated");
+  // 非法参数
+  assert.equal((await call("GET", "/api/authoring/install/status?transport=bad")).status, 400);
+  assert.equal((await call("POST", "/api/authoring/install", { transport: "bad" })).status, 400);
+  assert.equal((await call("POST", "/api/authoring/install", { clients: ["nope"] })).status, 400);
+  assert.equal((await call("POST", "/api/authoring/install", { skillOnly: true, mcpOnly: true })).status, 400);
+});

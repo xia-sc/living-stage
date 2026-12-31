@@ -18,7 +18,7 @@ import { Workshop } from "./workshop.tsx";
 import { SPRITE } from "./sprite.ts";
 import { MODEL_SUGGESTIONS, WORKSHOP_MODEL_EVENT, readStoredWorkshopModel, suggestedModels } from "./models.ts";
 import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
-import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
+import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const NEXT_TIER: Record<Tier, Tier | null> = { bit: "arc", arc: "recurring", recurring: "lead", lead: null };
@@ -123,7 +123,7 @@ function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean
 
 function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostprocessChange, onColorsChange, lang, onLangChange, theme, onThemeChange, suggestionsOn, onSuggestionsChange }: { onClose: () => void; showToast: (m: string) => void; postprocessOn: boolean; colorsOn: boolean; onPostprocessChange: (v: boolean) => void; onColorsChange: (v: boolean) => void; lang: Lang; onLangChange: (l: Lang) => void; theme: "night" | "paper"; onThemeChange: (t: "night" | "paper") => void; suggestionsOn: boolean; onSuggestionsChange: (v: boolean) => void }) {
   const api = useApi();
-  const [tab, setTab] = useState<"model" | "interface" | "persona">("model");
+  const [tab, setTab] = useState<"model" | "interface" | "persona" | "agent">("model");
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:3425/v1");
@@ -145,6 +145,12 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [personaError, setPersonaError] = useState("");
   const [persona, setPersona] = useState<UserPersona>({});
   const [carryPersona, setCarryPersona] = useState(false);
+  const [agentTransport, setAgentTransport] = useState<"http" | "stdio">("http");
+  const [agentClients, setAgentClients] = useState<Record<AuthorInstallClient, boolean>>({ opencode: true, claude: true, cursor: true });
+  const [agentStatus, setAgentStatus] = useState<AuthoringInstallStatus | null>(null);
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentInstalling, setAgentInstalling] = useState(false);
+  const [agentError, setAgentError] = useState("");
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
       setBaseUrl(s.baseUrl); setStageModel(s.stageModel); setScribeModel(s.scribeModel); setSummaryModel(s.summaryModel); setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setHasKey(s.hasApiKey); setLoaded(true);
@@ -157,6 +163,15 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     window.addEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
     return () => window.removeEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
   }, []);
+  useEffect(() => {
+    if (tab !== "agent") return;
+    let alive = true;
+    setAgentLoading(true); setAgentError("");
+    api.authoringInstallStatus({ transport: agentTransport }).then((s) => { if (alive) setAgentStatus(s); })
+      .catch((e: Error) => { if (alive) setAgentError(__t("读取外部 Agent 配置状态失败：") + e.message); })
+      .finally(() => { if (alive) setAgentLoading(false); });
+    return () => { alive = false; };
+  }, [tab, agentTransport]);
   async function toggleStrict(enabled: boolean) {
     setStrict(enabled); setStrictLoaded(true);
     try { const r = await api.saveStrict(enabled); setStrict(!!r.enabled); showToast(r.enabled ? __t("严格知识模式已开启（按角色分别调用；成本更高）") : __t("严格知识模式已关闭")); }
@@ -176,6 +191,21 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     try { const r = await api.testModel(); setTestResult(r); } catch (e) { setTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message }); } finally { setTesting(false); }
   }
   const setPersonaField = (k: keyof UserPersona, v: string) => setPersona(prev => ({ ...prev, [k]: v }));
+  const agentClientLabels: Record<AuthorInstallClient, string> = { opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor" };
+  const skillStatusLabel = (s: string) => s === "installed" ? __t("已安装") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未安装") : __t("不适用");
+  const mcpStatusLabel = (s: string) => s === "configured" ? __t("已配置") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未配置") : __t("配置错误");
+  async function installAgentConfig() {
+    const clients = (["opencode", "claude", "cursor"] as AuthorInstallClient[]).filter(c => agentClients[c]);
+    if (!clients.length) { showToast(__t("请至少选择一个客户端")); return; }
+    setAgentInstalling(true); setAgentError("");
+    try {
+      const r = await api.installAuthoring({ clients, transport: agentTransport });
+      setAgentStatus(r.status);
+      const changed = r.install.actions.filter(a => a.action === "created" || a.action === "updated").length;
+      showToast(changed ? __t("Skill 与 MCP 配置已写入（{0} 项更新）", [String(changed)]) : __t("Skill 与 MCP 配置已是最新"));
+    } catch (e) { setAgentError(__t("保存失败：") + (e as Error).message); }
+    finally { setAgentInstalling(false); }
+  }
   async function savePersona() {
     setPersonaSaving(true); setPersonaError("");
     try {
@@ -191,7 +221,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
         e.preventDefault();
-        const order: typeof tab[] = ["model", "interface", "persona"];
+        const order: typeof tab[] = ["model", "interface", "persona", "agent"];
         const idx = order.indexOf(tab);
         const next = e.key === "Home" ? order[0]! : e.key === "End" ? order[order.length - 1]! : order[(idx + (e.key === "ArrowRight" ? 1 : -1) + order.length) % order.length]!;
         setTab(next);
@@ -208,6 +238,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
         {tabBtn("model", __t("模型与网关"))}
         {tabBtn("interface", __t("界面与舞台"))}
         {tabBtn("persona", __t("用户档案（persona）"))}
+        {tabBtn("agent", __t("外部 Agent"))}
       </div>
       {tab === "model" ? (
         <>
@@ -283,6 +314,51 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
               <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。")}</div>
             </div>
           )}
+        </>
+      ) : null}
+      {tab === "agent" ? (
+        <>
+          <p className="help" style={{ marginTop: 0 }}>{__t("将 Authoring Draft、Skill 与 MCP / CLI 配置集中在这里，让外部 Agent 能为幕间写剧本并导入。")}</p>
+          {agentError ? <div className="error-banner" role="alert">{agentError}</div> : null}
+          <div className="field"><span className="flabel">{__t("连接方式")}</span>
+            <div className="seg-row" role="group" aria-label={__t("连接方式")}>
+              <button className="btn sm" type="button" aria-pressed={agentTransport === "http"} onClick={() => setAgentTransport("http")}>{__t("HTTP（内嵌 /mcp 端点，推荐）")}</button>
+              <button className="btn sm" type="button" aria-pressed={agentTransport === "stdio"} onClick={() => setAgentTransport("stdio")}>{__t("stdio（本地子进程）")}</button>
+            </div>
+            <div className="help">{__t("HTTP 直接连接幕间服务器 /mcp（免去额外进程）；stdio 由客户端启动 node 子进程。")}</div>
+          </div>
+          <div className="field"><span className="flabel">{__t("写入的客户端")}</span>
+            <div className="agent-clients">
+              {(["opencode", "claude", "cursor"] as AuthorInstallClient[]).map(c => (
+                <label key={c} className="check-row"><input type="checkbox" checked={agentClients[c]} onChange={(e) => setAgentClients(prev => ({ ...prev, [c]: e.target.checked }))} /><span>{agentClientLabels[c]}</span></label>
+              ))}
+            </div>
+            <div style={{ marginTop: "8px" }}><button className="btn primary" type="button" disabled={agentInstalling} onClick={() => void installAgentConfig()}>{agentInstalling ? __t("写入中…") : __t("安装 / 更新 Skill 与 MCP 配置")}</button></div>
+            <div className="help">{__t("会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。")}</div>
+          </div>
+          <div className="field"><span className="flabel">{__t("安装状态")}</span>
+            {agentLoading && !agentStatus ? <div className="rail-empty"><span className="spinner" aria-hidden="true"></span> {__t("读取安装状态…")}</div> : null}
+            {agentStatus ? (
+              <div className="agent-status">
+                {(["opencode", "claude", "cursor"] as AuthorInstallClient[]).map(c => {
+                  const st = agentStatus.clients[c];
+                  return (
+                    <div className="agent-client" key={c}>
+                      <div className="agent-client-head"><strong>{agentClientLabels[c]}</strong><span>{__t("Skill：{0}", [skillStatusLabel(st.skill.status)])}</span><span>{__t("MCP：{0}", [mcpStatusLabel(st.mcp.status)])}</span></div>
+                      {st.skill.path ? <div className="agent-path">{st.skill.path}</div> : null}
+                      <div className="agent-path">{st.mcp.path}{st.mcp.error ? " — " + st.mcp.error : ""}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+          <div className="field"><span className="flabel">{__t("MCP 端点 / CLI")}</span>
+            <div className="agent-path">{__t("MCP 端点：")}{(agentStatus && agentStatus.transport === "http" ? agentStatus.mcpUrl : ((agentStatus?.baseUrl || (typeof window !== "undefined" ? window.location.origin : "")) + "/mcp"))}</div>
+            <div className="agent-path">{__t("stdio 命令：")}{"node " + (agentStatus?.serverPath || "packages/mcp/src/server.ts")}</div>
+            <pre className="agent-code">{`node scripts/living-stage-author.mts validate <draft.json>\nnode scripts/living-stage-author.mts preview <draft.json>\nnode scripts/living-stage-author.mts import <draft.json>\nnode scripts/living-stage-author.mts update <scriptId> <draft.json> --confirm\nnode scripts/living-stage-author.mts delete <scriptId> --confirm\nnode scripts/living-stage-author.mts guide`}</pre>
+            <div className="help">{__t("Authoring Draft 字段与说明见 docs/AUTHORING.md 与 skills/living-stage-author/；外部 Agent 按契约生成 JSON 后用 MCP 工具或 CLI 校验并导入。")}</div>
+          </div>
         </>
       ) : null}
     </Modal>

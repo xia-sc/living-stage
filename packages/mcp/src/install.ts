@@ -207,3 +207,45 @@ export function installAuthoring(opts: InstallOptions): InstallReport {
   }
   return { actions, baseUrl, mcpUrl: transport === "http" ? baseUrl + "/mcp" : "stdio (" + resolve(opts.repoRoot, "packages", "mcp", "src", "server.ts") + ")", transport, scope, dryRun };
 }
+
+export interface ClientInstallStatus {
+  skill: { path: string | null; status: "installed" | "outdated" | "missing" | "not-supported" };
+  mcp: { path: string; status: "configured" | "outdated" | "missing" | "error"; error?: string };
+}
+export interface InspectReport {
+  clients: Record<InstallClient, ClientInstallStatus>;
+  baseUrl: string; mcpUrl: string; transport: "http" | "stdio"; scope: "user" | "project";
+  serverPath: string; skillSource: string;
+}
+
+/** 只读检查各客户端 Skill / MCP 配置状态（不写文件）；供设置界面展示安装情况。 */
+export function inspectAuthoringInstall(opts: Pick<InstallOptions, "home" | "projectRoot" | "repoRoot" | "scope" | "transport" | "baseUrl">): InspectReport {
+  const scope = opts.scope || "user"; const transport = opts.transport || "http";
+  const baseUrl = (opts.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "") || DEFAULT_BASE_URL;
+  const skillSrc = resolve(opts.repoRoot, "skills", SKILL_NAME);
+  const serverPath = resolve(opts.repoRoot, "packages", "mcp", "src", "server.ts");
+  const clients = {} as Record<InstallClient, ClientInstallStatus>;
+  for (const client of ALL_CLIENTS) {
+    const dest = skillDest(client, scope, opts.home, opts.projectRoot);
+    let skill: ClientInstallStatus["skill"];
+    if (!dest) skill = { path: null, status: "not-supported" };
+    else if (!existsSync(dest)) skill = { path: dest, status: "missing" };
+    else skill = { path: dest, status: dirsEqual(skillSrc, dest) ? "installed" : "outdated" };
+    const file = mcpConfigPath(client, scope, opts.home, opts.projectRoot);
+    const entry = buildMcpEntry(client, { transport, baseUrl, repoRoot: opts.repoRoot });
+    let mcp: ClientInstallStatus["mcp"];
+    try {
+      const { existed, doc } = readConfig(file);
+      if (!existed) mcp = { path: file, status: "missing" };
+      else {
+        const prev = currentEntry(doc, client, MCP_SERVER_NAME);
+        if (prev === undefined) mcp = { path: file, status: "missing" };
+        else mcp = { path: file, status: canonical(prev) === canonical(entry) ? "configured" : "outdated" };
+      }
+    } catch (e) {
+      mcp = { path: file, status: "error", error: e instanceof Error ? e.message : String(e) };
+    }
+    clients[client] = { skill, mcp };
+  }
+  return { clients, baseUrl, mcpUrl: transport === "http" ? baseUrl + "/mcp" : "stdio (" + serverPath + ")", transport, scope, serverPath, skillSource: skillSrc };
+}

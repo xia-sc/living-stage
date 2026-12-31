@@ -18,6 +18,8 @@ import { exportScriptPackage, importScriptPackage } from "./package.ts";
 import { parseAuthoringDraft, buildAuthoringPreview } from "../../engine/src/authoring.ts";
 import { importAuthoringDraft, updateAuthoringDraft, deleteAuthoringScript, AuthoringImportError } from "./authoring.ts";
 import { handleRpcMessage } from "../../mcp/src/server.ts";
+import { installAuthoring, inspectAuthoringInstall, ALL_CLIENTS as AUTHOR_CLIENTS, type InstallClient as AuthorInstallClient } from "../../mcp/src/install.ts";
+import { homedir } from "node:os";
 import { buildAdventureBook } from "./adventure.ts";
 import { getPersona, savePersona } from "./persona.ts";
 import { getStrictMode, setStrictMode } from "./strict.ts";
@@ -247,7 +249,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, distDir: s
   }
 }
 
-export interface AppOptions { makeLlm?: (repo: Repo) => LLMAdapter; webDist?: string; }
+export interface AppOptions { makeLlm?: (repo: Repo) => LLMAdapter; webDist?: string; authorHome?: string; authorProjectRoot?: string; }
 
 /** 分支解析：显式 branchId > 请求头 X-Branch-Id > ?branch= > 主线。分支必须属于该剧本。 */
 function resolveBranch(repo: Repo, scriptId: string, branchId?: string) {
@@ -503,6 +505,44 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         }
         catch (e) { if (e instanceof AuthoringImportError) throw new HttpError(e.status, e.message); throw e; }
         return;
+      }
+      // ---- 外部 Agent 配置：Skill / MCP 安装状态与写入（设置 → 外部 Agent Tab） ----
+      if (seg[2] === "install") {
+        const wantTransport = (raw: unknown): "http" | "stdio" => { if (raw === undefined || raw === null || raw === "") return "http"; if (raw === "http" || raw === "stdio") return raw; throw new HttpError(400, "transport 只能是 http 或 stdio"); };
+        const wantScope = (raw: unknown): "user" | "project" => { if (raw === undefined || raw === null || raw === "") return "user"; if (raw === "user" || raw === "project") return raw; throw new HttpError(400, "scope 只能是 user 或 project"); };
+        const authorHome = opts.authorHome || homedir();
+        const authorProjectRoot = opts.authorProjectRoot || process.cwd();
+        const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+        if (seg.length === 4 && seg[3] === "status" && method === "GET") {
+          const transport = wantTransport(url.searchParams.get("transport"));
+          const scope = wantScope(url.searchParams.get("scope"));
+          const host = req.headers.host || "127.0.0.1:4173";
+          try {
+            sendJson(res, 200, inspectAuthoringInstall({ home: authorHome, projectRoot: authorProjectRoot, repoRoot, scope, transport, baseUrl: "http://" + host }));
+          } catch (e) { throw new HttpError(400, String((e as Error)?.message || e)); }
+          return;
+        }
+        if (seg.length === 3 && method === "POST") {
+          const body = await readJson(req);
+          const transport = wantTransport(body.transport);
+          const scope = wantScope(body.scope);
+          let clients: AuthorInstallClient[] | undefined;
+          if (body.clients !== undefined) {
+            if (!Array.isArray(body.clients) || body.clients.some(x => typeof x !== "string" || !(AUTHOR_CLIENTS as string[]).includes(x))) throw new HttpError(400, "clients 只能是 opencode / claude / cursor 的数组");
+            clients = body.clients as AuthorInstallClient[];
+          }
+          const skillOnly = body.skillOnly === true; const mcpOnly = body.mcpOnly === true;
+          if (skillOnly && mcpOnly) throw new HttpError(400, "skillOnly 与 mcpOnly 不能同时为 true");
+          const host = req.headers.host || "127.0.0.1:4173";
+          const baseUrl = "http://" + host;
+          try {
+            const install = installAuthoring({ home: authorHome, projectRoot: authorProjectRoot, repoRoot, clients, scope, transport, baseUrl, skillOnly, mcpOnly });
+            const status = inspectAuthoringInstall({ home: authorHome, projectRoot: authorProjectRoot, repoRoot, scope, transport, baseUrl });
+            sendJson(res, 200, { install, status });
+          } catch (e) { throw new HttpError(400, String((e as Error)?.message || e)); }
+          return;
+        }
+        throw new HttpError(404, "未知接口");
       }
       throw new HttpError(404, "未知接口");
     }

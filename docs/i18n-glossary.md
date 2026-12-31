@@ -5,7 +5,7 @@
 - 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
 - 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
 - 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1355 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+- 统计：1384 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -1365,3 +1365,32 @@
 | 1355 | 仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。 | Only applies when My Character is set and the scene is not finished; the toggle is saved in this browser. |
 | 1356 | 生成模型（可选）与 AI 剧本工坊第 1 步共享：抽卡与重抽都会使用这个模型；留空沿用摘要档位模型，只影响工坊调用。 | The optional generation model is shared with Step 1 of the AI Script Workshop: draws and redraws use this model; leave empty to use the summary-tier model. It only affects workshop calls. |
 | 1357 | 保存设置失败： | Failed to save settings:  |
+| 1358 | 外部 Agent | External Agent |
+| 1359 | 将 Authoring Draft、Skill 与 MCP / CLI 配置集中在这里，让外部 Agent 能为幕间写剧本并导入。 | Gather Authoring Draft, Skill, and MCP / CLI configuration here so external agents can write scripts for Living Stage and import them. |
+| 1360 | 连接方式 | Connection |
+| 1361 | HTTP（内嵌 /mcp 端点，推荐） | HTTP (embedded /mcp endpoint, recommended) |
+| 1362 | stdio（本地子进程） | stdio (local subprocess) |
+| 1363 | HTTP 直接连接幕间服务器 /mcp（免去额外进程）；stdio 由客户端启动 node 子进程。 | HTTP connects directly to the Living Stage server /mcp endpoint (no extra process); stdio launches a node subprocess from the client. |
+| 1364 | 写入的客户端 | Clients to configure |
+| 1365 | 安装 / 更新 Skill 与 MCP 配置 | Install / update Skill & MCP config |
+| 1366 | 写入中… | Writing… |
+| 1367 | 会把 skills/living-stage-author 复制到对应客户端的 skills 目录，并合并写入其 MCP 配置（保留其他设置与服务）。 | Copies skills/living-stage-author into each client's skills folder and merges the MCP config entry (keeping other settings and servers). |
+| 1368 | 安装状态 | Install status |
+| 1369 | 读取安装状态… | Loading install status… |
+| 1370 | Skill：{0} | Skill: {0} |
+| 1371 | MCP：{0} | MCP: {0} |
+| 1372 | 已安装 | Installed |
+| 1373 | 需更新 | Outdated |
+| 1374 | 未安装 | Not installed |
+| 1375 | 不适用 | Not applicable |
+| 1376 | 已配置 | Configured |
+| 1377 | 未配置 | Not configured |
+| 1378 | 配置错误 | Config error |
+| 1379 | MCP 端点 / CLI | MCP endpoint / CLI |
+| 1380 | MCP 端点： | MCP endpoint:  |
+| 1381 | stdio 命令： | stdio command:  |
+| 1382 | Authoring Draft 字段与说明见 docs/AUTHORING.md 与 skills/living-stage-author/；外部 Agent 按契约生成 JSON 后用 MCP 工具或 CLI 校验并导入。 | See docs/AUTHORING.md and skills/living-stage-author/ for Authoring Draft fields and guidance; external agents generate JSON per the contract, then validate and import via MCP tools or the CLI. |
+| 1383 | 请至少选择一个客户端 | Select at least one client |
+| 1384 | Skill 与 MCP 配置已写入（{0} 项更新） | Skill & MCP config written ({0} updated) |
+| 1385 | Skill 与 MCP 配置已是最新 | Skill & MCP config is already up to date |
+| 1386 | 读取外部 Agent 配置状态失败： | Failed to load external agent config status:  |

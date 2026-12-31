@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 设置新增「外部 Agent」Tab：Skill + Authoring Draft + MCP / CLI 配置进界面
+
+- **需求**：把外部 Agent 写剧本的 Skill / Authoring Draft / MCP / CLI 配置也放到统一设置里，不必手动跑 `npm run author:install` 或拼配置。
+- **改法**：`packages/mcp/src/install.ts` 新增 `inspectAuthoringInstall`（只读检查各客户端 Skill / MCP 状态）；`packages/server/src/server.ts` 新增 `GET /api/authoring/install/status`（`transport` / `scope` 查询参数）与 `POST /api/authoring/install`（使用当前 Host 生成 baseUrl，返回 `{ install, status }`；`AppOptions` 新增 `authorHome / authorProjectRoot` 供测试隔离）；`packages/web/src/App.tsx` 的 `SettingsModal` 新增第 4 个 Tab「外部 Agent」（`api.authoringInstallStatus` / `api.installAuthoring`）：连接方式 http / stdio、客户端勾选 opencode / claude / cursor、安装 / 更新按钮、逐客户端 Skill / MCP 状态与路径、MCP 端点、stdio 命令、CLI 命令与 Authoring Draft 说明；`api.ts` / `types.ts` 增对应类型与方法；`styles.css` 增 `.agent-*` 样式；`i18n-en.ts` / `docs/i18n-glossary.md` 增 29 条文案；`tests/mx-install.test.mts` 新增 ⑦ API 测试（临时 home，不触碰真实目录）；同步 AGENTS / docs/AUTHORING.md。`npm test` / `typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 界面 / 工坊设置与自定义题材基调持久到本机（跨浏览器共享）
 
 - **现象**：工坊「自定义题材 / 基调」、主题、界面语言、行动建议、舞台显示、导出携带 persona、工坊生成模型、右栏宽度等都只存浏览器 `localStorage`；换浏览器或清缓存后设置全部丢失。
