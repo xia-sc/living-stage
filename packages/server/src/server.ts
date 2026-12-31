@@ -793,12 +793,14 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     // ---- 回合 ----
     if (seg[3] === "turns" && (seg.length === 4 || (seg.length === 5 && seg[4] === "stream")) && method === "POST") {
       const body = await readJson(req);
+      const isOpening = body.opening === true;
+      if (isOpening && body.input !== undefined && typeof body.input !== "string") throw new HttpError(400, "input 需为字符串");
       if (typeof body.sceneId !== "string" || !body.sceneId) throw new HttpError(400, "需要 sceneId 与 input");
-      if (typeof body.input !== "string" || !body.input.trim()) throw new HttpError(400, "需要 sceneId 与 input");
-      if (body.input.length > 20000) throw new HttpError(400, "输入过长（最多 20000 字符）");
+      if (!isOpening && (typeof body.input !== "string" || !body.input.trim())) throw new HttpError(400, "需要 sceneId 与 input");
+      if (typeof body.input === "string" && body.input.length > 20000) throw new HttpError(400, "输入过长（最多 20000 字符）");
       const sceneId = body.sceneId;
-      const input = body.input;
-      const speaker = body.speaker === undefined ? "director" : (typeof body.speaker === "string" ? body.speaker : "");
+      const input: string = isOpening ? "" : String(body.input);
+      const speaker: string = isOpening ? "director" : (body.speaker === undefined ? "director" : (typeof body.speaker === "string" ? body.speaker : ""));
       if (!speaker || speaker.length > 100) throw new HttpError(400, "非法说者");
       if (speaker !== "director" && speaker !== "narrator" && !chars.some(c => c.id === speaker)) throw new HttpError(400, "说者不存在：" + speaker);
       optEnum(body.view, "view", VIEW_MODES);
@@ -810,6 +812,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
           const scNow = repo.getScene(scriptId, sceneId);
           if (!scNow) throw new HttpError(404, "场次不存在：" + sceneId);
           if (scNow.state === "done") throw new HttpError(400, "本场已结束，不能再发送回合");
+          if (isOpening && repo.listTurns(branch.id).some(t => t.sceneId === sceneId)) throw new HttpError(400, "本场已经开始，无法再生成开场");
           res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive", ...BASE_HEADERS });
           const sendEvent = (event: string, payload: unknown) => { if (!res.writableEnded && !res.destroyed) { try { res.write("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n"); } catch { /* ignore */ } } };
           let clientClosed = false; const ctrl = new AbortController();
@@ -818,7 +821,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
           let lastPreview = "";
           try {
             const result = await runner.runTurn({
-              scriptId, branchId: branch.id, sceneId, speaker, input, playerView, signal: ctrl.signal,
+              scriptId, branchId: branch.id, sceneId, speaker, input, playerView, opening: isOpening, signal: ctrl.signal,
               onStagePreview: (preview) => { if (preview === lastPreview) return; lastPreview = preview; sendEvent("stage-preview", { preview }); },
               onPhase: (phase) => { sendEvent("status", { phase, message: phase === "scribe" ? "主演出完成，场记校验中…" : phase === "strict" ? "严格知识模式：按角色分别生成对白…" : "主演出流式生成中…" }); },
             });
@@ -835,7 +838,8 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const scNow = repo.getScene(scriptId, sceneId);
         if (!scNow) throw new HttpError(404, "场次不存在：" + sceneId);
         if (scNow.state === "done") throw new HttpError(400, "本场已结束，不能再发送回合");
-        return runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input, playerView });
+        if (isOpening && repo.listTurns(branch.id).some(t => t.sceneId === sceneId)) throw new HttpError(400, "本场已经开始，无法再生成开场");
+        return runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input, playerView, opening: isOpening });
       });
       sendJson(res, 200, result); return;
     }

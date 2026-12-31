@@ -29,6 +29,8 @@ export interface RunTurnInput {
   excludeTurnId?: string;
   /** 原子重试标记：仅在成功时同一事务内回滚旧事件、标记旧回合 replaced、写入新回合；失败时不改动旧回合与旧状态、不写新回合 */
   retryOf?: { turnId: string; eventSeq: number | null };
+  /** AI 开场：本场为空时由模型生成第一回合（input 留空；原始指令不写入回合正文） */
+  opening?: boolean;
   /** 性能规划：严格模式角色单人调用的并发上限（默认 4） */
   strictConcurrency?: number;
   /** 性能规划：严格模式角色单人调用失败重试前的退避毫秒（默认 150；测试可传 0） */
@@ -47,6 +49,8 @@ export interface RunTurnResult {
 }
 
 const MAX_NEW_BIT_PER_SCENE = 3;
+/** AI 开场给主演出模型的隐藏指令：不写入回合 input，玩家可随后编辑正文。 */
+export const OPENING_INSTRUCTION = "【AI 开场】这是本场的第一个回合。请根据剧本前提、场次卡与在场角色，写出本场开场：先用 1 段旁白建立时间、地点、氛围与当下情境，再让在场角色自然出现或开口，留下一个让玩家可以回应的钩子。控制在 2–4 个舞台块；不要替玩家角色（我的角色）发言、行动或做决定；不要一次推进过多剧情，不要写出场外的世界状态说明。";
 const STRICT_CONCURRENCY_DEFAULT = 4;
 const STRICT_RETRY_DELAY_MS = 150;
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -147,6 +151,9 @@ export class TurnRunner {
     const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : undefined;
     const chapter = this.repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
     const turnsAll = this.repo.listTurns(branchId);
+    const isOpening = input.opening === true;
+    if (isOpening && turnsAll.some(t => t.sceneId === scene.id)) throw new Error("本场已经开始，无法再生成开场");
+    const turnInputText = isOpening ? OPENING_INSTRUCTION : input.input;
     const turns = input.excludeTurnId ? turnsAll.filter(t => t.id !== input.excludeTurnId) : turnsAll;
     const lore = this.repo.listLore(scriptId);
     const threads = this.repo.listThreads(scriptId);
@@ -232,8 +239,8 @@ export class TurnRunner {
     const turnIndex = turnsAll.length;
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
-      id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: input.input,
-      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode }, createdAt: new Date().toISOString(),
+      id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: isOpening ? "" : input.input,
+      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode, opening: isOpening }, createdAt: new Date().toISOString(),
     };
     const usage: { stage?: TokenUsage; scribe?: TokenUsage; strict?: TokenUsage } = {};
     const timings: { stageMs?: number; firstTokenMs?: number; strictMs?: number; scribeMs?: number; totalMs?: number } = {};
@@ -273,7 +280,7 @@ export class TurnRunner {
           let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
           for (let attempt = 0; attempt < 2 && !got; attempt++) {
             if (aborted()) break;
-            try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: input.input, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); }
+            try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: turnInputText, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); }
             catch { if (aborted()) break; if (attempt === 0 && strictRetryDelayMs > 0) await sleep(strictRetryDelayMs); /* retry once */ }
           }
           if (!got) return { id: cid, name: c.name, status: "failed", lines: [] };
@@ -306,7 +313,7 @@ export class TurnRunner {
       let raw = "";
       try {
         stageRes = await this.llm.performStage({
-          script, scene, systemText, userInput: input.input, speaker: input.speaker,
+          script, scene, systemText, userInput: turnInputText, speaker: input.speaker,
           cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, signal: input.signal,
         }, (chunk) => {
           raw += chunk;

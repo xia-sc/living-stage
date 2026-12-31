@@ -1349,13 +1349,16 @@ export function App() {
     }
     catch (e) { if (isAbortError(e) || scriptIdRef.current !== myScript) return; showToast(__t("删除心声失败：") + (e as Error).message); }
   }
-  async function submitTurn(opts?: { text?: string; speaker?: string }) {
+  async function submitTurn(opts?: { text?: string; speaker?: string; opening?: boolean }) {
     if (!scriptId || !scene || busy) return;
-    const text = (opts && opts.text !== undefined ? opts.text : input).trim();
-    const speakWith = opts && opts.speaker ? opts.speaker : speaker;
-    if (!text) { showToast(__t("先写一句导演指令或角色行动")); if (inputRef.current) inputRef.current.focus(); return; }
-    if (opts && opts.text !== undefined) setInput(opts.text);
-    if (opts && opts.speaker) setSpeaker(opts.speaker);
+    const isOpening = opts?.opening === true;
+    const text = isOpening ? "" : (opts && opts.text !== undefined ? opts.text : input).trim();
+    const speakWith = isOpening ? "director" : (opts && opts.speaker ? opts.speaker : speaker);
+    if (!isOpening && !text) { showToast(__t("先写一句导演指令或角色行动")); if (inputRef.current) inputRef.current.focus(); return; }
+    if (!isOpening) {
+      if (opts && opts.text !== undefined) setInput(opts.text);
+      if (opts && opts.speaker) setSpeaker(opts.speaker);
+    }
     const myScript = scriptIdRef.current, myBranch = branchRef.current, myScene = sceneIdRef.current || scene.id;
     const seq = ++turnSeqRef.current;
     try { turnAbortRef.current?.abort(); } catch { /* ignore */ }
@@ -1364,18 +1367,19 @@ export function App() {
     setBusy(true); setBusyMessage(__t("主演出流式生成中…")); setError(""); setStagePreview("");
     const stillCurrent = () => turnSeqRef.current === seq && scriptIdRef.current === myScript && branchRef.current === myBranch && sceneIdRef.current === myScene;
     try {
-      const res = await api.postTurnStream(myScript, { sceneId: myScene, speaker: speakWith, input: text, view: isPlayerView ? "player" : "director" },
+      const res = await api.postTurnStream(myScript, isOpening ? { sceneId: myScene, opening: true, view: isPlayerView ? "player" : "director" } : { sceneId: myScene, speaker: speakWith, input: text, view: isPlayerView ? "player" : "director" },
         (msg) => { if (turnSeqRef.current === seq) setBusyMessage(msg); },
         (preview) => { if (turnSeqRef.current === seq) setStagePreview(preview); },
         { branchId: myBranch || undefined, signal: ctrl.signal });
       // 旧请求不覆盖新视图、不清新输入、不弹旧 toast：提交返回后必须仍是发起时的剧本 / 分支 / 场景。
       if (!stillCurrent()) return;
-      setInput(""); setStagePreview("");
+      if (!isOpening) setInput("");
+      setStagePreview("");
       await loadSnapshot(myScript);
       if (!stillCurrent()) return;
       if (res.status === "ok") {
         const n = visibleDiffRows(res.diff || [], isPlayerView, playerId).length;
-        showToast(n ? __t("本轮完成 · 状态变化 ") + n + __t(" 项") : __t("本轮完成"));
+        showToast(isOpening ? __t("AI 开场已生成 · 可点「编辑正文」修改或生成备选") : n ? __t("本轮完成 · 状态变化 ") + n + __t(" 项") : __t("本轮完成"));
         if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
         if (suggestionsOn && myCharacter && playerInCast && !sceneDone) { void requestSuggestions(res.turn.id, myScene); }
       } else {
@@ -1788,6 +1792,7 @@ export function App() {
                         <div className="turn-meta">
                           <span className="turn-num">Turn {String(turn.index + 1).padStart(2, "0")}</span>
                           <span>{label}</span><span className="turn-sep">/</span><span>{time}</span>
+                          {(turn.manifest as Record<string, unknown> | undefined)?.opening === true ? <span className="pill gold" style={{ fontSize: "10px" }}>{__t("AI 开场")}</span> : null}
                           {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={__t("查看本轮 ") + diffCount + __t(" 项状态变化")}><Icon name="layers" sm />{__t("状态变化 · {0}", [diffCount])}</button> : null}
                           {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>{__t("已重生成（旧版本）")}</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? __t("状态校验未通过") : __t("演出失败")}</span>) : null}
                           {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>{__t("备选 {0}", [turn.swipes!.length])}</span> : null}
@@ -1815,7 +1820,16 @@ export function App() {
                       </article>
                     );
                   })}
-                  {sceneTurns.length === 0 ? <div className="narration-placeholder">{__t("（本场尚未开始。在下方写下第一条导演指令，或先从右栏「状态 → 角色」查看人物表与设定。）")}</div> : null}
+                  {sceneTurns.length === 0 ? (
+                    <div className="opening-panel">
+                      <div className="opening-title">{__t("本场尚未开始")}</div>
+                      <div className="opening-sub">{__t("可以让 AI 根据剧本前提、本场目的与在场角色写一段开场；也可以直接在下方写下你自己的想法，或先从右栏查看人物与设定。")}</div>
+                      <div className="opening-actions">
+                        <button className="btn primary" type="button" disabled={busy || sceneDone || !scene} onClick={() => void submitTurn({ opening: true })}><Icon name="book" sm />{busy ? __t("AI 正在写开场…") : __t("AI 写开场")}</button>
+                        <span className="opening-hint">{__t("生成后成为第一回合，可点回合上的「编辑正文」修改或生成备选；不生成也可以直接自己写第一句。")}</span>
+                      </div>
+                    </div>
+                  ) : null}
                   {busy && stagePreview ? <article className="stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>{__t("主演出流式草稿 · 整段 JSON 校验通过前不入库")}</div><pre className="stage-stream-text">{stagePreview}</pre></article> : null}
                   {autoRunPreview ? <article className="stage-stream auto-run-stage-stream" aria-live="polite"><div className="stage-stream-head"><span className="spinner" aria-hidden="true"></span>{__t("连续自动演出 · 实时草稿（整段校验通过并写入历史前仅作展示）")}</div><pre className="stage-stream-text">{autoRunPreview}</pre></article> : null}
                 </div>

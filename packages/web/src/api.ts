@@ -31,7 +31,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: A
 }
 
 /** POST 回合（SSE 状态流）。若服务器回普通 JSON 则回退解析 JSON。 */
-export async function postTurnStream(id: string, body: { sceneId: string; speaker: string; input: string; view?: "player" | "director" }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions): Promise<RunTurnResult> {
+export async function postTurnStream(id: string, body: { sceneId: string; speaker?: string; input?: string; view?: "player" | "director"; opening?: boolean }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions): Promise<RunTurnResult> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
   if (opts && opts.branchId) headers["X-Branch-Id"] = opts.branchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/turns", { method: "POST", headers, body: JSON.stringify(body), signal: opts?.signal });
@@ -240,7 +240,7 @@ export function createApiClient(getOptions: () => ApiOptions) {
     recomputeTurn: (id: string, turnId: string, opts?: ApiOptions) => request<{ ok: boolean; turn: any; event: any; diff: StateDiff[] }>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/recompute"), {}, o(opts)),
     swipeTurn: (id: string, turnId: string, opts?: ApiOptions) => request<{ swipe: any[]; turn: any }>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/swipe"), {}, o(opts)),
     applyTurnSwipe: (id: string, turnId: string, index: number, opts?: ApiOptions) => request<{ turn: any }>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/swipe/apply"), { index }, o(opts)),
-    postTurnStream: (id: string, body: { sceneId: string; speaker: string; input: string; view?: "player" | "director" }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions) => postTurnStream(id, body, onStatus, onStagePreview, o(opts)),
+    postTurnStream: (id: string, body: { sceneId: string; speaker?: string; input?: string; view?: "player" | "director"; opening?: boolean }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions) => postTurnStream(id, body, onStatus, onStagePreview, o(opts)),
     postAutoRun: (id: string, body: { sceneId: string; maxTurns: number; stopOnGoal: boolean; view?: "player" | "director" }, onEvent: (event: string, data: any) => void, opts?: ApiOptions) => postAutoRun(id, body, onEvent, o(opts)),
     downloadScriptPackage: (id: string, title: string, includePersona = false, opts?: ApiOptions) => downloadScriptPackage(id, title, includePersona, o(opts)),
     downloadAdventure: (id: string, title: string, format: "md" | "html", opts?: ApiOptions) => downloadAdventure(id, title, format, o(opts)),

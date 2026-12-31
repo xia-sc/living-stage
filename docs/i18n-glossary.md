@@ -1440,3 +1440,10 @@
 | 1449 | 每轮注入的动态故事上下文上限（规则、场次卡、在场状态卡、未结线索、最近原文、摘要、设定检索）；各分项按比例缩放，切换后从下一回合生效。预算越大越连贯，但输入费用与延迟也越高；超长场次仍会自动压缩前情摘要。 | Per-turn cap for dynamic story context (rules, scene card, present character cards, open threads, recent turns, summaries, lore retrieval); sub-budgets scale proportionally and changes apply from the next turn. Larger budgets improve continuity but raise input cost and latency; long scenes still auto-compress into a scene memory summary. |
 | 1450 | 上下文预算需在 1500–64000 之间 | Context budget must be between 1500 and 64000 |
 | 1451 | 上下文预算档位 | Context budget preset |
+| 1452 | 本场尚未开始 | This scene has not started yet |
+| 1453 | 可以让 AI 根据剧本前提、本场目的与在场角色写一段开场；也可以直接在下方写下你自己的想法，或先从右栏查看人物与设定。 | Let AI write an opening based on the script premise, scene goal and present cast; or write your own first line below, or review the cast and lore in the right panel first. |
+| 1454 | AI 正在写开场… | AI is writing the opening… |
+| 1455 | AI 写开场 | AI writes opening |
+| 1456 | 生成后成为第一回合，可点回合上的「编辑正文」修改或生成备选；不生成也可以直接自己写第一句。 | It becomes Turn 1; use Edit text on the turn to revise it or generate alternatives. You can also skip it and write the first line yourself. |
+| 1457 | AI 开场已生成 · 可点「编辑正文」修改或生成备选 | AI opening generated · use Edit text to revise or generate alternatives |
+| 1458 | AI 开场 | AI opening |
