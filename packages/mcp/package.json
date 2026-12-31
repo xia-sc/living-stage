@@ -8,5 +8,14 @@
   "exports": {
     ".": "./src/server.ts"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xia-sc/living-stage.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/xia-sc/living-stage#readme",
+  "bugs": {
+    "url": "https://github.com/xia-sc/living-stage/issues"
+  }
 }

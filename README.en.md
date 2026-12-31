@@ -147,7 +147,7 @@ npm start
 
 Open **http://127.0.0.1:4173**. On first launch the database is created automatically and seeded with the demo script "雾港谜案" (with sample turns, so you can explore the stage even without a real model).
 
-On Windows you can also double-click `start.bat` in the project root: it checks the Node version, installs dependencies, builds the frontend if needed, starts the server and opens the browser (`Ctrl+C` to stop).
+On Windows you can double-click `start.bat` in the project root; on Linux / macOS run `./start.sh`. Both check the Node version, install dependencies, build the frontend if needed, start the server and open the browser (`Ctrl+C` to stop).
 
 ### Configure a model (optional but recommended)
 
@@ -264,8 +264,9 @@ data/                    Local SQLite database and runtime data (not tracked)
 
 ## Documentation
 
-- [docs/AUTHORING.md](docs/AUTHORING.md) — external Agent authoring (Authoring Draft + Skill + MCP / CLI)
-- [docs/i18n-glossary.md](docs/i18n-glossary.md) — Chinese / English UI glossary
+- [docs/AUTHORING.md](docs/AUTHORING.md) — external Agent authoring (Chinese) · [docs/AUTHORING.en.md](docs/AUTHORING.en.md) — English guide
+- [docs/i18n-glossary.md](docs/i18n-glossary.md) — bilingual UI glossary
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contributing guide · [SECURITY.md](SECURITY.md) — security policy · [NOTICE](NOTICE) — third-party notices
 - [CHANGELOG.md](CHANGELOG.md) — change log
 - [design/prototype/](design/prototype/) — UI prototypes, runtime flow diagram and screenshots
 
@@ -275,7 +276,7 @@ data/                    Local SQLite database and runtime data (not tracked)
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE).
+This project is licensed under the [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE) for third-party components).
 
 ```text
 Copyright 2026 Living Stage contributors

@@ -2,6 +2,14 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 0.1.0 发布准备
+
+- `package.json` 补齐 Git 仓库信息（repository / homepage / bugs，指向 GitHub `xia-sc/living-stage`）；各 workspace 包同步 repository。
+- 新增 `.github/workflows/ci.yml`（Node 22：npm ci → typecheck → test → build:web）。
+- 新增 `SECURITY.md`、`CONTRIBUTING.md`、`NOTICE`（第三方组件许可说明）。
+- 新增 Linux / macOS 启动脚本 `start.sh`（与 start.bat 对等：Node 检查 / 依赖 / 构建 / 启动 / 自动打开浏览器 / Ctrl+C 停止）；README 中英文补充说明。
+- 新增英文文档 `docs/AUTHORING.en.md`（与中文版互链）；`docs/i18n-glossary.md` 表头说明双语化；README 文档区补充 CONTRIBUTING / SECURITY / NOTICE 与英文链接。
+
 ## 2026-12-31 · 版本 0.1.0
 
 - 根目录与各 workspace（engine / server / web / mcp）`package.json` 及 `package-lock.json` 版本统一为 `0.1.0`；`GET /api/health` 增加 `version` 字段；README / 英文 README 标注版本。

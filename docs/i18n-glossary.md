@@ -1,11 +1,13 @@
-# UI 词表 · English glossary（i18n / zh → en）
+# UI Glossary · 界面词表 (i18n / zh → en)
 
-- 生成日期：2026-12-30
-- 来源：`packages/web/src/i18n-en.ts`（运行期词表，msgid = 中文原文）
-- 用途：UI 英文语言选项（`中文` / `English`）；所有界面标签、按钮、提示、aria-label、前端生成的快捷指令与演出模板、导入解析错误文案均通过 `__t(msgid, vars?)` 查表。
-- 范围与边界：仅界面文案；剧本 / 角色 / 场景等用户数据、AI 生成正文、后端 API 返回的错误消息保持原文。品牌 `幕` / `幕间` 在英文界面保留原文（副标题 Living Stage）；`中文` / `English` 作为语言名称固定显示。
-- 占位符：`{0}`、`{1}`、`{2}` 为位置参数（`__t(key, [a, b])`）；英文译文保留相同编号占位符。片段（如 `'已导入 '` / `' · 设定条目 '` / `' 条'`）保留前后空格与冒号格式以便与值拼接。
-- 统计：1385 条；测试：`tests/m3-i18n.test.mts`（占位符一致、无未翻译中文、源码 `__t` 字面量全覆盖、手动引用常量覆盖、运行时切换与插值）。
+> Language / 语言: bilingual · 本表每行同时给出中文原文与英文译文（msgid = 中文原文；English = 运行时词表条目）。
+
+- Generated: 2026-12-30 / 生成日期：2026-12-30
+- Source / 来源：`packages/web/src/i18n-en.ts` (runtime message table, msgid = Chinese source)
+- Purpose / 用途：UI language option (`中文` / `English`); every UI label, button, hint, aria-label, frontend quick direction / performance template and import parse error goes through `__t(msgid, vars?)`.
+- Scope / 范围与边界：UI copy only. User data (script / character / scene names and content), AI generated prose and backend API error messages are not translated. Brand `幕` / `幕间` stays as-is in English UI (subtitle Living Stage); language names `中文` / `English` are fixed.
+- Placeholders / 占位符：`{0}`, `{1}`, `{2}` are positional parameters (`__t(key, [a, b])`); English keeps the same numbered placeholders. Fragments (e.g. `'已导入 '`, `' · 设定条目 '`, `' 条'`) keep leading / trailing spaces and colon spacing for value concatenation.
+- Stats / 统计：1385 entries; tested by `tests/m3-i18n.test.mts` (placeholder equality, no untranslated Chinese, full literal key coverage, manual constant coverage, runtime language switch and interpolation).
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |

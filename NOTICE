@@ -1,0 +1,17 @@
+Living Stage (幕间)
+Copyright 2026 Living Stage contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components distributed with or used by this project:
+
+- React, React DOM — MIT License
+- Vite, @vitejs/plugin-react — MIT License
+- TypeScript — Apache License 2.0
+- fflate — MIT License
+- marked — MIT License
+- DOMPurify — MPL-2.0 OR Apache-2.0 (used under Apache-2.0)
+- @types/node, @types/react, @types/react-dom — MIT License
+
+Full license texts for third-party packages are available in their respective
+packages (node_modules/<package>/LICENSE) and upstream repositories.

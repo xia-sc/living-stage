@@ -147,7 +147,7 @@ npm start
 
 打开 **http://127.0.0.1:4173** 即可使用。首次启动会自动建立数据库并种子演示剧本「雾港谜案」（带示例回合，无需模型也能先看舞台）。
 
-Windows 用户也可以直接双击根目录的 `start.bat`：自动检查 Node 版本、安装依赖、按需构建前端、启动服务并打开浏览器（`Ctrl+C` 停止）。
+Windows 用户也可以直接双击根目录的 `start.bat`；Linux / macOS 可运行 `./start.sh`：均会自动检查 Node 版本、安装依赖、按需构建前端、启动服务并打开浏览器（`Ctrl+C` 停止）。
 
 ### 配置模型（可选但推荐）
 
@@ -264,8 +264,9 @@ data/                    本机 SQLite 数据库与运行时数据（不入库�
 
 ## 文档与记录
 
-- [docs/AUTHORING.md](docs/AUTHORING.md) — 外部 Agent 写剧本（Authoring Draft + Skill + MCP / CLI）
-- [docs/i18n-glossary.md](docs/i18n-glossary.md) — 界面文案中英文对照表
+- [docs/AUTHORING.md](docs/AUTHORING.md) — 外部 Agent 写剧本（Authoring Draft + Skill + MCP / CLI）· [English](docs/AUTHORING.en.md)
+- [docs/i18n-glossary.md](docs/i18n-glossary.md) — 界面文案中英文对照表（bilingual）
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南 · [SECURITY.md](SECURITY.md) — 安全策略 · [NOTICE](NOTICE) — 第三方依赖声明
 - [CHANGELOG.md](CHANGELOG.md) — 变更记录
 - [design/prototype/](design/prototype/) — UI 原型、运行流程图与截图
 
@@ -275,7 +276,7 @@ data/                    本机 SQLite 数据库与运行时数据（不入库�
 
 ## 开源协议
 
-本项目基于 [Apache License 2.0](LICENSE) 开源。
+本项目基于 [Apache License 2.0](LICENSE) 开源（第三方组件许可见 [NOTICE](NOTICE)）。
 
 ```text
 Copyright 2026 Living Stage contributors

@@ -1,5 +1,7 @@
 # 外部 Agent 写剧本：Authoring Draft + Skill + MCP
 
+> 语言 / Language: **中文** · [English](AUTHORING.en.md)
+
 目标：让任意通用 Agent（Claude Code、Codex、OpenCode、Cursor 等）能按幕间的玩法为幕间**写出一本可玩的剧本，并直接导入幕间**，而不是只输出一篇不能玩的故事文本。
 
 ## 结论（推荐方案）
