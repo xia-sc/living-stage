@@ -1385,6 +1385,7 @@ export function App() {
                   <p className="home-sub">{__t("单击剧本查看介绍，双击直接进入演出。每一本剧本都包含自己的章、场、人物表、地点、设定、线索与事实。")}</p>
                 </div>
                 <div className="home-actions">
+                  <a className="btn ghost" href="/flow.html" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }} title={__t("查看项目运行流程图")}><Icon name="book" sm />{__t("运行流程")}</a>
                   <label className="btn ghost" style={{ cursor: "pointer", position: "relative", display: "inline-flex", alignItems: "center" }} title={__t("导入 .lspkg 私有剧本包")}>
                     <input type="file" accept=".lspkg,application/zip" aria-label={__t("导入剧本包")} disabled={homeImporting} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const inp = e.currentTarget; void importScriptFromHome(inp.files && inp.files[0] ? inp.files[0] : null, inp); }} />
                     <Icon name="upload" sm />{homeImporting ? __t("导入中…") : __t("导入剧本包")}

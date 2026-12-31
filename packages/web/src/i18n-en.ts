@@ -182,6 +182,8 @@ export const EN_MESSAGES: Record<string, string> = {
   "\n\n> 进入剧本后，在「编辑剧本资料 → 剧本信息」里可以编辑剧本介绍，或载入一个本机 Markdown 文件。": "\n\n> After entering the script, you can edit the script intro under \"Edit script data → Script info\", or load a local Markdown file.",
   "导入 .lspkg 私有剧本包": "Import .lspkg private script package",
   "导入剧本包": "Import script package",
+  "运行流程": "Runtime flow",
+  "查看项目运行流程图": "View the project runtime flow diagram",
   "按剧本类型筛选": "Filter by script type",
   "全部": "All",
   "新剧本标题（可留空）": "New script title (optional)",

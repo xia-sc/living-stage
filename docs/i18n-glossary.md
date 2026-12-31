@@ -1402,3 +1402,5 @@
 | 1404 | 两章完整弧光：一般 60–120 秒，约 3 次模型调用。可以取消并保留输入。 | Two-chapter full arc: usually 60–120 seconds, about 3 model calls. You can cancel and keep your input. |
 | 1405 | 一般 30–60 秒（视所选模型），约 1–2 次模型调用；取消会保留输入。 | Usually 30–60 seconds (depending on the selected model), about 1–2 model calls; cancelling keeps your input. |
 | 1406 | 两章完整弧光：一般 60–120 秒（视所选模型），约 3 次模型调用；取消会保留输入。 | Two-chapter full arc: usually 60–120 seconds (depending on the selected model), about 3 model calls; cancelling keeps your input. |
+| 1410 | 运行流程 | Runtime flow |
+| 1411 | 查看项目运行流程图 | View the project runtime flow diagram |
