@@ -435,7 +435,8 @@ select.input { appearance: auto; }
 .import-result.show { display: block; }
 .import-result b { color: var(--text); }
 .import-result ul { margin: 4px 0 0; padding-left: 18px; }
-.toast { position: fixed; left: 50%; bottom: 26px; z-index: 80; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; max-width: min(560px, 92vw); padding: 10px 16px; border-radius: 999px; background: var(--card); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.5; text-align: center; transition: opacity .22s var(--ease), transform .22s var(--ease); }
+.toast { position: fixed; inset: auto; left: 50%; bottom: 26px; z-index: 80; margin: 0; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; max-width: min(560px, 92vw); padding: 10px 16px; border-radius: 999px; background: var(--card); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.5; text-align: center; transition: opacity .22s var(--ease), transform .22s var(--ease); }
+.toast:popover-open { display: block; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .mobile-only { display: none; }
 .side-close { display: inline-flex; }

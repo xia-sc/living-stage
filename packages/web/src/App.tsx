@@ -58,6 +58,20 @@ function Icon({ name, sm, lg, className }: { name: string; sm?: boolean; lg?: bo
   return <svg className={"icon" + (sm ? " sm" : "") + (lg ? " lg" : "") + (className ? " " + className : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
 }
 
+function Toast({ message }: { message: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!el || typeof el.showPopover !== "function") return;
+    try {
+      const open = el.matches(":popover-open");
+      if (message && !open) el.showPopover();
+      else if (!message && open) el.hidePopover?.();
+    } catch { /* ignore */ }
+  }, [message]);
+  return <div ref={ref} className={"toast" + (message ? " show" : "")} role="status" aria-live="polite" popover="manual">{message}</div>;
+}
+
 function BrandMark() {
   // 应用图标 D「双幕」：金色幕布 + 四角星 + 脚灯（与 public/favicon.svg 同步）
   return (
@@ -1638,7 +1652,7 @@ export function App() {
             </div>
           </div>
         ) : null}
-        <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
+        <Toast message={toast} />
       </>
       </ApiReactContext.Provider>
     );
@@ -2035,7 +2049,7 @@ export function App() {
       </div>
 
       <div className={"scrim" + (showScrim ? " show" : "")} onClick={onScrimClick} />
-      <div className={"toast" + (toast ? " show" : "")} role="status" aria-live="polite">{toast}</div>
+      <Toast message={toast} />
 
       <aside className={"drawer" + (drawer?.kind === "diff" ? " open" : "")} id="drawer-diff" role="dialog" aria-modal="true" aria-labelledby="diffTitle" aria-hidden={drawer?.kind === "diff" ? "false" : "true"} inert={drawer?.kind !== "diff"}>
         <header className="drawer-head">

@@ -2,6 +2,10 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 修复 Toast 提醒被设置弹层遮挡
+
+- 现象：在设置弹层里安装 Skill / 保存等操作后，底部 Toast（如「安装成功」）被弹层底部盖住一半 → 根因：Toast 是普通 fixed 元素，原生 `<dialog>` 位于浏览器 top layer，始终盖住普通层 → 修法：Toast 改为 `popover="manual"` 按需 `showPopover()` 进入 top layer（不支持 Popover API 的旧浏览器保持原 fixed 行为），并调整 `.toast` 的 popover 默认 inset / margin 样式；首页 / 工坊两处 Toast 统一用 `<Toast>` 组件。
+
 ## 2026-12-31 · Authoring Skill 版本号、旧版提醒与迁移说明
 
 - `skills/living-stage-author/SKILL.md` frontmatter 新增 `version: 1.1.0`；新增 `skills/living-stage-author/CHANGELOG.md` 记录 1.0.0 → 1.1.0（opening 可选字段、无破坏性迁移、更新方法）；`packages/mcp/src/version.ts` 常量与 guide / CLI（`version` 命令）共用，测试校验同步。
