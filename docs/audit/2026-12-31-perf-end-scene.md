@@ -24,3 +24,15 @@
 4. **不建议**：把摘要挪到用户之后打开回顾 / 摘要时才生成（会破坏 M2 长程记忆可用性）；关闭自动摘要（场末上下文会缺摘要）。
 
 > 本轮仅实测与记录，未改动运行时代码；是否实施并行化 / 后台化待确认。
+
+## 优化后复测（2026-12-31，已实施低风险并行化）
+
+- 改动：`maybeSummarizeAfterSceneEnd` 在章末同时发起 `generateSceneSummary` 与 `generateChapterSummary`（两者只读当前分支回合正文，互不依赖），`Promise.all` 等待；返回字段与 `summaryErrors` 语义不变，错误仍按「场摘要 → 章摘要」顺序归集；`tests/m2-memory.test.mts` ②b 钉住并发（maxInFlight=2）与单段失败行为。
+- 真实模型复测（同命令，2 次）：
+
+| 场景 | 优化前 | 优化后第 1 次 | 优化后第 2 次 | 说明 |
+| --- | --- | --- | --- | --- |
+| `end-scene`（章末最后一场） | 4,411 ms | **2,434 ms** | **2,096 ms** | 墙钟 ≈ max(scene 2.42 s / chapter 1.97 s)、max(1.23 s / 2.08 s)，两段已重叠 |
+| `end-scene-mid`（仅场摘要） | 1,874 ms | 1,041 ms | 1,273 ms | 单段无变化（摘要调用本身有波动） |
+
+- 结论：章末最后一场结束等待从 ~4.4 s 降到 ~2.1–2.4 s（约 -45%～-52%）；API 返回 `summary / chapterSummary / summaryErrors` 与前端流程完全不变，无额外前端改动。

@@ -298,5 +298,5 @@ npm run audit:source -- <SillyTavern 仓库路径>
 - [~] **PERF-4（P2）核心回合提示词瘦身 / 流式体验**（第一轮：场记 / 主演出提示词瘦身，prompt tokens -11%、total -15%；`max_tokens` / `reasoning` 已有配置；前缀缓存网关未暴露 cached tokens，不改）：场记 / 主演出 token 与提示词可无损压缩项、`max_tokens` / `reasoning` 配置验证、前缀缓存调查；不并行主演出与场记。
 - [x] **PERF-5（P2）两章完整弧光工坊基线 + 时间提示校准**（基线 65.2 s：premise 15.9 + scenes 19.2 + truth 30.1；前端提示已按实测校准为 30–60 / 60–120 秒，抽卡弹层与后台 chip 显示当前模型与已等待秒数）。
 - [x] **PERF-6（P3）前端包体拆包 / 长会话渲染**（工坊 / 编辑器弹层 lazy 加载 + react / markdown vendor 拆包；主应用 JS 709.8 → 261.5 kB，无 >500 kB 警告；长会话窗口化无实测卡顿证据，暂不做）。
-- [~] **PERF-7（P3）按需接口与场末摘要感知等待**（已实测：[docs/audit/2026-12-31-perf-end-scene.md](docs/audit/2026-12-31-perf-end-scene.md)；普通结束 1.9 s、章末 4.4 s（场摘要 1.2 + 章摘要 3.2 串行）；候选优化：两段摘要无依赖可并行 → ~3.2 s，待确认后实施）。
+- [x] **PERF-7（P3）按需接口与场末摘要感知等待**（已实测并优化：场末场摘要与章摘要互不依赖，改为并行生成；章末结束等待 4.4 s → 2.1–2.4 s，普通结束 ~1.0–1.3 s；API / `summaryErrors` 语义不变；见 [docs/audit/2026-12-31-perf-end-scene.md](docs/audit/2026-12-31-perf-end-scene.md)）。
 - 不做：不并行主演出与场记、不缓存跳过模型校验、不做服务端 CPU / SQLite 优化（<0.2 ms/op）、不削弱隔离 / 校验 / 确认边界、不新增重型依赖。

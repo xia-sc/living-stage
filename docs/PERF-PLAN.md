@@ -151,3 +151,9 @@
 - 扩展 `scripts/perf-bench.mts` 场景 `end-scene`（本章最后一场 → 场摘要 + 章摘要）与 `end-scene-mid`（同章还有未结束场次 → 仅场摘要）；实测记录 [docs/audit/2026-12-31-perf-end-scene.md](audit/2026-12-31-perf-end-scene.md)。
 - 实测：普通结束等待 **1.87 s**（仅 `summary:scene` 1.87 s）；章末最后一场 **4.41 s**（`summary:scene` 1.19 s + `summary:chapter` 3.21 s 串行）；数据库事务可忽略。
 - 评估：章末停顿明显值得优化但本轮未改运行时代码；首选低风险并行化（场摘要与章摘要无数据依赖，`Promise.all` 预计 4.4 → ~3.2 s，API / `summaryErrors` 语义不变）；后台摘要需改同步响应语义与前端刷新路径，风险更高，后置。
+
+## 进展（第七轮 · PERF-7 完成：场末摘要并行）
+
+- `summaries.ts` 的 `maybeSummarizeAfterSceneEnd` 改为场末同时发起场摘要与章摘要（两段输入都来自当前分支回合正文，互不依赖）；返回字段 / `summaryErrors` 语义不变、错误顺序仍为场→章；`tests/m2-memory.test.mts` ②b 钉住并发与单段失败。
+- 真实模型复测：章末最后一场结束等待 4,411 ms → **2,434 / 2,096 ms**（约 -45%～-52%，墙钟 ≈ max(场摘要, 章摘要)）；普通结束（仅场摘要）约 1.0–1.3 s。前端无改动。
+- 后台摘要方案仍不做（需改同步响应语义与前端刷新路径，收益小于风险）。

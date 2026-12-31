@@ -175,3 +175,49 @@ test("M2-1 ⑤ 自动压缩：100 轮多次压缩后状态卡 / 事实 / 事件�
   assert.ok(statesSec && statesSec.tokens > 0, "状态卡段落仍存在且未被压缩");
   db.close();
 });
+
+test("M2-1 ②b 场末自动摘要并行：场摘要与章摘要同时发起、互不等待；单段失败仍返回另一段并按序归集 summaryErrors", async () => {
+  let started = 0; let inFlight = 0; let maxInFlight = 0; let bothStarted!: () => void; const bothP = new Promise<void>(r => { bothStarted = r; });
+  const adapter: LLMAdapter = {
+    name: "m2-end-parallel",
+    async performStage() { return { blocks: [] }; },
+    async performScribe() { return { operations: [] }; },
+    async performSummary(req: SummaryRequest) {
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight); started++;
+      if (started === 2) bothStarted();
+      await bothP;
+      inFlight--;
+      return { text: (req.kind === "chapter" ? "章摘要" : "场摘要") + "：" + req.title };
+    },
+  };
+  const b1 = await bootHttp(adapter);
+  try {
+    const end = await b1.call("POST", "/api/scripts/demo-wuhang/scenes/s1/end", { decisions: [] });
+    assert.equal(end.status, 200, end.text);
+    assert.equal(maxInFlight, 2, "场摘要与章摘要应同时在途（并行），实际 " + maxInFlight);
+    assert.equal(end.json.scene.state, "done");
+    assert.ok(end.json.summary?.text.includes("场摘要"), "场摘要返回");
+    assert.ok(end.json.chapterSummary?.text.includes("章摘要"), "章摘要返回");
+    assert.equal(end.json.summaryErrors, undefined);
+  } finally { await close(b1.server); b1.db.close(); }
+
+  // 章摘要失败：场摘要仍成功返回，summaryErrors 记章摘要失败
+  const failAdapter: LLMAdapter = {
+    name: "m2-end-parallel-fail",
+    async performStage() { return { blocks: [] }; },
+    async performScribe() { return { operations: [] }; },
+    async performSummary(req: SummaryRequest) {
+      if (req.kind === "chapter") throw new Error("chapter boom");
+      return { text: "场摘要成功" };
+    },
+  };
+  const b2 = await bootHttp(failAdapter);
+  try {
+    const end = await b2.call("POST", "/api/scripts/demo-wuhang/scenes/s1/end", { decisions: [] });
+    assert.equal(end.status, 200, end.text);
+    assert.equal(end.json.scene.state, "done");
+    assert.ok(end.json.summary?.text.includes("场摘要成功"));
+    assert.ok(end.json.chapterSummary === null || end.json.chapterSummary === undefined, "章摘要失败时不返回章摘要");
+    assert.ok(Array.isArray(end.json.summaryErrors) && end.json.summaryErrors.length === 1 && String(end.json.summaryErrors[0]).includes("章末摘要生成失败"), JSON.stringify(end.json.summaryErrors));
+  } finally { await close(b2.server); b2.db.close(); }
+});

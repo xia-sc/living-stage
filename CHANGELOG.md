@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · PERF-7 场末自动摘要并行（结束本场等待减半）
+
+- **现象**：章末最后一场点击「确认结束本场」后等待约 4.4 s（场摘要 1.2 s + 章摘要 3.2 s 串行）。
+- **根因**：`maybeSummarizeAfterSceneEnd` 串行 await 场摘要后才生成章摘要，但 `generateChapterSummary` 只用本章各场回合正文，并不依赖场摘要结果。
+- **修法**：两段摘要用 `Promise.all` 并行发起；返回 `summary / chapterSummary / summaryErrors` 结构与错误顺序（场→章）不变；`tests/m2-memory.test.mts` ②b 验证同时发起（maxInFlight=2）与单段失败仍返回另一段。
+- **复测**：章末结束 4,411 ms → 2,434 / 2,096 ms（约 -45%～-52%，墙钟 ≈ max(场摘要, 章摘要)）；普通结束（仅场摘要）1,041 / 1,273 ms；前端无改动。
+
 ## 2026-12-31 · PERF-7 结束本场等待实测
 
 - `scripts/perf-bench.mts` 新增 `end-scene` / `end-scene-mid` 场景（内存库不写 data/，默认不联网，仅 `--real` 调真实模型），用于量测结束本场 HTTP 墙钟与场末 / 章末摘要调用拆解。

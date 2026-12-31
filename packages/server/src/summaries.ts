@@ -100,15 +100,26 @@ export async function generateSceneMemory(repo: Repo, llm: LLMAdapter, scriptId:
 
 export interface SceneEndSummaries { summary?: SummaryResult; chapterSummary?: SummaryResult; errors: string[] }
 
-/** 场末自动摘要（best-effort）：先场摘要；若同章所有场都已结束，再生成章摘要。失败只记入 errors，不影响结束本场。 */
+/** 场末自动摘要（best-effort）：场摘要与（若同章所有场都已结束的）章摘要互不依赖，并行生成；失败只记入 errors，不影响结束本场。 */
 export async function maybeSummarizeAfterSceneEnd(repo: Repo, llm: LLMAdapter, scriptId: string, scene: SceneMeta, branchId?: string): Promise<SceneEndSummaries> {
   const out: SceneEndSummaries = { errors: [] };
   if (!llm.performSummary) return out;
-  try { out.summary = await generateSceneSummary(repo, llm, scriptId, scene.id, branchId); } catch (e) { out.errors.push("场末摘要生成失败：" + String((e as Error).message || e)); }
   const scenes = repo.listScenes(scriptId).filter(s => s.chapterId === scene.chapterId);
-  if (scenes.length && scenes.every(s => s.state === "done")) {
-    try { out.chapterSummary = await generateChapterSummary(repo, llm, scriptId, scene.chapterId, branchId); } catch (e) { out.errors.push("章末摘要生成失败：" + String((e as Error).message || e)); }
-  }
+  const needChapter = scenes.length > 0 && scenes.every(s => s.state === "done");
+  const runScene = async (): Promise<{ summary?: SummaryResult; error?: string }> => {
+    try { return { summary: await generateSceneSummary(repo, llm, scriptId, scene.id, branchId) }; }
+    catch (e) { return { error: "场末摘要生成失败：" + String((e as Error).message || e) }; }
+  };
+  const runChapter = async (): Promise<{ summary?: SummaryResult; error?: string }> => {
+    try { return { summary: await generateChapterSummary(repo, llm, scriptId, scene.chapterId, branchId) }; }
+    catch (e) { return { error: "章末摘要生成失败：" + String((e as Error).message || e) }; }
+  };
+  // 两段摘要的输入都来自当前分支回合正文，互不读取对方结果；并行可把章末串行等待降为 max(场, 章)。
+  const [sceneRes, chapterRes] = await Promise.all([runScene(), needChapter ? runChapter() : Promise.resolve({} as { summary?: SummaryResult; error?: string })]);
+  if (sceneRes.summary) out.summary = sceneRes.summary;
+  if (sceneRes.error) out.errors.push(sceneRes.error);
+  if (chapterRes.summary) out.chapterSummary = chapterRes.summary;
+  if (chapterRes.error) out.errors.push(chapterRes.error);
   return out;
 }
 
