@@ -1,7 +1,7 @@
 // M3 生态 · 人工评审：固定 10 轮长场景、确定性检查（一致性 / 知识泄露 / 文风）、LLM 评审提示与解析、Markdown 报告渲染与端到端。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openDatabase, Repo, createApp, demoInput, runtimeScriptedAdapter, REVIEW_FIXED_TURNS, collectReviewTurn, reviewChecks, renderReviewMarkdown, buildReviewPrompt, parseReviewResult } from "../packages/server/src/index.ts";
+import { openDatabase, Repo, createApp, demoInput, runtimeScriptedAdapter, REVIEW_FIXED_TURNS, collectReviewTurn, reviewChecks, renderReviewMarkdown, buildReviewPrompt, parseReviewResult, buildStagePrompt, renderBlocks } from "../packages/server/src/index.ts";
 import type { ReviewRequest } from "../packages/server/src/llm.ts";
 import type { Server } from "node:http";
 import type { StageBlock } from "../packages/engine/src/types.ts";
@@ -133,4 +133,16 @@ test("M3 评审 ③ 端到端（scripted 适配器）：全新 demo 0 回合起�
   } finally {
     (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); await new Promise<void>(r => server.close(() => r())); db.close();
   }
+});
+
+test("M3 评审 ⑤ 打磨：主演出提示包含复读 / 舞台说明 / 旁白边界 / 调度约束；renderBlocks 不重复包裹已带括号的动作", () => {
+  const d = demoInput();
+  const base: any = { script: d.meta, scene: d.scenes![0]!, systemText: "SYS", userInput: "推进时间", speaker: "director", cast: ["mira", "sela"], characterNames: { mira: "米拉", sela: "塞拉斯" } };
+  const p = buildStagePrompt(base);
+  assert.ok(p.system.includes("【演出打磨】"), "主演出提示带演出打磨段");
+  assert.ok(p.system.includes("避免复读"));
+  assert.ok(p.system.includes("不要再套一层"));
+  assert.ok(p.system.includes("不直接宣读人物心理"));
+  assert.ok(p.system.includes("调度连贯"));
+  assert.equal(renderBlocks([{ kind: "action", text: "（他抬手。）" }, { kind: "action", text: "他抬手。" }, { kind: "narration", text: "雾更浓。" }], {}), "（他抬手。）\n（他抬手。）\n（旁白）雾更浓。");
 });

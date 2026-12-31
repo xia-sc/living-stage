@@ -266,5 +266,5 @@ Skill 中同时写了 MCP 优先与 CLI 兜底两种调用方式；未安装 MCP
 
 ## 边界与后续
 
-- **已实现**：Authoring Draft v1 图片资产（封面 / 头像 / 章幕与场头背景 / 环境音；仅 base64 data URL ≤2MB 或内置背景预设，不接受外链 / SVG / 本地文件）；MCP / CLI / HTTP 的更新导入剧本（整体替换，仅无回合 / 事件 / 额外分支时允许，同 ref 保留 id）与删除导入剧本（仅 Authoring 导入剧本），均需用户确认（`confirm: true` / `confirmed: true` / `--confirm`）；内嵌无状态 Streamable HTTP MCP 端点 `POST /mcp`；`npm run author:install` 一键安装 Skill 与写入 opencode / claude / cursor 配置。
+- **已实现**：Authoring Draft v1 图片资产（封面 / 头像 / 章幕与场头背景 / 环境音；仅 base64 data URL ≤2MB 或内置背景预设，不接受外链 / SVG / 本地文件）；MCP / CLI / HTTP 的更新导入剧本（整体替换，仅无回合 / 事件 / 额外分支时允许，同 ref 保留 id）与删除导入剧本（仅 Authoring 导入剧本），均需用户确认（`confirm: true` / `confirmed: true` / `--confirm`）；内嵌无状态 Streamable HTTP MCP 端点 `POST /mcp`；`npm run author:install` 与顶栏「设置 → 外部 Agent」Tab 一键安装 Skill 与 MCP 配置（opencode / claude / cursor / dsh / magpie）。
 - **边界 / 未做**：更新不是字段级增量 patch——会按新草案重建初始实体，不保留用户在编辑器里对这些实体的后续改动；已有演出（回合 / 事件 / 分支）的剧本不能更新 / 用该工具删除，请用新 `draftId` 导入新剧本并在幕间界面取舍。内嵌 `/mcp` 无状态（不提供 GET SSE 推送流 / 会话恢复），返回 JSON 而非 SSE 流。安装器支持 opencode / claude / cursor / dsh（DeepSeek Harness）/ magpie（通过本机 `magpie` CLI 操作其 Library）；dsh / magpie 仅用户级，其余支持 user / project 两种作用域。magpie 集成需要本机已安装 `magpie` 命令（未安装时写入会报错）。图片资产不读取本地文件路径；大图片会增大草案 JSON（请求体上限 32MB）。

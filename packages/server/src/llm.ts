@@ -93,6 +93,9 @@ export function renderBlocks(blocks: StageBlock[], names: Record<string, string>
   return blocks.map(b => {
     if (b.kind === "dialogue") return (names[b.characterId] || b.characterId) + "：“" + b.text + "”";
     if (b.kind === "narration") return "（旁白）" + b.text;
+    const t = b.text.trim();
+    // 动作文本已自带外层括号时不再重复包裹，避免评审报告出现「（（…））」假阳性
+    if ((t.startsWith("（") && t.endsWith("）")) || (t.startsWith("(") && t.endsWith(")"))) return b.text;
     return "（" + b.text + "）";
   }).join("\n");
 }
@@ -330,7 +333,10 @@ export function buildStagePrompt(req: StageRequest): StagePrompt {
   let system = req.systemText + "\n\n【本轮可对白角色 id 与名字】" + names
     + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}"
     + "\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能使用上面列出的角色 id，不能替不在场或已死亡角色说话" + playerRule
-    + "；narration 与 action 不带 characterId；只写舞台演出文本，不要输出状态操作或 JSON 之外的说明。";
+    + "；narration 与 action 不带 characterId；只写舞台演出文本，不要输出状态操作或 JSON 之外的说明。"
+    + "\n【演出打磨】避免复读：同一动作、标志性手势、比喻或句尾句式不要在多回合反复出现（例如反复写按住肋侧、压低提灯、齿轮又咬了一声）；再次出现时换写法或省略。"
+    + "舞台说明统一：action 只写简短的动作 / 场景描述本身，不要再套一层「（…）」或写「（旁白）」；narration 只写当前可闻可见的客观内容，不直接宣读人物心理、不用「像是…」猜测他人动机或声音来源，也不要在旁白里补出当前场景尚未揭示的设定或惯例。"
+    + "调度连贯：角色位置、姿态或话题的变化要有自然交代，不要无过渡地瞬移；新话题先由在场角色在对话里提出或铺垫。";
   if (player) {
     system += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：不得为 ta 写 dialogue，不得描述 ta 主动说话、行动或做出决定；" +
       "如本轮说者是 ta，用户输入就是 ta 自己的台词或行动，你只演其他角色的反应、旁白与世界的回应，并在需要时把选择留给用户。";
