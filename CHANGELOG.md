@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 性能规划第二轮：核心回合提示词瘦身（PERF-4 第一轮）
+
+- **场记提示词**：提取纯函数 `buildScribePrompt`（`packages/server/src/llm.ts`）；在场角色给完整状态卡，非在场 / 不可操作角色只给 `id@location/aliveStatus`；压缩系统说明措辞，保留全部 op、evidence 与用户角色约束（demo 场景 system 2,662 → 2,204 字，-17%）。
+- **主演出提示词**：精简 `buildStagePrompt` 中重复的用户角色 / 视角 / 第二人称 / 演出打磨措辞，保留全部约束段与硬规则（附加规则 1,114 → 967 字，-13%）。
+- **真实模型实测**（`docs/audit/2026-12-31-perf-round2.md`）：普通回合 prompt tokens 2,357 → 2,099（-11%），total tokens 3,445 → 2,934（-15%），墙钟 5.7 s；严格模式 total tokens -13%。
+- `tests/m3-review.test.mts` ⑥ 钉住 prompt 契约、精简状态卡与长度上限。
+
 ## 2026-12-31 · 性能规划第一轮：基准脚本 + 工坊 truth 瘦身 + 严格并发上限 / 退避 + 回合 timings
 
 - **基准脚本**：新增 `scripts/perf-bench.mts`（`npm run perf:bench -- --real`，显式 `--real` / `PERF_REAL=1` 才联网；内存库不写 `data/`；支持 `turn / strict / suggestions / summary / wrap-hint / workshop / workshop-arc`、`--model`、`--out`）。实测：轻量抽卡 45.1 s（premise 16.1 + truth 29.0）、两章弧光 65.2 s（premise 15.9 + scenes 19.2 + truth 30.1）。

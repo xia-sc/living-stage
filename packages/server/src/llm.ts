@@ -331,21 +331,21 @@ export function buildStagePrompt(req: StageRequest): StagePrompt {
   const names = speakable.map(c => c + "=" + (req.characterNames[c] || c)).join("、") || "（无，可由 AI 扮演的对白角色为空）";
   const playerRule = player ? "；严禁为用户角色「" + player.name + "」（" + player.id + "）输出 dialogue，不得代替 ta 发言、行动或做决定，即使 ta 在本轮说了话或做了事" : "";
   let system = req.systemText + "\n\n【本轮可对白角色 id 与名字】" + names
-    + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释或前后缀。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}"
-    + "\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能使用上面列出的角色 id，不能替不在场或已死亡角色说话" + playerRule
-    + "；narration 与 action 不带 characterId；只写舞台演出文本，不要输出状态操作或 JSON 之外的说明。"
-    + "\n【演出打磨】避免复读：同一动作、标志性手势、比喻或句尾句式不要在多回合反复出现（例如反复写按住肋侧、压低提灯、齿轮又咬了一声）；再次出现时换写法或省略。"
-    + "舞台说明统一：action 只写简短的动作 / 场景描述本身，不要再套一层「（…）」或写「（旁白）」；narration 只写当前可闻可见的客观内容，不直接宣读人物心理、不用「像是…」猜测他人动机或声音来源，也不要在旁白里补出当前场景尚未揭示的设定或惯例。"
-    + "调度连贯：角色位置、姿态或话题的变化要有自然交代，不要无过渡地瞬移；新话题先由在场角色在对话里提出或铺垫。";
+    + "\n【输出格式】只输出一个 JSON 对象，不要 markdown 代码块或解释。格式：{\"blocks\":[{\"kind\":\"narration\",\"text\":\"...\"},{\"kind\":\"dialogue\",\"characterId\":\"rai\",\"text\":\"...\"},{\"kind\":\"action\",\"text\":\"...\"}]}"
+    + "\n规则：kind 只能是 narration / dialogue / action；dialogue 必须带 characterId 且只能用上面列出的角色 id，不能替不在场或已死亡角色说话" + playerRule
+    + "；narration 与 action 不带 characterId；只写舞台文本，不输出状态操作或 JSON 外说明。"
+    + "\n【演出打磨】避免复读：同一动作、手势、比喻或句尾句式不要反复出现（如反复写按住肋侧、压低提灯、齿轮又咬了一声），再次出现时换写法或省略。"
+    + "舞台说明统一：action 只写简短动作 / 场景本身，不要再套一层「（…）」或写「（旁白）」；narration 只写当前可闻可见的客观内容，不直接宣读人物心理、不用「像是…」猜测动机或声源，也不补出当前场景尚未揭示的设定。"
+    + "调度连贯：位置、姿态或话题变化要有过渡，新话题先由在场角色提出或铺垫。";
   if (player) {
-    system += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：不得为 ta 写 dialogue，不得描述 ta 主动说话、行动或做出决定；" +
-      "如本轮说者是 ta，用户输入就是 ta 自己的台词或行动，你只演其他角色的反应、旁白与世界的回应，并在需要时把选择留给用户。";
+    system += "\n【用户角色】「" + player.name + "」（" + player.id + "）由用户本人扮演：只演其他角色与世界对 ta 的回应；" +
+      "如本轮说者是 ta，用户输入就是 ta 自己的台词或行动，把选择留给用户。";
   }
   if (player && req.playerView) {
-    system += "\n【我的视角】当前按玩家角色「" + player.name + "」可知范围演出：只把 ta 已知的事实当作确定信息；ta 尚未知道的事实、线索备注、其他人物目标与秘密属于未公开信息，除非本轮用户输入已公开或剧情已揭示，不得在旁白、对白或舞台说明中主动揭示真相；可用隐瞒、回避、传闻或误解表现。仍不得替 ta 行动或做决定。";
+    system += "\n【我的视角】只把「" + player.name + "」已知的事实当作确定信息；ta 尚未知道的事实、线索备注、其他人物目标与秘密属于未公开信息，除非用户输入已公开或剧情已揭示，不得主动揭示真相，可用隐瞒、回避、传闻或误解表现；仍不得替 ta 行动或做决定。";
   }
   if (player && req.speaker === player.id) {
-    system += "\n【第二人称叙述】本轮用户以玩家角色「" + player.name + "」本人的身份发言或行动：旁白、舞台说明与其他角色的对白在指称 ta 时必须用「你」，不要用「" + player.name + "」或第三人称代称 ta（此规则优先于旁白口吻里的第三人称设定）；不得替 ta 行动、决定或写 ta 的台词，只按用户输入描写世界反馈、他人反应与后果。";
+    system += "\n【第二人称叙述】本轮用户以「" + player.name + "」本人的身份发言或行动：旁白、舞台说明与其他角色对白指称 ta 时必须用「你」，不要用「" + player.name + "」或第三人称（此规则优先于旁白口吻的第三人称设定）；不得替 ta 行动、决定或写 ta 的台词，只描写世界反馈、他人反应与后果。";
   }
   const user = player && req.speaker === player.id
     ? "【用户以「" + player.name + "」的身份输入】" + req.userInput
@@ -628,6 +628,38 @@ export function scriptedWorkshopChaptersData(): Record<string, unknown> {
     ],
   };
 }
+export interface ScribePrompt { system: string; user: string }
+
+/** 组装场记调用的 system / user 消息：在场角色完整状态 + 其余角色精简位置 / 存活状态，减少 prompt token。 */
+export function buildScribePrompt(req: ScribeRequest): ScribePrompt {
+  const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
+  const factList = Object.entries(req.state.facts).map(([id, f]) => id + "=" + f.content).join("；") || "（暂无）";
+  const castSet = new Set(req.scene.cast);
+  const castStates = req.scene.cast.map(id => req.state.characters[id]).filter((c): c is NonNullable<typeof c> => !!c).map(c => JSON.stringify(c));
+  const otherStates = Object.values(req.state.characters).filter(c => !castSet.has(c.id)).map(c => c.id + "@" + c.locationId + "/" + c.aliveStatus);
+  const stateCard = castStates.join("\n") + (otherStates.length ? "\n（非在场 / 不可操作角色：" + otherStates.join("、") + "）" : "");
+  const sys = [
+    "你是场记（chronicler）。只根据本轮正文提取状态变化，只输出一个 JSON 对象：{\"operations\":[...]}（无变化输出 {\"operations\":[]}）；不要 markdown 代码块，不要解释。",
+    "每条操作形如 {\"id\":\"op-1\",\"op\":{...},\"evidence\":\"正文逐字依据\"}：外层 op 必须是对象（不能是字符串），一条操作只写一个变化；evidence 摘正文中最短原句（约 8–30 字），逐字引用，不改写、不复述整段。",
+    "在场且可行动的角色 id：" + castList + "。只能操作这些角色；不在场、已死亡的角色不能操作。",
+    "已有事实 id：" + factList + "。不要编造不存在的 characterId、toLocationId、factId、threadId。",
+    "允许的 op 类型与字段（只能用这些）：",
+    "- {\"op\":\"setMood\",\"characterId\":\"rai\",\"mood\":\"紧张\"}",
+    "- {\"op\":\"move\",\"characterId\":\"rai\",\"toLocationId\":\"tower\"}",
+    "- {\"op\":\"setAliveStatus\",\"characterId\":\"mira\",\"status\":\"injured\"}（alive/injured/unconscious/dead/missing）",
+    "- {\"op\":\"addCondition\",\"characterId\":\"mira\",\"condition\":\"肋部有伤\"} / {\"op\":\"removeCondition\",...}",
+    "- {\"op\":\"addGoal\",\"characterId\":\"rai\",\"goal\":\"...\"} / {\"op\":\"removeGoal\",...}；addItem/removeItem 字段 item",
+    "- {\"op\":\"setRelationship\",\"characterId\":\"rai\",\"targetId\":\"mira\",\"stance\":\"friendly|neutral|wary|hostile|ally\",\"trust\":10}",
+    "- 全局新事实：{\"op\":\"addFact\",\"factId\":\"f-new-1\",\"content\":\"事实内容\",\"certainty\":0.8}；角色得知事实：{\"op\":\"learnFact\",\"characterId\":\"rai\",\"factId\":\"f-new-1\"}（同批 addFact 在前；已有事实直接用已有 id）",
+    "- {\"op\":\"advanceThread\",\"threadId\":\"t1\",\"status\":\"advanced\",\"note\":\"...\"}",
+    "- 引入场次人物（仅当正文出现新的具名非路人时；唯一可新造人的 op）：{\"op\":\"introduceCharacter\",\"characterId\":\"bit-<短英文id>\",\"name\":\"人物名\",\"role\":\"身份\",\"locationId\":\"dock\",\"purpose\":\"目的/一句话\"}；不得与已有角色同名，每场最多 3 人；背景路人只写旁白不建人物。",
+    "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op，也不要附加 evidence_note 之类的说明字段。",
+    ...(req.playerId ? ["用户角色（" + req.playerId + "=" + (req.characterNames[req.playerId] || req.playerId) + "）由用户本人扮演：只记录 ta 行动造成的客观后果（位置、物品、受伤、情绪、学到事实等），不替 ta 发言或做决定。"] : []),
+    "当前状态卡（仅供参考，不要原样输出；在场角色完整、其余仅位置 / 存活状态）：",
+    stateCard,
+  ].join("\n");
+  return { system: sys, user: "【本轮正文】\n" + req.turnText };
+}
 /** OpenAI 适配器：单次调用 + 90s 超时；JSON 解析失败抛错由上层重试 / 422。 */
 export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   return {
@@ -741,31 +773,10 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
       } finally { clearTimeout(timer); }
     },
     async performScribe(req) {
-      const castList = req.scene.cast.map(id => id + "=" + (req.characterNames[id] || id)).join("、");
-      const factList = Object.entries(req.state.facts).map(([id, f]) => id + "=" + f.content).join("；") || "（暂无）";
-      const allowed = Object.values(req.state.characters).map(c => JSON.stringify(c)).join("\n");
-      const sys = [
-        "你是场记（chronicler）。只根据本轮正文提取状态变化；输出一个 JSON 对象：{\"operations\":[...]}，没有变化就输出 {\"operations\":[]}。不要 markdown 代码块，不要解释。",
-        "每个操作必须是形如 {\"id\":\"op-1\",\"op\":{...},\"evidence\":\"正文中逐字出现的依据片段\"} 的对象；外层 op 必须是对象（不能是字符串）。一条操作只写一个变化。evidence 只摘正文里足以支撑该变化的最短原句（约 8–30 字），逐字引用，不要复述整段，不要改写。",
-        "在场且可行动的角色 id：" + castList + "。只能操作这些角色；不在场、已死亡的角色不能操作。",
-        "已有事实 id：" + factList + "。不要编造不存在的 characterId、toLocationId、factId、threadId。",
-        "允许的 op 类型与字段（只能用这些）：",
-        "- {\"op\":\"setMood\",\"characterId\":\"rai\",\"mood\":\"紧张\"}",
-        "- {\"op\":\"move\",\"characterId\":\"rai\",\"toLocationId\":\"tower\"}",
-        "- {\"op\":\"setAliveStatus\",\"characterId\":\"mira\",\"status\":\"injured\"}（alive/injured/unconscious/dead/missing）",
-        "- {\"op\":\"addCondition\",\"characterId\":\"mira\",\"condition\":\"肋部有伤\"} / {\"op\":\"removeCondition\",...}",
-        "- {\"op\":\"addGoal\",\"characterId\":\"rai\",\"goal\":\"...\"} / {\"op\":\"removeGoal\",...}；addItem/removeItem 字段 item",
-        "- {\"op\":\"setRelationship\",\"characterId\":\"rai\",\"targetId\":\"mira\",\"stance\":\"friendly|neutral|wary|hostile|ally\",\"trust\":10}",
-        "- 全局新事实：{\"op\":\"addFact\",\"factId\":\"f-new-1\",\"content\":\"事实内容\",\"certainty\":0.8}；角色得知事实：{\"op\":\"learnFact\",\"characterId\":\"rai\",\"factId\":\"f-new-1\"}（同一批 addFact 后 learnFact 才合法；已有事实直接用已有 id）",
-        "- {\"op\":\"advanceThread\",\"threadId\":\"t1\",\"status\":\"advanced\",\"note\":\"...\"}",
-        "- 引入场次人物（仅当正文中出现了新的具名人物、且不是背景路人时；只有这一步可以新造人）：{\"op\":\"introduceCharacter\",\"characterId\":\"bit-<短英文id>\",\"name\":\"人物名\",\"role\":\"身份\",\"locationId\":\"dock\",\"purpose\":\"目的/一句话\"}；不得与已有角色同名，每场最多 3 人。背景路人不要建人物，只写在旁白里。",
-        "禁止：不要使用 addFact 的 fact 字段（必须用 factId/content/certainty）；不要为每个角色重复 addFact 同一条事实；不要输出未列出的字段或未知 op，也不要附加 evidence_note 之类的说明字段。",
-        ...(req.playerId ? ["用户角色（" + req.playerId + "=" + (req.characterNames[req.playerId] || req.playerId) + "）由用户本人扮演：ta 说什么、做什么由用户决定；不要替 ta 发言或做决定，只记录 ta 行动造成的客观后果（位置、物品、受伤、情绪、学到事实等）。"] : []),
-        "当前状态卡（仅供参考，不要原样输出）：", allowed,
-      ].join("\n");
+      const prompt = buildScribePrompt(req);
       const result = await callChat(cfg, cfg.scribeModel, [
-        { role: "system", content: sys },
-        { role: "user", content: "【本轮正文】\n" + req.turnText },
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
       ], 0.1, req.signal);
       const raw = result.content;
       let parsed: unknown;

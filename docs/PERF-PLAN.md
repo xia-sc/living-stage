@@ -119,3 +119,10 @@
 - **PERF-1 第一轮**：`buildWorkshopTruthPrompt` 改送 `compactPublic`（去掉 style / narratorTone / rules / 部分人物与场次冗余字段）+ 输出「篇幅精简」约束；真实模型实测轻量抽卡 **45.1 s**（premise 16.1 s + truth 29.0 s，较基线 70.6 s 下降约 36%）、两章弧光 **65.2 s**（premise 15.9 + scenes 19.2 + truth 30.1）。仍待模型对比与（若需要）并行 truth 子调用。
 - **PERF-5 基线**：两章弧光已进基准脚本，基线见上；前端「10–30 s / 30–60 s」成本提示仍待按模型校准。
 - 其余（PERF-4 提示词瘦身、PERF-6 前端拆包、PERF-7 感知等待）未动。
+
+## 进展（第二轮 · PERF-4 提示词瘦身）
+
+- 新增 `buildScribePrompt`（纯函数）：在场角色完整状态卡、其余角色精简 `id@location/aliveStatus`，并压缩场记系统说明；demo 场景 system 2,662 → 2,204 字（-17%）。
+- `buildStagePrompt` 压缩重复措辞（保留【演出打磨】【我的视角】【第二人称叙述】【用户角色】与全部硬规则）：附加规则 1,114 → 967 字（-13%）。
+- 真实模型实测（`docs/audit/2026-12-31-perf-round2.md`）：普通回合 prompt tokens 2,357 → 2,099（-11%），total tokens 3,445 → 2,934（-15%）；严格模式 total -13%；校验 / 状态 / 事件不变，`tests/m3-review.test.mts` ⑥ 钉住。
+- `max_tokens` / `reasoning` 已有配置，不改默认；前缀缓存命中率因网关未返回 cached tokens 未测，不做投机改造。

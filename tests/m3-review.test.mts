@@ -1,7 +1,7 @@
 // M3 生态 · 人工评审：固定 10 轮长场景、确定性检查（一致性 / 知识泄露 / 文风）、LLM 评审提示与解析、Markdown 报告渲染与端到端。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openDatabase, Repo, createApp, demoInput, runtimeScriptedAdapter, REVIEW_FIXED_TURNS, collectReviewTurn, reviewChecks, renderReviewMarkdown, buildReviewPrompt, parseReviewResult, buildStagePrompt, renderBlocks } from "../packages/server/src/index.ts";
+import { openDatabase, Repo, createApp, demoInput, runtimeScriptedAdapter, REVIEW_FIXED_TURNS, collectReviewTurn, reviewChecks, renderReviewMarkdown, buildReviewPrompt, parseReviewResult, buildStagePrompt, buildScribePrompt, renderBlocks } from "../packages/server/src/index.ts";
 import type { ReviewRequest } from "../packages/server/src/llm.ts";
 import type { Server } from "node:http";
 import type { StageBlock } from "../packages/engine/src/types.ts";
@@ -145,4 +145,26 @@ test("M3 评审 ⑤ 打磨：主演出提示包含复读 / 舞台说明 / 旁白
   assert.ok(p.system.includes("不直接宣读人物心理"));
   assert.ok(p.system.includes("调度连贯"));
   assert.equal(renderBlocks([{ kind: "action", text: "（他抬手。）" }, { kind: "action", text: "他抬手。" }, { kind: "narration", text: "雾更浓。" }], {}), "（他抬手。）\n（他抬手。）\n（旁白）雾更浓。");
+});
+
+test("M3 评审 ⑥ 提示词瘦身：场记只给在场角色完整状态、其余精简；主演出重复的用户角色约束压缩后仍保留硬规则", () => {
+  const db = openDatabase(":memory:"); const repo = new Repo(db);
+  try {
+    const { scriptId, branchId } = repo.createScript(demoInput());
+    const scene = repo.getScene(scriptId, "s1")!;
+    const state = repo.stateAt(branchId);
+    const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
+    const sp = buildScribePrompt({ script: repo.getScript(scriptId)!, scene, state, characterNames: names, turnText: "海雾压低码头。", allowedOps: [] as never, playerId: "rai" });
+    assert.ok(sp.system.includes("{\"operations\":[]}") && sp.system.includes("evidence") && sp.system.includes("introduceCharacter"), "保留契约与全部 op 说明");
+    assert.ok(sp.system.includes("用户角色（rai=雷伊）由用户本人扮演"), "保留用户角色约束");
+    assert.ok(sp.system.includes('"id":"rai"') && sp.system.includes('"id":"mira"'), "在场角色完整状态");
+    assert.ok(sp.system.includes("lao@dock/alive") && !sp.system.includes('"id":"lao"'), "非在场 / 不可操作角色只给精简位置与状态");
+    assert.ok(sp.system.length < 2400, "场记 system 控制在 2400 字内，实际 " + sp.system.length);
+    assert.ok(sp.user === "【本轮正文】\n海雾压低码头。");
+    const base: any = { script: demoInput().meta, scene: demoInput().scenes![0]!, systemText: "SYS", userInput: "推进时间", speaker: "rai", cast: ["mira", "sela"], characterNames: { rai: "雷伊", mira: "米拉", sela: "塞拉斯" }, playerId: "rai", playerView: true };
+    const p = buildStagePrompt(base);
+    assert.ok(p.system.includes("严禁为用户角色「雷伊」（rai）输出 dialogue，不得代替 ta 发言、行动或做决定"), "保留用户角色硬规则");
+    assert.ok(p.system.includes("【用户角色】") && p.system.includes("【我的视角】") && p.system.includes("【第二人称叙述】") && p.system.includes("【演出打磨】"), "保留全部约束段");
+    assert.ok(p.system.length < 1150, "主演出附加规则控制在 1150 字内，实际 " + p.system.length);
+  } finally { db.close(); }
 });
