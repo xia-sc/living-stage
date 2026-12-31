@@ -1,5 +1,5 @@
 // 工坊同 seed 模型对比矩阵（PERF-1 阶段 M）。默认拒绝联网；需显式 --real 或 PERF_REAL=1。
-//   npm run perf:workshop-matrix -- --real --stage m1|m2|m3 [--models a,b] [--seeds harbor,tender] [--runs 2] [--out docs/audit/xxx.md]
+//   npm run perf:workshop-matrix -- --real --stage m1|m2|m3 [--models a,b] [--seeds harbor,tender] [--runs 2] [--out internal-docs/audit/xxx.md]
 // 只用内存 SQLite，不写 data/；每次运行独立内存库，串行调用避免网关并发干扰。
 import { writeFileSync } from "node:fs";
 import { openDatabase, Repo, getModelSettings, openAIAdapter, drawWorkshopDraft } from "../packages/server/src/index.ts";

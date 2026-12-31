@@ -1,5 +1,5 @@
 // M3 生态 · 人工评审脚本：全新内存库 createScript(demoInput())（0 回合）→ 沉浸 + 我的角色雷伊 → 连续固定 10 轮（眠 view=player）→ 确定性检查 + LLM 辅助评审 → 写 Markdown 报告。
-// 用法：LIVING_STAGE_STAGE_MODEL=... node scripts/m3-review.mts [--out docs/audit/m3-review-YYYYMMDD.md]
+// 用法：LIVING_STAGE_STAGE_MODEL=... node scripts/m3-review.mts [--out internal-docs/audit/m3-review-YYYYMMDD.md]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { openDatabase, Repo, createApp, demoInput, makeLlm, getModelSettings, REVIEW_FIXED_TURNS, collectReviewTurn, reviewChecks, renderReviewMarkdown } from "../packages/server/src/index.ts";
@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 async function main() {
   const args = process.argv.slice(2); const outIdx = args.indexOf("--out");
   const date = new Date().toISOString().slice(0, 10);
-  const outPath = outIdx >= 0 && args[outIdx + 1] ? args[outIdx + 1]! : "docs/audit/m3-review-" + date.replace(/-/g, "") + ".md";
+  const outPath = outIdx >= 0 && args[outIdx + 1] ? args[outIdx + 1]! : "internal-docs/audit/m3-review-" + date.replace(/-/g, "") + ".md";
   const db = openDatabase(":memory:"); const repo = new Repo(db);
   const seed = demoInput();
   const { scriptId } = repo.createScript(seed);

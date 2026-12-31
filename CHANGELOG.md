@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 设计 / 审计文档迁入 internal-docs（不随开源仓库发布）
+
+- 将 `docs/DESIGN.md`、`docs/M4-WORKSHOP*.md`、`docs/PERF*-PLAN.md` 与 `docs/audit/` 迁至 `internal-docs/` 并加入 `.gitignore`（从 Git 跟踪中移除）；`docs/` 保留开源文档 `AUTHORING.md` 与 `i18n-glossary.md`。
+- 更新 AGENTS / ROADMAP / CHANGELOG / 原型备注 / 脚本提示中的内部路径引用；README 文档区移除私有文档链接并注明设计审计文档保存在本地 `internal-docs/`。
+
 ## 2026-12-31 · 网关环境变量改名 BASE_URL / API_KEY
 
 - 模型网关地址与密钥环境变量由 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY` 改为通用的 `BASE_URL` / `API_KEY`（`settings.ts` 读取、`.env.example`、界面帮助文案、i18n 词表 / glossary、README、AGENTS、ROADMAP、基准脚本提示）；本机 `.env.local` 同步改名保留原值。
@@ -26,19 +31,19 @@
 ## 2026-12-31 · PERF-7 结束本场等待实测
 
 - `scripts/perf-bench.mts` 新增 `end-scene` / `end-scene-mid` 场景（内存库不写 data/，默认不联网，仅 `--real` 调真实模型），用于量测结束本场 HTTP 墙钟与场末 / 章末摘要调用拆解。
-- 真实模型实测（`docs/audit/2026-12-31-perf-end-scene.md`）：`end-scene-mid` **1,874 ms**（`summary:scene` 1,869 ms）；`end-scene` 章末最后一场 **4,411 ms**（`summary:scene` 1,187 ms + `summary:chapter` 3,209 ms 串行 → 占 73%）。数据库事务可忽略。
+- 真实模型实测（`internal-docs/audit/2026-12-31-perf-end-scene.md`）：`end-scene-mid` **1,874 ms**（`summary:scene` 1,869 ms）；`end-scene` 章末最后一场 **4,411 ms**（`summary:scene` 1,187 ms + `summary:chapter` 3,209 ms 串行 → 占 73%）。数据库事务可忽略。
 - 评估：章末停顿明显，首选低风险并行化（场摘要与章摘要无数据依赖，API / `summaryErrors` 语义不变，预计降至 ~3.2 s）；后台摘要需改响应语义与前端刷新，后置。本轮仅实测，未改运行时代码；PERF-PLAN / ROADMAP 已记录。
 
 ## 2026-12-31 · PERF-1 收尾：模型对比矩阵与 truth 并行拆分评估
 
 - 新增 `scripts/perf-workshop-matrix.mts`（`npm run perf:workshop-matrix -- --real --stage m1|m2|m3`）：固定 3 个 seed（harbor / tender / absurd）、内存库不写 `data/`、默认拒绝联网；记录逐次运行、失败重试、tokens、墙钟与 P50/P90 汇总。
-- 模型对比（`docs/audit/2026-12-31-perf-workshop-matrix.md`）：`deepseek/deepseek-flash` 轻量 P50 40.3 s / truth P50 17.7 s / 首轮 100%（6/6），两章 P50 65.9 s（4/4，首轮 50%）；openkodo 首轮 67% + P90 78.4 s，opencode-go 较慢，commandcode / auto 冒烟淘汰；**保持当前模型不变**。
+- 模型对比（`internal-docs/audit/2026-12-31-perf-workshop-matrix.md`）：`deepseek/deepseek-flash` 轻量 P50 40.3 s / truth P50 17.7 s / 首轮 100%（6/6），两章 P50 65.9 s（4/4，首轮 50%）；openkodo 首轮 67% + P90 78.4 s，opencode-go 较慢，commandcode / auto 冒烟淘汰；**保持当前模型不变**。
 - truth 拆分并行经真实模型验证：两章 truth P50 25.2 vs 24.4 s、轻量 23.7 vs 22.5 s，tokens 两章 26,089 vs 18,510（+41%）——无稳定收益且成本上升；实验性拆分代码与测试已回退，保留单调用路径。
 - 文档：PERF-1-PLAN 执行结果、PERF-PLAN 第五轮进展、ROADMAP 勾选 PERF-1；前端提示 30–60 / 60–120 秒与实测一致，无需改 UI。
 
 ## 2026-12-31 · PERF-1 收尾规划（文档）
 
-- 新增 `docs/PERF-1-PLAN.md`：先做同 seed 模型对比（`scripts/perf-workshop-matrix.mts`、3 个固定 seed、M1 冒烟 / M2 轻量矩阵 / M3 两章复核、P50/P90 与校验通过率门槛）；仅在不达标时把 truth 拆为 `core(facts/threads/secrets)` 与 `reveal(revealPlan/ending)` 两个并行子调用，走同一套归一化 / 校验 / 回退，不动重抽与 SSE 阶段；含适配器接口、测试清单与不做边界；PERF-PLAN / ROADMAP 已链接。
+- 新增 `internal-docs/PERF-1-PLAN.md`：先做同 seed 模型对比（`scripts/perf-workshop-matrix.mts`、3 个固定 seed、M1 冒烟 / M2 轻量矩阵 / M3 两章复核、P50/P90 与校验通过率门槛）；仅在不达标时把 truth 拆为 `core(facts/threads/secrets)` 与 `reveal(revealPlan/ending)` 两个并行子调用，走同一套归一化 / 校验 / 回退，不动重抽与 SSE 阶段；含适配器接口、测试清单与不做边界；PERF-PLAN / ROADMAP 已链接。
 
 ## 2026-12-31 · PERF-6 前端拆包（首屏 chunk < 500 kB）
 
@@ -55,7 +60,7 @@
 
 - **场记提示词**：提取纯函数 `buildScribePrompt`（`packages/server/src/llm.ts`）；在场角色给完整状态卡，非在场 / 不可操作角色只给 `id@location/aliveStatus`；压缩系统说明措辞，保留全部 op、evidence 与用户角色约束（demo 场景 system 2,662 → 2,204 字，-17%）。
 - **主演出提示词**：精简 `buildStagePrompt` 中重复的用户角色 / 视角 / 第二人称 / 演出打磨措辞，保留全部约束段与硬规则（附加规则 1,114 → 967 字，-13%）。
-- **真实模型实测**（`docs/audit/2026-12-31-perf-round2.md`）：普通回合 prompt tokens 2,357 → 2,099（-11%），total tokens 3,445 → 2,934（-15%），墙钟 5.7 s；严格模式 total tokens -13%。
+- **真实模型实测**（`internal-docs/audit/2026-12-31-perf-round2.md`）：普通回合 prompt tokens 2,357 → 2,099（-11%），total tokens 3,445 → 2,934（-15%），墙钟 5.7 s；严格模式 total tokens -13%。
 - `tests/m3-review.test.mts` ⑥ 钉住 prompt 契约、精简状态卡与长度上限。
 
 ## 2026-12-31 · 性能规划第一轮：基准脚本 + 工坊 truth 瘦身 + 严格并发上限 / 退避 + 回合 timings
@@ -67,16 +72,16 @@
 
 ## 2026-12-31 · 性能优化规划（后续排期）
 
-- 新增 `docs/PERF-PLAN.md`：基于真实模型实测（`docs/audit/2026-12-31-perf-hotspots.md`）把可优化项排为 PERF-1…7（P1 工坊 truth / 基准与 timings / 严格并发上限；P2 核心回合提示词瘦身 / 两章基线；P3 前端拆包 / 感知等待），含基线、目标、验收、不做边界；ROADMAP 增加待排期小节、README 文档列表补链接。
+- 新增 `internal-docs/PERF-PLAN.md`：基于真实模型实测（`internal-docs/audit/2026-12-31-perf-hotspots.md`）把可优化项排为 PERF-1…7（P1 工坊 truth / 基准与 timings / 严格并发上限；P2 核心回合提示词瘦身 / 两章基线；P3 前端拆包 / 感知等待），含基线、目标、验收、不做边界；ROADMAP 增加待排期小节、README 文档列表补链接。
 
 ## 2026-12-31 · 真实模型性能热点实测 + 严格知识模式并发优化
 
-- **实测**：用真实模型（Magpie · `deepseek/deepseek-flash`）在内存库实测核心链路并记录到 `docs/audit/2026-12-31-perf-hotspots.md`：普通回合 ~6.7 s（主演出 4.0 s + 场记 2.7 s，流式首字 ~1.6 s）、行动建议 ~2.3 s、场次摘要 ~1.2 s、收尾建议 ~1.3 s、严格模式 ~10.7 s（主演出 6.4 s + 角色单人 2.1 s 串行 + 场记 2.2 s）、工坊轻量抽卡 ~70.6 s（premise 22.3 s + truth 48.3 s，最大热点）；CPU 微基准（buildContext / stateAt / verifyReplay / retrieveLore）<0.2 ms/op，服务端不是瓶颈。
+- **实测**：用真实模型（Magpie · `deepseek/deepseek-flash`）在内存库实测核心链路并记录到 `internal-docs/audit/2026-12-31-perf-hotspots.md`：普通回合 ~6.7 s（主演出 4.0 s + 场记 2.7 s，流式首字 ~1.6 s）、行动建议 ~2.3 s、场次摘要 ~1.2 s、收尾建议 ~1.3 s、严格模式 ~10.7 s（主演出 6.4 s + 角色单人 2.1 s 串行 + 场记 2.2 s）、工坊轻量抽卡 ~70.6 s（premise 22.3 s + truth 48.3 s，最大热点）；CPU 微基准（buildContext / stateAt / verifyReplay / retrieveLore）<0.2 ms/op，服务端不是瓶颈。
 - **优化**：`packages/server/src/engine.ts` 严格知识模式改为把各角色单人调用与主演出**并发发起**（`Promise.all`），结果仍按 `eligibleIds` / cast 顺序合并、`strictCharacters` / `usage.strict` 语义不变；`onPhase("strict")` 仍在主演出完成后、scribe 前发出保持 SSE 阶段顺序；主演出失败 / 中止时先 await strictPromise 收尾。实测 2 名角色严格回合 10.7 s → 9.4 s（约省 1.3–2 s，角色越多收益越大）。`tests/m3-strict.test.mts` 新增 ④ 并发 mock 测试（验证主演出与各角色调用同时发起、反序完成仍按 cast 合并、用量汇总）。`npm test` / `typecheck` 通过。其他结论：工坊抽卡是最大热点（已有进度 / 取消 / 可选模型，后续可优化模型与输出长度）；场记依赖主演出正文，串行必要。
 
 ## 2026-12-31 · 零散打磨：文档同步 + M3 评审文风约束
 
-- **文档同步**：README「下一步（M4）」更新 M4 剧本工坊两章完整弧光、外部 Agent（dsh / magpie / 设置 → 外部 Agent）、顶栏统一设置与服务端偏好持久化；ROADMAP 追加「统一设置与偏好持久化」小节并更新 Authoring 后续扩展；`docs/AUTHORING.md`「已实现」补 dsh / magpie / 设置界面；`docs/audit/m3-review-20261230.md` 人工复核追加后续打磨说明。
+- **文档同步**：README「下一步（M4）」更新 M4 剧本工坊两章完整弧光、外部 Agent（dsh / magpie / 设置 → 外部 Agent）、顶栏统一设置与服务端偏好持久化；ROADMAP 追加「统一设置与偏好持久化」小节并更新 Authoring 后续扩展；`docs/AUTHORING.md`「已实现」补 dsh / magpie / 设置界面；`internal-docs/audit/m3-review-20261230.md` 人工复核追加后续打磨说明。
 - **M3 评审文风打磨**：`packages/server/src/llm.ts` 的 `buildStagePrompt` 追加【演出打磨】约束（避免复读同一动作 / 标志性手势 / 比喻 / 句式；action 只写动作本身不再套「（…）」；narration 只写可闻可见、不直接宣读心理 / 不用「像是…」猜测 / 不补当前场景尚未揭示的设定；角色位置姿态与话题变化需自然交代、新话题先由在场角色提出）；`renderBlocks` 对已带外层括号的动作不再重复包裹（消除评审报告的「（（…））」假阳性）。`tests/m3-review.test.mts` 新增 ⑤ 断言提示词与渲染行为。`npm test` / `typecheck` 通过。
 
 ## 2026-12-31 · 「生成模型（可选）」改为与上面三档一致的下拉列表
@@ -137,7 +142,7 @@
 ## 2026-12-30 · M4 剧本工坊「两章 · 完整弧光」
 
 - **需求**：启用第 1 步「两章 · 完整弧光」，从一章一场升级为两章 4–6 场的完整故事弧（起势 → 升级 / 反转 → 高潮 → 收束），含跨章隐藏真相与终局。
-- **实现**：草案统一升级 v2：`public.chapters[]`（2 章 × 每章 2–3 场，`arcStage` / `beat` / 地点 / 时间 / 氛围 / 目的 / 进出条件 / 在场 / 群像）、`hidden.ending { text, goal? }`、`revealPlan.chapterRef/sceneRef`、`checks.arc`；两章抽卡 3 次调用（`performWorkshopPremise → 新增 performWorkshopScenes → performWorkshopTruth`，SSE 加 `scenes` 阶段，缺 scenes 适配器 501，轻量仍 2 次）；校验章场数量、终章 resolution、ending 非空与可达性 warning、revealPlan 引用、隔离覆盖章场公开字段与 ending、第一场 ≥1 位 playable；`enforceWorkshopPlayable` 第一场 playable 兜底。重抽 `scene` 在两章模式只调 scenes 并支持章 / 场次字段锁、整场锁、ending 锁（场次数不一致重试后 422）；发布事务写 2 章 N 场（全局 order、全部 open、0 回合 0 事件），`ScriptMeta.workshop` 持久化 `ending` 与映射真实 chapterId/sceneId 的 `revealPlan`，返回 `chapterCount/sceneCount`，幂等与 `.lspkg` 往返保留。前端启用篇幅 chip 与两章 5 段进度 / 成本提示、章节与场次编辑器（增删场次 2–3）、终局与 revealPlan 章场编辑、Step 3 仅展示 `playable` 且第一场在场、Step 4 弧光检查项、完成页章场统计、localStorage v1 草稿自动迁移；`@` i18n 词表与 glossary 同步。新增 `tests/m4-workshop-arc.test.mts` 4 组、更新 `m4-workshop.test.mts` v2；真实模型 3 个 seed 冒烟全部通过（63–76 秒/次，报告 `docs/audit/m4-workshop-arc-20261230.md`）；`npm test`（144 项）/ `typecheck` / `build:web` 与浏览器两章流程验收通过。
+- **实现**：草案统一升级 v2：`public.chapters[]`（2 章 × 每章 2–3 场，`arcStage` / `beat` / 地点 / 时间 / 氛围 / 目的 / 进出条件 / 在场 / 群像）、`hidden.ending { text, goal? }`、`revealPlan.chapterRef/sceneRef`、`checks.arc`；两章抽卡 3 次调用（`performWorkshopPremise → 新增 performWorkshopScenes → performWorkshopTruth`，SSE 加 `scenes` 阶段，缺 scenes 适配器 501，轻量仍 2 次）；校验章场数量、终章 resolution、ending 非空与可达性 warning、revealPlan 引用、隔离覆盖章场公开字段与 ending、第一场 ≥1 位 playable；`enforceWorkshopPlayable` 第一场 playable 兜底。重抽 `scene` 在两章模式只调 scenes 并支持章 / 场次字段锁、整场锁、ending 锁（场次数不一致重试后 422）；发布事务写 2 章 N 场（全局 order、全部 open、0 回合 0 事件），`ScriptMeta.workshop` 持久化 `ending` 与映射真实 chapterId/sceneId 的 `revealPlan`，返回 `chapterCount/sceneCount`，幂等与 `.lspkg` 往返保留。前端启用篇幅 chip 与两章 5 段进度 / 成本提示、章节与场次编辑器（增删场次 2–3）、终局与 revealPlan 章场编辑、Step 3 仅展示 `playable` 且第一场在场、Step 4 弧光检查项、完成页章场统计、localStorage v1 草稿自动迁移；`@` i18n 词表与 glossary 同步。新增 `tests/m4-workshop-arc.test.mts` 4 组、更新 `m4-workshop.test.mts` v2；真实模型 3 个 seed 冒烟全部通过（63–76 秒/次，报告 `internal-docs/audit/m4-workshop-arc-20261230.md`）；`npm test`（144 项）/ `typecheck` / `build:web` 与浏览器两章流程验收通过。
 
 ## 2026-12-30 · 工坊支持 `{{USER}}` 占位符：用用户档案名字创建可扮演角色
 
@@ -152,7 +157,7 @@
 ## 2026-12-30 · 工坊重抽支持填写微调方向
 
 - **需求**：Step 2 的重抽（公开引子 / 人物 / 第一场 / 隐藏真相 / 整张）只能整体重生成，用户无法告诉模型想往哪个方向微调。
-- **改法**：Step 2 重抽按钮下方新增「重抽方向（可选）」输入框（300 字上限、重抽中禁用，提示仅本次使用且不覆盖隔离与引用规则）；`workshopRedraw` / `POST /api/workshop/redraw` 增可选 `direction`（trim 后 ≤300 字符、非字符串或超长 400），`WorkshopPremiseRequest / WorkshopTruthRequest` 增 `direction?`；对应阶段提示词追加「【用户微调方向】…」并声明只作写作方向、JSON / 数量 / 长度 / 公开隐藏隔离 / 引用 / playable 规则不变；测试覆盖提示词、HTTP 透传、空串忽略与非法 400；新增文案 `__t` / `i18n-en.ts` / glossary。同步确认 `docs/M4-WORKSHOP-ARC.md` 十项决策并记录两章重抽沿用同一参数。
+- **改法**：Step 2 重抽按钮下方新增「重抽方向（可选）」输入框（300 字上限、重抽中禁用，提示仅本次使用且不覆盖隔离与引用规则）；`workshopRedraw` / `POST /api/workshop/redraw` 增可选 `direction`（trim 后 ≤300 字符、非字符串或超长 400），`WorkshopPremiseRequest / WorkshopTruthRequest` 增 `direction?`；对应阶段提示词追加「【用户微调方向】…」并声明只作写作方向、JSON / 数量 / 长度 / 公开隐藏隔离 / 引用 / playable 规则不变；测试覆盖提示词、HTTP 透传、空串忽略与非法 400；新增文案 `__t` / `i18n-en.ts` / glossary。同步确认 `internal-docs/M4-WORKSHOP-ARC.md` 十项决策并记录两章重抽沿用同一参数。
 
 ## 2026-12-30 · 剧本库支持删除剧本（二次确认）
 
@@ -241,7 +246,7 @@
 - **根因**：把设置 / 进度 / 结果 UI 直接放进通用模态弹层，并复用了整页启动样式。
 - **修法**：改为 `AutoRunNotice`（`section.auto-run-notice`，固定右上角、非模态、无遮罩/焦点陷阱）：设置（最大回合、目标达成停止）、进度、停止按钮、结果、可收尾建议与错误全部显示在通知框内；运行中只保留「停止自动演出」、不显示关闭按钮，设置/结束阶段可关闭；新增紧凑 `.auto-run-progress` spinner 与通知样式、移动端适配与 reduced-motion；同步 i18n 与 README / DESIGN §19.12 / AGENTS 描述；完成态文案使用中性友好措辞（「已按设定的回合数完成」「已按你的操作提前结束」等，移除「停止原因 / 自动演出已停止」表达；仅真正 error 时显示错误横幅与「本轮未能完成」）。
 
-## 2026-12-30 · 代码审计修复（依据 `docs/audit/2026-12-30-code-audit.md`）
+## 2026-12-30 · 代码审计修复（依据 `internal-docs/audit/2026-12-30-code-audit.md`）
 
 ### 安全与信任边界（引擎 / 服务端 / 导入）
 - **P0-1 原型链 ID 污染**：现象：`__proto__` / `constructor` / `prototype` 作为角色、事实、线索等 id 可污染 `Object.prototype`，并随缺省字段持久化到数据库；根因：状态容器与查找用普通对象且全链路无 id 白名单；修法：状态容器改用无原型/安全键值语义，全链路拒绝保留键与非法 id，`.lspkg` 导入与事件重放再加一道校验，并补回归测试。

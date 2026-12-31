@@ -40,7 +40,7 @@ function readSafe(f: string): string {
 const ourFiles: string[] = [];
 walk(root, ourFiles);
 const ourRel = (f: string): string => relative(root, f).replace(/\\/g, "/");
-const ours = ourFiles.filter(f => { const r = ourRel(f); return r !== "package-lock.json" && !r.startsWith("docs/audit/"); });
+const ours = ourFiles.filter(f => { const r = ourRel(f); return r !== "package-lock.json" && !r.startsWith("internal-docs/audit/"); });
 
 // ST 候选文件：覆盖源码、界面文案、样式、示例内容/预设与测试
 const ST_DIRS = ["public/scripts", "public/locales", "public/css", "public/lib", "src", "default", "tests"];

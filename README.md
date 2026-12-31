@@ -201,7 +201,7 @@ npm run perf:bench -- --real --scenarios turn,strict,end-scene
 npm run perf:workshop-matrix -- --real --stage m1
 ```
 
-基准默认拒绝联网、使用内存 SQLite，不写入 `data/`；只有显式传入 `--real`（或设置 `PERF_REAL=1`）才会调用真实模型。实测记录与优化结论见 [docs/audit/](docs/audit/) 与 [docs/PERF-PLAN.md](docs/PERF-PLAN.md)。
+基准默认拒绝联网、使用内存 SQLite，不写入 `data/`；只有显式传入 `--real`（或设置 `PERF_REAL=1`）才会调用真实模型。实测记录与优化结论见 [internal-docs/audit/](internal-docs/audit/) 与 [internal-docs/PERF-PLAN.md](internal-docs/PERF-PLAN.md)。
 
 ### 环境变量
 
@@ -242,13 +242,13 @@ data/                    本机 SQLite 数据库与运行时数据（不入库�
 
 ## 文档与记录
 
-- [docs/DESIGN.md](docs/DESIGN.md) — 设计方案与逐模块详细设计
-- [ROADMAP.md](ROADMAP.md) — 路线图与各里程碑验收记录
-- [docs/M4-WORKSHOP.md](docs/M4-WORKSHOP.md) / [docs/M4-WORKSHOP-ARC.md](docs/M4-WORKSHOP-ARC.md) — AI 剧本工坊设计与两章弧光
 - [docs/AUTHORING.md](docs/AUTHORING.md) — 外部 Agent 写剧本（Authoring Draft + Skill + MCP / CLI）
-- [docs/PERF-PLAN.md](docs/PERF-PLAN.md) 与 [docs/audit/](docs/audit/) — 性能规划、实测与审计记录
+- [docs/i18n-glossary.md](docs/i18n-glossary.md) — 界面文案中英文对照表
+- [ROADMAP.md](ROADMAP.md) — 路线图与里程碑记录
 - [CHANGELOG.md](CHANGELOG.md) — 变更记录
 - [design/prototype/](design/prototype/) — UI 原型、运行流程图与截图
+
+> 详细设计方案、审计报告与性能实测记录保存在本地 `internal-docs/` 目录，不随开源仓库发布。
 
 ---
 

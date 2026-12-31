@@ -411,7 +411,7 @@ textarea.input { resize: vertical; min-height: 64px; max-height: 300px; field-si
         </div>
         <div class="panel">
           <div class="panel-head"><h3>设计稿说明</h3><span class="badge">M4 · 未实现</span></div>
-          <p class="hint">这是工坊的交互设计图：步骤条可直接点击跳转，草稿可编辑，重抽 / 重抽整张 / 创建确认均可点击体验。实现计划见 <b>docs/M4-WORKSHOP.md</b>。</p>
+          <p class="hint">这是工坊的交互设计图：步骤条可直接点击跳转，草稿可编辑，重抽 / 重抽整张 / 创建确认均可点击体验。实现计划见 <b>internal-docs/M4-WORKSHOP.md</b>。</p>
         </div>
       </aside>
     </div>
@@ -1227,7 +1227,7 @@ textarea.input { resize: vertical; min-height: 64px; max-height: 300px; field-si
     var msg = el.getAttribute("data-msg"); if (msg) toast(msg);
   });
   var brandHome = $("#brandHome"); if (brandHome) brandHome.addEventListener("click", function () { toast("原型：返回剧本库（不离开设计稿）"); });
-  var helpBtn = $("#helpBtn"); if (helpBtn) helpBtn.addEventListener("click", function () { toast("原型帮助：抽卡不落库，确认后才创建；完整设计见 docs/M4-WORKSHOP.md"); });
+  var helpBtn = $("#helpBtn"); if (helpBtn) helpBtn.addEventListener("click", function () { toast("原型帮助：抽卡不落库，确认后才创建；完整设计见 internal-docs/M4-WORKSHOP.md"); });
   var langBtn = $("#langBtn"); if (langBtn) langBtn.addEventListener("click", function () { toast("设计占位：实现时这里切换中 / English，新文案全部接入现有 i18n 词表"); });
   var themeBtn = $("#themeBtn");
   if (themeBtn) themeBtn.addEventListener("click", function () {
