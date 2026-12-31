@@ -52,6 +52,8 @@ export interface ModelAssignments {
   stage: ModelAssignment;
   scribe: ModelAssignment;
   summary: ModelAssignment;
+  /** 建议 / 收尾 / 评审 / 草案（辅助任务）；省略时回退到 summary */
+  assist?: ModelAssignment;
   workshop?: ModelAssignment;
 }
 

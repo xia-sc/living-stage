@@ -21,7 +21,7 @@ export interface TurnSnapshot { id: string; scriptId: string; branchId: string; 
 export interface BranchInfo { id: string; scriptId: string; name: string; fromSeq: number; parentBranchId?: string | null; createdAt: string }
 export interface ScriptSnapshot { script: ScriptMeta; branchId: string; branchName?: string; mainBranchId?: string; branches?: BranchInfo[]; chapters: ChapterSnapshot[]; scenes: SceneSnapshot[]; characters: CharacterSnapshot[]; threads: ThreadSnapshot[]; facts: FactSnapshot[]; lore: LoreSnapshot[]; locations: LocationSnapshot[]; turns: TurnSnapshot[]; events: { seq: number; turnId: string | null; source: string; createdAt: string }[] }
 export interface ModelAssignment { providerId: string; model: string }
-export interface ModelAssignments { stage: ModelAssignment; scribe: ModelAssignment; summary: ModelAssignment; workshop?: ModelAssignment }
+export interface ModelAssignments { stage: ModelAssignment; scribe: ModelAssignment; summary: ModelAssignment; assist: ModelAssignment; workshop?: ModelAssignment }
 export interface PublicProviderSettings { id: string; label: string; protocol: string; baseUrl: string; defaultModels?: string[]; jsonMode?: boolean; hasApiKey: boolean }
 export interface ContextBudgetPlan { rules: number; scene: number; states: number; threads: number; perCharacter: number; maxCharacters: number; recent: number; summary: number; lore: number; total: number }
 export interface ModelSettingsPublic {

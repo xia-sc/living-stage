@@ -512,7 +512,7 @@ export function buildScribePrompt(req: ScribeRequest): ScribePrompt {
   return { system: sys, user: "【本轮正文】\n" + req.turnText };
 }
 /** OpenAI 适配器：单次调用 + 90s 超时；JSON 解析失败抛错由上层重试 / 422。 */
-export type LlmTask = "stage" | "scribe" | "summary" | "workshop";
+export type LlmTask = "stage" | "scribe" | "summary" | "assist" | "workshop";
 export interface LlmTransportCall {
   task: LlmTask;
   modelOverride?: string;
@@ -550,28 +550,28 @@ export function createLlmAdapter(transport: LlmTransport): LLMAdapter {
     },
     async performSuggestions(req) {
       const prompt = buildSuggestionPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.7, expectJson: true });
+      const result = await transport.chat({ task: "assist", messages: chatMessages(prompt.system, prompt.user), temperature: 0.7, expectJson: true });
       const options = parseSuggestionOptions(result.content);
       if (!options) throw new Error("行动建议输出不是 2–3 个合法选项 JSON：" + String(result.content || "").slice(0, 200));
       return { options, raw: result.content, usage: result.usage };
     },
     async performWrapHint(req) {
       const prompt = buildWrapHintPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2, expectJson: true });
+      const result = await transport.chat({ task: "assist", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2, expectJson: true });
       const hint = parseWrapHint(result.content);
       if (!hint) throw new Error("收尾建议输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { ...hint, raw: result.content, usage: result.usage };
     },
     async performDraft(req) {
       const prompt = buildDraftPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.6, expectJson: true });
+      const result = await transport.chat({ task: "assist", messages: chatMessages(prompt.system, prompt.user), temperature: 0.6, expectJson: true });
       const draft = parseDirectorJson(result.content);
       if (!draft) throw new Error("草案输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { draft, raw: result.content, usage: result.usage };
     },
     async performReview(req) {
       const prompt = buildReviewPrompt(req);
-      const result = await transport.chat({ task: "summary", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2, expectJson: true });
+      const result = await transport.chat({ task: "assist", messages: chatMessages(prompt.system, prompt.user), temperature: 0.2, expectJson: true });
       const parsed = parseReviewResult(result.content);
       if (!parsed) throw new Error("评审输出不是合法 JSON：" + String(result.content || "").slice(0, 160));
       return { ...parsed, raw: result.content, usage: result.usage };
@@ -613,6 +613,7 @@ export function openAIAdapter(cfg: OpenAIConfig): LLMAdapter {
   const modelFor = (task: LlmTask, override?: string): string => {
     if (task === "stage") return cfg.stageModel;
     if (task === "scribe") return cfg.scribeModel;
+    if (task === "assist") return override || cfg.assistModel || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
     return override || cfg.summaryModel || cfg.scribeModel || cfg.stageModel;
   };
   const tempFor = (call: LlmTransportCall): number => call.task === "stage" ? (cfg.temperature ?? call.temperature) : call.temperature;

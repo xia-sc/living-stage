@@ -246,7 +246,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [providers, setProviders] = useState<PublicProviderSettings[]>([]);
   const [activeProviderId, setActiveProviderId] = useState("");
   const [assignments, setAssignments] = useState<ModelAssignments>({
-    stage: { providerId: "", model: "" }, scribe: { providerId: "", model: "" }, summary: { providerId: "", model: "" },
+    stage: { providerId: "", model: "" }, scribe: { providerId: "", model: "" }, summary: { providerId: "", model: "" }, assist: { providerId: "", model: "" },
   });
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
   const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult>>({});
@@ -277,9 +277,14 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       const firstId = ps[0]!.id;
       setProviders(ps);
       setActiveProviderId(s.activeProviderId || firstId);
-      setAssignments(s.assignments || {
-        stage: { providerId: firstId, model: s.stageModel }, scribe: { providerId: firstId, model: s.scribeModel }, summary: { providerId: firstId, model: s.summaryModel },
-      });
+      const loadedAssignments: ModelAssignments = s.assignments ? {
+        ...s.assignments,
+        assist: s.assignments.assist || { ...s.assignments.summary },
+      } : {
+        stage: { providerId: firstId, model: s.stageModel }, scribe: { providerId: firstId, model: s.scribeModel },
+        summary: { providerId: firstId, model: s.summaryModel }, assist: { providerId: firstId, model: s.summaryModel },
+      };
+      setAssignments(loadedAssignments);
       setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? "");
       const cb = s.contextBudget ?? 3500;
       setContextBudget(cb);
@@ -330,13 +335,14 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       stage: a.stage.providerId === id ? { ...a.stage, providerId: fallback } : a.stage,
       scribe: a.scribe.providerId === id ? { ...a.scribe, providerId: fallback } : a.scribe,
       summary: a.summary.providerId === id ? { ...a.summary, providerId: fallback } : a.summary,
+      assist: a.assist.providerId === id ? { ...a.assist, providerId: fallback } : a.assist,
       ...(a.workshop && a.workshop.providerId === id ? { workshop: { ...a.workshop, providerId: fallback } } : {}),
     }));
     setActiveProviderId(prev => prev === id ? fallback : prev);
     setProviderKeys(k => { const c = { ...k }; delete c[id]; return c; });
     setTestResults(r => { const c = { ...r }; delete c[id]; return c; });
   }
-  function setTier(task: "stage" | "scribe" | "summary", patch: Partial<ModelAssignment>) {
+  function setTier(task: "stage" | "scribe" | "summary" | "assist", patch: Partial<ModelAssignment>) {
     setAssignments(prev => ({ ...prev, [task]: { ...prev[task], ...patch } }));
   }
   function chooseBudgetPreset(v: "3500" | "8000" | "16000" | "custom") {
@@ -350,7 +356,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     });
   }
   const allModelsFor = (providerId: string, cur: string) => suggestedModels([
-    cur, assignments.stage.model, assignments.scribe.model, assignments.summary.model,
+    cur, assignments.stage.model, assignments.scribe.model, assignments.summary.model, assignments.assist.model,
     ...(testResults[providerId]?.models || []).slice(0, 50),
     ...(providers.find(p => p.id === providerId)?.defaultModels || []),
   ]);
@@ -366,6 +372,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
         stage: { providerId: assignments.stage.providerId, model: assignments.stage.model.trim() },
         scribe: { providerId: assignments.scribe.providerId, model: assignments.scribe.model.trim() },
         summary: { providerId: assignments.summary.providerId, model: assignments.summary.model.trim() },
+        assist: { providerId: assignments.assist.providerId, model: assignments.assist.model.trim() },
       };
       if (assignments.workshop) cleanAssignments.workshop = { providerId: assignments.workshop.providerId, model: assignments.workshop.model.trim() };
       const patch: Record<string, unknown> = {
@@ -454,7 +461,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
           {error ? <div className="error-banner" role="alert">{error}</div> : null}
           <div className="field"><span className="flabel">{__t("供应商")}</span>
-            <div className="help">{__t("可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
+            <div className="help">{__t("可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
             {providers.map(p => (
               <div className="provider-card" key={p.id}>
                 <div className="provider-head">
@@ -483,7 +490,8 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
             {([
               ["stage", __t("主演出"), __t("质量优先")],
               ["scribe", __t("场记"), __t("便宜 / 快")],
-              ["summary", __t("摘要"), __t("场末 / 章末")],
+              ["summary", __t("剧情摘要"), __t("场末 / 章末 / 前情压缩")],
+              ["assist", __t("建议与评审"), __t("行动建议 / 收尾 / 评审 / 草案")],
             ] as const).map(([task, label, sub]) => (
               <div className="tier-row model-assign" key={task}>
                 <span className="tier-name">{label}<small>{sub}</small></span>
@@ -502,7 +510,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
               <ModelCombo value={assignments.workshop?.model || ""} options={assignments.workshop ? allModelsFor(assignments.workshop.providerId, assignments.workshop.model) : []} ariaLabel={__t("工坊模型")} disabled={!assignments.workshop} placeholder={assignments.workshop ? undefined : __t("跟随摘要")} onChange={(v) => setAssignments(prev => prev.workshop ? { ...prev, workshop: { ...prev.workshop, model: v } } : prev)} />
             </div>
             <div className="help">{__t("AI 剧本工坊 Step 1 的「生成模型（可选）」是本次调用的模型覆盖；留空时使用这里的工坊档位（未指定则跟随摘要）。")}</div>
-            <div className="help">{__t("摘要档位同时用于场末 / 章末摘要、前情压缩、行动建议、收尾建议、导演草案与评审；工坊未单独指定时也跟随摘要。")}</div>
+            <div className="help">{__t("剧情摘要档位用于场末 / 章末摘要与前情压缩；建议与评审档位用于行动建议、收尾建议、导演草案与评审；工坊未单独指定时跟随剧情摘要。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
@@ -1947,6 +1955,7 @@ export function App() {
                   <ul className="turn-suggest-list">
                     {(suggestionOptions && suggestionOptions.turnId === latestTurn?.id ? suggestionOptions.options : []).map((opt, idx) => (
                       <li className="turn-suggest-item" key={idx}>
+                        <span className="suggest-num" aria-hidden="true">{idx + 1}</span>
                         <button className="suggest-opt" type="button" onClick={() => fillSuggestion(opt)} aria-label={__t("填入输入框：") + opt.text}>
                           <span className="suggest-text">{opt.text}</span>
                           {opt.cost ? <span className="suggest-cost">{__t("代价：{0}", [opt.cost])}</span> : null}

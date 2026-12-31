@@ -48,6 +48,7 @@ test("多供应商 ① 设置 v2：多实例保存 / 回读 / 校验 / 密钥不
     assert.equal(put.json.providers[0].hasApiKey, true);
     assert.equal(put.json.providers[1].hasApiKey, true);
     assert.deepEqual(put.json.assignments.stage, { providerId: "primary", model: "stage-a" });
+    assert.deepEqual(put.json.assignments.assist, { providerId: "cheap", model: "sum-b" }, "未指定 assist 时默认跟随 summary");
     assert.deepEqual(put.json.assignments.workshop, { providerId: "primary", model: "stage-a" });
     assert.equal(put.json.baseUrl, "http://127.0.0.1:4101/v1");
     assert.equal(put.json.stageModel, "stage-a");
@@ -84,6 +85,7 @@ test("多供应商 ① 设置 v2：多实例保存 / 回读 / 校验 / 密钥不
       assert.equal(legacy.providers[0]!.id, "openai-compatible");
       assert.equal(legacy.providers[0]!.baseUrl, "http://legacy.test/v1");
       assert.equal(legacy.assignments.stage.model, "m-old");
+      assert.deepEqual(legacy.assignments.assist, legacy.assignments.summary, "旧扁平配置 assist 跟随 summary");
       assert.notEqual(legacy.apiKey, "old-should-not-be-read", "旧 stored apiKey 必须被忽略");
       saveModelSettings(repo2, { temperature: 0.6 });
       const row2 = db2.prepare("SELECT value_json FROM settings WHERE key = 'model'").get() as { value_json: string };
@@ -117,6 +119,7 @@ test("多供应商 ② 任务级路由（stage / scribe / summary）+ 自定义�
       let content = "{}";
       const sys = String(body.messages?.[0]?.content || "");
       if (sys.includes("场记")) content = JSON.stringify({ operations: [] });
+      else if (sys.includes("导演助理")) content = JSON.stringify({ options: [{ text: "观察四周", cost: "耗费时间" }, { text: "追问同伴", cost: "可能暴露意图" }] });
       else if (sys.includes("摘要员") || sys.includes("摘要")) content = "场记摘要文本";
       else content = JSON.stringify({ blocks: [{ kind: "narration", text: "来自" + name + "。" }] });
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -137,6 +140,7 @@ test("多供应商 ② 任务级路由（stage / scribe / summary）+ 自定义�
         stage: { providerId: "p1", model: "stage-a" },
         scribe: { providerId: "p2", model: "scribe-b" },
         summary: { providerId: "p2", model: "sum-b" },
+        assist: { providerId: "p1", model: "assist-a" },
       },
       providerApiKeys: { p1: "unit-test-key-a", p2: "unit-test-key-b" },
     });
@@ -165,6 +169,11 @@ test("多供应商 ② 任务级路由（stage / scribe / summary）+ 自定义�
     const scribe = await llm.performScribe!({ script: d.meta, scene: d.scenes![0]!, state: repo.stateAt(created.branchId), characterNames: baseStageReq.characterNames, turnText: "正文", allowedOps: [] as unknown as string[] });
     assert.deepEqual(scribe.operations as unknown as { operations: unknown[] }, { operations: [] });
     assert.equal(hitsB.length, 2); assert.equal(hitsB[1].model, "scribe-b");
+    // assist（行动建议 / 收尾 / 评审 / 草案）独立路由 -> provider 甲 assist-a，不占用 summary 的 provider 乙
+    const sug = await llm.performSuggestions!({ script: d.meta, scene: d.scenes![0]!, playerName: "林砚", playerGoals: [], playerInventory: [], knownFacts: [], openThreads: [], castNames: [], recent: [] });
+    assert.equal(sug.options.length, 2);
+    assert.equal(hitsA.length, 2); assert.equal(hitsA[1].model, "assist-a");
+    assert.equal(hitsB.length, 2);
     // 连接测试按 providerId 走对应 mock /models
     const tested = await testModelConnection(repo, { providerId: "p2" });
     assert.equal(tested.ok, true); assert.deepEqual(tested.models, ["scribe-b", "sum-b"]);

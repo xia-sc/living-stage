@@ -140,6 +140,9 @@ function normalizeAssignments(raw: unknown, providers: ProviderSettings[], fallb
     throw new ModelSettingsError("缺少 assignments." + field);
   };
   const out: ModelAssignments = { stage: pick("stage"), scribe: pick("scribe"), summary: pick("summary") };
+  if (o.assist !== undefined && o.assist !== null && o.assist !== "") out.assist = normalizeAssignment(o.assist, providers, "assist");
+  else if (fallback?.assist) out.assist = normalizeAssignment(fallback.assist, providers, "assist");
+  else out.assist = { ...out.summary };
   if (o.workshop !== undefined && o.workshop !== null && o.workshop !== "") out.workshop = normalizeAssignment(o.workshop, providers, "workshop");
   else if (o.workshop === undefined && fallback?.workshop) out.workshop = normalizeAssignment(fallback.workshop, providers, "workshop");
   return out;
@@ -211,6 +214,9 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       return { providerId: pid, model };
     };
     assignments = { stage: getAssign("stage", fallbackModel.stage), scribe: getAssign("scribe", fallbackModel.scribe), summary: getAssign("summary", fallbackModel.summary) };
+    const aa = rawAssign.assist as Record<string, unknown> | undefined;
+    if (aa && typeof aa.providerId === "string" && providersStored.some(p => p.id === aa.providerId) && typeof aa.model === "string" && aa.model.trim()) assignments.assist = { providerId: aa.providerId, model: aa.model.trim() };
+    else assignments.assist = { ...assignments.summary };
     const wa = rawAssign.workshop as Record<string, unknown> | undefined;
     if (wa && typeof wa.providerId === "string" && providersStored.some(p => p.id === wa.providerId) && typeof wa.model === "string" && wa.model.trim()) assignments.workshop = { providerId: wa.providerId, model: wa.model.trim() };
     activeProviderId = activeProviderIdOrDefault(raw, providersStored);
@@ -235,6 +241,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       scribe: { providerId: DEFAULT_PROVIDER_ID, model: pickModel("scribeModel", "LIVING_STAGE_SCRIBE_MODEL", LEGACY_DEFAULTS.scribeModel) },
       summary: { providerId: DEFAULT_PROVIDER_ID, model: pickModel("summaryModel", "LIVING_STAGE_SUMMARY_MODEL", LEGACY_DEFAULTS.summaryModel) },
     };
+    assignments.assist = { ...assignments.summary };
     const tempStored = Number(raw.temperature);
     const envTemp = Number(envValue(env, "LIVING_STAGE_TEMPERATURE"));
     const maxRaw = raw.maxTokens !== undefined ? raw.maxTokens : envValue(env, "LIVING_STAGE_MAX_TOKENS");

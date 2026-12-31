@@ -1,4 +1,4 @@
-// 多供应商路由适配器：按任务档位（stage / scribe / summary / workshop）选择 provider + model，然后调用对应驱动。
+// 多供应商路由适配器：按任务档位（stage / scribe / summary / assist / workshop）选择 provider + model，然后调用对应驱动。
 import { createLlmAdapter, type LlmTask, type LlmTransport, type LlmTransportCall, type LLMAdapter } from "../llm.ts";
 import { createProviderDriver } from "./registry.ts";
 import type { ProviderChatResult, ProviderDriver, ResolvedModelConfig, ResolvedProviderSettings } from "./types.ts";
@@ -24,7 +24,9 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
   const resolveTask = (task: LlmTask, override?: string): { provider: ResolvedProviderSettings; model: string } => {
     const assignment = task === "workshop"
       ? (config.assignments.workshop ?? config.assignments.summary)
-      : config.assignments[task];
+      : task === "assist"
+        ? (config.assignments.assist ?? config.assignments.summary)
+        : config.assignments[task];
     const provider = byId.get(assignment.providerId) || byId.get(config.activeProviderId) || config.providers[0];
     if (!provider) throw new Error("未配置模型供应商");
     const model = override && override.trim() ? override.trim() : assignment.model;

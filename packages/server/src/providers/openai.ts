@@ -6,6 +6,8 @@ export interface OpenAIConfig {
   baseUrl: string; apiKey: string;
   stageModel: string; scribeModel: string;
   summaryModel?: string;
+  /** 建议 / 收尾 / 评审 / 草案模型；省略时回退 summaryModel */
+  assistModel?: string;
   temperature?: number; timeoutMs?: number;
   /** M2-3 成本配置：max_tokens（0 不传）与 reasoning_effort（仅 low/medium/high 时传） */
   maxTokens?: number;
