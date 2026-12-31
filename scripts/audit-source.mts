@@ -1,9 +1,10 @@
 // 来源重合审计：对比本仓库与外部的 SillyTavern 仓库文本，发现长行与 token n-gram 逐字/近逐字复用。
 // 用法：node scripts/audit-source.mts <SillyTavern 路径>
 // 说明：启发式检查，不能证明思想层面的独立创作；命中项需人工判断后重写或说明。
-// 扫描范围：本仓库文本文件（排除锁文件与 docs/audit）；ST 的 public/scripts、public/locales、public/css、public/lib、src、default、tests。
+// 扫描范围：本仓库被 Git 跟踪的文本文件（排除锁文件）；ST 的 public/scripts、public/locales、public/css、public/lib、src、default、tests。
 // 二进制文件与超过 MAX_FILE_BYTES 的超大文件安全跳过并在结果中计数；只读，不写任何文件。
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join, extname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,11 +37,10 @@ function readSafe(f: string): string {
   } catch { return ""; }
 }
 
-// 本仓库候选文件（排除锁文件与 docs/audit 自身，避免审计报告里的引用被误报）
-const ourFiles: string[] = [];
-walk(root, ourFiles);
+// 本仓库候选文件（仅 Git 跟踪文件，天然排除本地私有 / 构建 / 依赖目录）
 const ourRel = (f: string): string => relative(root, f).replace(/\\/g, "/");
-const ours = ourFiles.filter(f => { const r = ourRel(f); return r !== "package-lock.json" && !r.startsWith("internal-docs/audit/"); });
+const ourFiles: string[] = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean).map(f => join(root, f)).filter(f => { try { return statSync(f).isFile(); } catch { return false; } });
+const ours = ourFiles.filter(f => ourRel(f) !== "package-lock.json");
 
 // ST 候选文件：覆盖源码、界面文案、样式、示例内容/预设与测试
 const ST_DIRS = ["public/scripts", "public/locales", "public/css", "public/lib", "src", "default", "tests"];

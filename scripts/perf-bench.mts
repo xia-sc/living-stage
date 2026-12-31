@@ -1,5 +1,5 @@
 // 真实模型性能基准（默认不联网；需显式 --real 或 PERF_REAL=1）：
-//   npm run perf:bench -- --real [--model deepseek/deepseek-flash] [--scenarios turn,strict,suggestions,summary,wrap-hint,end-scene,end-scene-mid,workshop,workshop-arc] [--out internal-docs/audit/perf-YYYYMMDD.md]
+//   npm run perf:bench -- --real [--model deepseek/deepseek-flash] [--scenarios turn,strict,suggestions,summary,wrap-hint,end-scene,end-scene-mid,workshop,workshop-arc] [--out perf-YYYYMMDD.md]
 // 使用内存 SQLite，不修改 data/；输出 Markdown 表便于对比优化前后。
 import { writeFileSync } from "node:fs";
 import type { Server } from "node:http";

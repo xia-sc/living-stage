@@ -221,7 +221,7 @@ npm run perf:bench -- --real --scenarios turn,strict,end-scene
 npm run perf:workshop-matrix -- --real --stage m1
 ```
 
-基准默认拒绝联网、使用内存 SQLite，不写入 `data/`；只有显式传入 `--real`（或设置 `PERF_REAL=1`）才会调用真实模型。实测记录与优化结论保存在本地 `internal-docs/` 目录（不随开源仓库发布）。
+基准默认拒绝联网、使用内存 SQLite，不写入 `data/`；只有显式传入 `--real`（或设置 `PERF_REAL=1`）才会调用真实模型。实测记录与优化结论不随开源仓库发布。
 
 ### 环境变量
 
@@ -250,7 +250,6 @@ skills/
 scripts/                 验收、性能基准、模型矩阵、外部 Agent CLI、安装器等脚本
 tests/                   node:test 测试（引擎 / 服务端 / HTTP API / 各功能集成）
 docs/                    公开文档（外部 Agent 写剧本指南、界面中英文对照表）
-internal-docs/           本地设计与审计文档（已 gitignore，不随开源发布）
 design/                  原型与截图
 data/                    本机 SQLite 数据库与运行时数据（不入库）
 ```
@@ -268,7 +267,7 @@ data/                    本机 SQLite 数据库与运行时数据（不入库�
 - [CHANGELOG.md](CHANGELOG.md) — 变更记录
 - [design/prototype/](design/prototype/) — UI 原型、运行流程图与截图
 
-> 详细设计方案、路线图、审计报告与性能实测记录保存在本地 `internal-docs/` 目录，不随开源仓库发布。
+> 详细设计方案、路线图、审计报告与性能实测记录不随开源仓库发布。
 
 ---
 
