@@ -2,6 +2,11 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · AGENTS 精简 + README 界面预览
+
+- `AGENTS.md` 删除「文档与记录」及已完成的逐功能记录，仅保留版权红线、技术约束与验证命令。
+- `README.md` 增加「界面预览」截图区（剧本库、舞台、行动建议 / 我的视角、动态章节导演、AI 剧本工坊），并移除私有文档链接、修正目录结构中的 docs 说明。
+
 ## 2026-12-31 · ROADMAP 迁入 internal-docs
 
 - 将 `ROADMAP.md` 迁至 `internal-docs/ROADMAP.md`（已在 `.gitignore` 覆盖范围内），从 Git 跟踪移除；README 文档区移除路线图链接并更新说明；其内部路径引用同步指向 `internal-docs/`。

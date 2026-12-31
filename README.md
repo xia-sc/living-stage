@@ -36,6 +36,24 @@
 
 ---
 
+## 界面预览
+
+<p align="center">
+  <img src="design/prototype/shots/m2-library-mode-1440.png" alt="剧本库首页" width="49%">
+  <img src="design/prototype/shots/m3-atmosphere-stage-1440.png" alt="舞台演出与状态栏" width="49%">
+</p>
+<p align="center">
+  <img src="design/prototype/shots/m3-suggestions-1440.png" alt="每轮行动建议与我的视角" width="49%">
+  <img src="design/prototype/shots/m3-director-drafts-1440.png" alt="动态章节导演草案" width="49%">
+</p>
+<p align="center">
+  <img src="design/prototype/shots/m4-workshop-result-1440.png" alt="AI 剧本工坊：可编辑种子卡与隐藏真相" width="66%">
+</p>
+
+> 截图来自本机演示剧本与脚本化 / 真实模型测试；界面支持中文 / English 与夜幕 / 纸页双主题。
+
+---
+
 ## 功能介绍
 
 ### 1. 舞台与核心玩法
@@ -201,7 +219,7 @@ npm run perf:bench -- --real --scenarios turn,strict,end-scene
 npm run perf:workshop-matrix -- --real --stage m1
 ```
 
-基准默认拒绝联网、使用内存 SQLite，不写入 `data/`；只有显式传入 `--real`（或设置 `PERF_REAL=1`）才会调用真实模型。实测记录与优化结论见 [internal-docs/audit/](internal-docs/audit/) 与 [internal-docs/PERF-PLAN.md](internal-docs/PERF-PLAN.md)。
+基准默认拒绝联网、使用内存 SQLite，不写入 `data/`；只有显式传入 `--real`（或设置 `PERF_REAL=1`）才会调用真实模型。实测记录与优化结论保存在本地 `internal-docs/` 目录（不随开源仓库发布）。
 
 ### 环境变量
 
@@ -229,7 +247,8 @@ skills/
   living-stage-author/  外部 Agent 写作 Skill 与参考（craft 指南、Authoring Draft 规范、示例）
 scripts/                 验收、性能基准、模型矩阵、外部 Agent CLI、安装器等脚本
 tests/                   node:test 测试（引擎 / 服务端 / HTTP API / 各功能集成）
-docs/                    设计方案、工坊与 Authoring 文档、性能规划、审计与实测记录
+docs/                    公开文档（外部 Agent 写剧本指南、界面中英文对照表）
+internal-docs/           本地设计与审计文档（已 gitignore，不随开源发布）
 design/                  原型与截图
 data/                    本机 SQLite 数据库与运行时数据（不入库）
 ```
