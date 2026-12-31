@@ -1354,4 +1354,5 @@ export const EN_MESSAGES: Record<string, string> = {
   "保留夜幕 / 纸页双主题；默认夜幕，选择保存在本机浏览器。": "Two themes are kept: Night / Paper; Night is the default and the choice is saved in this browser.",
   "行动建议：每轮结束后给出 2–3 个带代价的可选行动；生成失败不影响正回合，关闭后不再请求 / 显示。": "Action suggestions: after each turn, offer 2–3 optional actions with costs; failures never affect the real turn, and when off nothing is requested or shown.",
   "仅在设置了「我的角色」且本场未结束时生效；开关保存在本机浏览器。": "Only applies when My Character is set and the scene is not finished; the toggle is saved in this browser.",
+  "生成模型（可选）与 AI 剧本工坊第 1 步共享：抽卡与重抽都会使用这个模型；留空沿用摘要档位模型，只影响工坊调用。": "The optional generation model is shared with Step 1 of the AI Script Workshop: draws and redraws use this model; leave empty to use the summary-tier model. It only affects workshop calls.",
 };

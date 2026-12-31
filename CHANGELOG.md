@@ -2,6 +2,12 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 工坊「生成模型（可选）」无法选择 & 复制到统一设置
+
+- **现象**：AI 剧本工坊第 1 步「生成模型（可选）」输入框点开没有可选模型；该配置也只能在工坊填写。
+- **根因**：datalist 选项只取 `api.getSettings()` 的三档模型去重结果（三档常是同一个模型 → 只有 1 个选项，未加载前为空）；且预置模型列表 `MODEL_OPTIONS` 私有在 `App.tsx`，工坊未共用。
+- **修法**：新增 `packages/web/src/models.ts`：统一 `MODEL_SUGGESTIONS`（5 个预置模型）、`suggestedModels(extra)` 合并去重、`readStoredWorkshopModel / writeStoredWorkshopModel`（`localStorage["lsp-workshop-model"]` + `lsp-workshop-model-change` 事件）。工坊 Step 1 datalist 初始即有 5 个预置模型并合并三档模型与已存值，设置弹层「模型与网关」新增同名字段（与摘要档位下方的说明）共享同一存储与保存流程；两处监听事件实时同步。`App.tsx` 的模型下拉也改用同一 `MODEL_SUGGESTIONS`。`i18n-en.ts` / glossary / AGENTS 同步；`npm test` / `typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 设置 → 用户档案：导出携带 checkbox 排版错位
 
 - **现象**：设置弹层「用户档案」Tab 里「导出剧本包时携带用户档案…」一行 checkbox 被拉得很宽、文字被挤窄，排版异常。

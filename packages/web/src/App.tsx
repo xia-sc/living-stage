@@ -16,6 +16,7 @@ import { startAmbient } from "./ambient.ts";
 import { AddCharacterModal, BranchReplayModal, EndSceneModal, EventsPanel, RegenerateModal, ScriptEditorModal, TurnEditModal } from "./manage.tsx";
 import { Workshop } from "./workshop.tsx";
 import { SPRITE } from "./sprite.ts";
+import { MODEL_SUGGESTIONS, WORKSHOP_MODEL_EVENT, readStoredWorkshopModel, suggestedModels, writeStoredWorkshopModel } from "./models.ts";
 import type { CharacterSnapshot, ConnectionTestResult, InnerMonologue, ModelSettingsPublic, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
@@ -27,7 +28,7 @@ const LIFECYCLE_LABEL: Record<string, string> = { archived: "已归档", active:
 const KIND_LABEL: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", advanceThread: "线索", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "移除状况", addItem: "携带", removeItem: "移除物品", setRelationship: "关系", introduceCharacter: "新人物" };
 /** 不可逆操作（server 端 invertOperations 为空）：UI 不允许单条 / 全部撤销，避免必然 400。 */
 const IRREVERSIBLE_KINDS = new Set(["introduceCharacter", "addLocation"]);
-const MODEL_OPTIONS = ["auto/deepseek-v4.1-flash-1214", "commandcode/deepseek/deepseek-v4.1-flash", "deepseek/deepseek-flash", "opencode-go/deepseek-v4.1-flash", "openkodo/deepseek-v4.1-flash-1214"];
+const MODEL_OPTIONS = MODEL_SUGGESTIONS;
 const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>, playerId?: string): string => speaker === "director" ? __t("导演指令") : speaker === "narrator" ? __t("旁白") : speaker === playerId ? __t("我 · ") + (names.get(speaker)?.name || speaker) : __t("扮演 ") + (names.get(speaker)?.name || speaker);
 
 function formatValue(v: unknown): string {
@@ -137,6 +138,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [strict, setStrict] = useState(false);
   const [strictLoaded, setStrictLoaded] = useState(false);
+  const [workshopModel, setWorkshopModel] = useState(() => readStoredWorkshopModel());
   const [personaLoaded, setPersonaLoaded] = useState(false);
   const [personaSaving, setPersonaSaving] = useState(false);
   const [personaError, setPersonaError] = useState("");
@@ -149,19 +151,22 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
     api.getPersona().then((r) => { setPersona(r || {}); try { setCarryPersona(localStorage.getItem("lsp-package-persona") === "on"); } catch { /* ignore */ } setPersonaLoaded(true); })
       .catch((e: Error) => { setPersonaError(__t("读取用户档案失败：") + e.message); setPersonaLoaded(true); });
+    const syncWorkshopModel = () => setWorkshopModel(readStoredWorkshopModel());
+    window.addEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
+    return () => window.removeEventListener(WORKSHOP_MODEL_EVENT, syncWorkshopModel);
   }, []);
   async function toggleStrict(enabled: boolean) {
     setStrict(enabled); setStrictLoaded(true);
     try { const r = await api.saveStrict(enabled); setStrict(!!r.enabled); showToast(r.enabled ? __t("严格知识模式已开启（按角色分别调用；成本更高）") : __t("严格知识模式已关闭")); }
     catch (e) { setStrict(!enabled); showToast(__t("切换严格知识模式失败：") + (e as Error).message); }
   }
-  const optionsFor = (cur: string) => Array.from(new Set([...MODEL_OPTIONS, cur].filter(Boolean)));
+  const optionsFor = (cur: string) => suggestedModels([cur]);
   async function save() {
     setSaving(true); setError("");
     try {
       const patch: Record<string, unknown> = { baseUrl, stageModel, scribeModel, summaryModel, maxTokens, reasoning };
       if (apiKey.trim()) patch.apiKey = apiKey.trim();
-      await api.saveSettings(patch); showToast(__t("模型配置已保存到本机")); onClose();
+      await api.saveSettings(patch); writeStoredWorkshopModel(workshopModel); showToast(__t("模型配置已保存到本机")); onClose();
     } catch (e) { setError(__t("保存失败：") + (e as Error).message); } finally { setSaving(false); }
   }
   async function test() {
@@ -216,6 +221,8 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
             <div className="tier-row"><span className="tier-name">{__t("主演出")}<small>{__t("质量优先")}</small></span><select className="input" aria-label={__t("主演出模型")} value={stageModel} onChange={(e) => setStageModel(e.target.value)}>{optionsFor(stageModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
             <div className="tier-row"><span className="tier-name">{__t("场记")}<small>{__t("便宜 / 快")}</small></span><select className="input" aria-label={__t("场记模型")} value={scribeModel} onChange={(e) => setScribeModel(e.target.value)}>{optionsFor(scribeModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
             <div className="tier-row"><span className="tier-name">{__t("摘要")}<small>{__t("场末 / 章末")}</small></span><select className="input" aria-label={__t("摘要模型")} value={summaryModel} onChange={(e) => setSummaryModel(e.target.value)}>{optionsFor(summaryModel).map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+            <div className="tier-row"><span className="tier-name">{__t("生成模型（可选）")}<small>{__t("AI 工坊")}</small></span><input className="input" list="settings-ws-model-options" maxLength={200} aria-label={__t("生成模型（可选）")} placeholder={__t("留空使用摘要档位模型")} value={workshopModel} spellCheck={false} autoComplete="off" onChange={(e) => setWorkshopModel(e.target.value)} /><datalist id="settings-ws-model-options">{suggestedModels([summaryModel, stageModel, scribeModel, workshopModel]).map(m => <option key={m} value={m} />)}</datalist></div>
+            <div className="help">{__t("生成模型（可选）与 AI 剧本工坊第 1 步共享：抽卡与重抽都会使用这个模型；留空沿用摘要档位模型，只影响工坊调用。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>

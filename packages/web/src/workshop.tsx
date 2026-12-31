@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t as __t } from "./i18n.ts";
 import { workshopDrawStream, workshopRedraw, workshopValidate, workshopPublish, isAbortError, useApi } from "./api.ts";
+import { readStoredWorkshopModel, suggestedModels, writeStoredWorkshopModel, WORKSHOP_MODEL_EVENT } from "./models.ts";
 import type {
   WorkshopDraft, WorkshopSeed, WorkshopPublicDraft, WorkshopCastDraft, WorkshopSection, WorkshopValidationResult,
   WorkshopPublishResult, WorkshopChecks, WorkshopChapterDraft, WorkshopSceneDraft, WorkshopBeat, WorkshopArcStage,
@@ -11,7 +12,6 @@ import type {
 const DRAFTS_KEY = "lsp-workshop-drafts";
 const CUSTOM_GENRES_KEY = "lsp-workshop-custom-genres";
 const CUSTOM_TONES_KEY = "lsp-workshop-custom-tones";
-const MODEL_STORAGE_KEY = "lsp-workshop-model";
 const MAX_SAVED = 3;
 const MAX_PREVIOUS = 3;
 const MAX_CUSTOM_OPTIONS = 12;
@@ -505,8 +505,9 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
   const api = useApi();
   const [step, setStep] = useState(1);
   const [seed, setSeed] = useState<WorkshopSeed>(() => emptySeed());
-  const [modelChoice, setModelChoice] = useState<string>(() => { try { return localStorage.getItem(MODEL_STORAGE_KEY) || ""; } catch { return ""; } });
-  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [modelChoice, setModelChoice] = useState<string>(() => readStoredWorkshopModel());
+  const [modelOptions, setModelOptions] = useState<string[]>(() => suggestedModels([]));
+  const [defaultSummaryModel, setDefaultSummaryModel] = useState("");
   const [personaName, setPersonaName] = useState("");
   const [customGenres, setCustomGenres] = useState<string[]>(() => loadCustomOptions(CUSTOM_GENRES_KEY));
   const [customTones, setCustomTones] = useState<string[]>(() => loadCustomOptions(CUSTOM_TONES_KEY));
@@ -572,13 +573,21 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
   // 读取当前模型设置：作为生成模型输入框的建议列表（不发起真实模型请求）；读取用户档案名字用于 {{USER}} 占位符提示。
   useEffect(() => {
     let alive = true;
-    api.getSettings().then(s => { if (!alive) return; const opts = [s.summaryModel, s.stageModel, s.scribeModel].filter((x): x is string => !!x && !!x.trim()); setModelOptions([...new Set(opts)]); }).catch(() => { /* ignore */ });
+    api.getSettings().then(s => {
+      if (!alive) return;
+      setDefaultSummaryModel((s.summaryModel || "").trim());
+      setModelOptions(suggestedModels([s.summaryModel, s.stageModel, s.scribeModel, readStoredWorkshopModel()]));
+    }).catch(() => { /* ignore */ });
     api.getPersona().then(p => { if (alive) setPersonaName((p.name || "").trim()); }).catch(() => { /* ignore */ });
-    return () => { alive = false; };
+    const syncModel = () => setModelChoice(readStoredWorkshopModel());
+    window.addEventListener(WORKSHOP_MODEL_EVENT, syncModel);
+    window.addEventListener("storage", syncModel);
+    return () => { alive = false; window.removeEventListener(WORKSHOP_MODEL_EVENT, syncModel); window.removeEventListener("storage", syncModel); };
   }, [api]);
-  function changeModel(v: string) { setModelChoice(v); try { if (v.trim()) localStorage.setItem(MODEL_STORAGE_KEY, v.trim()); else localStorage.removeItem(MODEL_STORAGE_KEY); } catch { /* ignore */ } }
+  function changeModel(v: string) { setModelChoice(v); writeStoredWorkshopModel(v); }
   const chosenModel = modelChoice.trim() || undefined;
-  const defaultModel = modelOptions[0] || "";
+  const defaultModel = defaultSummaryModel || modelOptions[0] || "";
+  const modelList = suggestedModels([modelChoice, ...modelOptions]);
 
   function updateSeed(fn: (s: WorkshopSeed) => void) {
     setSeed(prev => { const next = clone(prev); fn(next); return next; });
@@ -839,7 +848,7 @@ export function Workshop({ onExit, onEnterScript, onCreateDemo, onCreateBlank, o
                 <label className="ws-field"><span>{__t("生成模型（可选）")}</span>
                   <input list="ws-model-options" value={modelChoice} maxLength={200} placeholder={defaultModel ? __t("留空使用摘要档位模型（{0}）", [defaultModel]) : __t("留空使用摘要档位模型")} aria-label={__t("生成模型（可选）")} onChange={(e) => changeModel(e.target.value)} />
                 </label>
-                <datalist id="ws-model-options">{modelOptions.map(m => <option key={m} value={m} />)}</datalist>
+                <datalist id="ws-model-options">{modelList.map(m => <option key={m} value={m} />)}</datalist>
                 <span className="ws-hint">{__t("抽卡与重抽都会使用这个模型；留空沿用模型设置里的摘要档位模型。只影响本次工坊调用。")}</span>
               </div>
               <div className="ws-actions">
