@@ -7,6 +7,7 @@ import type { Repo } from "./repo.ts";
 import { multiProviderAdapter } from "./providers/multi.ts";
 import { createProviderDriver } from "./providers/registry.ts";
 import type { ModelAssignment, ModelAssignments, ProviderProtocol, ProviderSettings, ResolvedModelConfig, ResolvedProviderSettings } from "./providers/types.ts";
+import { DEFAULT_BUDGET, MAX_CONTEXT_BUDGET, MIN_CONTEXT_BUDGET } from "../../engine/src/context.ts";
 
 export const DEFAULT_PROVIDER_ID = "openai-compatible";
 const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible", "anthropic", "gemini"];
@@ -14,6 +15,7 @@ const PROVIDER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 export interface ModelSettings extends ResolvedModelConfig {
   baseUrl: string; apiKey: string; stageModel: string; scribeModel: string; summaryModel: string;
+  contextBudget: number;
 }
 export interface PublicProviderSettings {
   id: string; label: string; protocol: ProviderProtocol; baseUrl: string; defaultModels?: string[]; jsonMode?: boolean; hasApiKey: boolean;
@@ -22,6 +24,7 @@ export interface PublicModelSettings {
   baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string;
   temperature: number; maxTokens: number; reasoning: string; hasApiKey: boolean;
   activeProviderId: string; providers: PublicProviderSettings[]; assignments: ModelAssignments;
+  contextBudget: number;
 }
 export class ModelSettingsError extends Error {
   constructor(message: string) { super(message); this.name = "ModelSettingsError"; }
@@ -151,6 +154,17 @@ function normalizeShared(raw: { temperature?: unknown; maxTokens?: unknown; reas
   if (raw.reasoning !== undefined) { const r = String(raw.reasoning || "").trim().toLowerCase(); reasoning = ["low", "medium", "high"].includes(r) ? r : ""; }
   return { temperature, maxTokens, reasoning };
 }
+function normalizeContextBudgetRead(raw: unknown, fallback: number): number {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(MIN_CONTEXT_BUDGET, Math.min(MAX_CONTEXT_BUDGET, Math.round(n)));
+}
+function validateContextBudget(raw: unknown): number {
+  const n = typeof raw === "number" || typeof raw === "string" ? Number(raw) : NaN;
+  if (!Number.isFinite(n) || n < MIN_CONTEXT_BUDGET || n > MAX_CONTEXT_BUDGET) throw new ModelSettingsError("contextBudget 需为 " + MIN_CONTEXT_BUDGET + "–" + MAX_CONTEXT_BUDGET + " 的数字");
+  return Math.round(n);
+}
 function providerStored(p: ProviderSettings): ProviderSettings {
   return { id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), ...(p.jsonMode ? { jsonMode: true } : {}) };
 }
@@ -170,6 +184,8 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
   let assignments: ModelAssignments;
   let shared: { temperature: number; maxTokens: number; reasoning: string };
   let activeProviderId: string;
+  const defaultContextBudget = normalizeContextBudgetRead(envValue(env, "LIVING_STAGE_CONTEXT_BUDGET"), DEFAULT_BUDGET.total);
+  let contextBudget: number;
   if (raw.version === 2 && Array.isArray(raw.providers) && (raw.providers as unknown[]).length) {
     providersStored = (raw.providers as Record<string, unknown>[]).map((o) => {
       const id = String(o.id || "").trim();
@@ -201,6 +217,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       maxTokens: numberOr(envValue(env, "LIVING_STAGE_MAX_TOKENS"), LEGACY_DEFAULTS.maxTokens),
       reasoning: String(envValue(env, "LIVING_STAGE_REASONING") || "").trim().toLowerCase(),
     });
+    contextBudget = normalizeContextBudgetRead(raw.contextBudget, defaultContextBudget);
   } else {
     // 兼容旧版扁平 model settings（不读取旧 apiKey；只在读取时归一，不写库）
     const legacyBase = typeof raw.baseUrl === "string" && raw.baseUrl.trim() ? raw.baseUrl.trim() : (envValue(env, "BASE_URL") || LEGACY_DEFAULTS.baseUrl);
@@ -229,6 +246,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       reasoning: ["low", "medium", "high"].includes(reasoning) ? reasoning : "",
     };
     activeProviderId = DEFAULT_PROVIDER_ID;
+    contextBudget = normalizeContextBudgetRead(raw.contextBudget, defaultContextBudget);
   }
   const resolvedProviders: ResolvedProviderSettings[] = providersStored.map(p => ({ ...p, apiKey: resolveApiKey(repo, env, p.id) }));
   const active = resolvedProviders.find(p => p.id === activeProviderId) || resolvedProviders[0]!;
@@ -239,6 +257,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
     temperature: shared.temperature,
     maxTokens: shared.maxTokens,
     reasoning: shared.reasoning,
+    contextBudget,
     baseUrl: active.baseUrl,
     apiKey: active.apiKey,
     stageModel: assignments.stage.model,
@@ -257,6 +276,7 @@ export function publicSettings(s: ModelSettings): PublicModelSettings {
   return {
     baseUrl: s.baseUrl, stageModel: s.stageModel, scribeModel: s.scribeModel, summaryModel: s.summaryModel,
     temperature: s.temperature, maxTokens: s.maxTokens, reasoning: s.reasoning, hasApiKey: !!s.apiKey,
+    contextBudget: s.contextBudget,
     activeProviderId: s.activeProviderId,
     providers: s.providers.map(p => ({
       id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, hasApiKey: !!p.apiKey,
@@ -277,6 +297,8 @@ export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): M
   let assignments: ModelAssignments = JSON.parse(JSON.stringify(cur.assignments)) as ModelAssignments;
   let activeProviderId = cur.activeProviderId;
   let shared = { temperature: cur.temperature, maxTokens: cur.maxTokens, reasoning: cur.reasoning };
+  let contextBudget = cur.contextBudget;
+  if (patch.contextBudget !== undefined) contextBudget = validateContextBudget(patch.contextBudget);
   const isV2 = patch.version === 2 || Array.isArray(patch.providers) || (patch.assignments !== undefined && typeof patch.assignments === "object" && patch.assignments !== null);
   if (isV2) {
     if (patch.providers !== undefined) providers = normalizeProviders(patch.providers);
@@ -312,10 +334,17 @@ export function saveModelSettings(repo: Repo, patch: Record<string, unknown>): M
   }
   const toStore = {
     version: 2, activeProviderId, providers: providers.map(providerStored), assignments,
-    temperature: shared.temperature, maxTokens: shared.maxTokens, reasoning: shared.reasoning,
+    temperature: shared.temperature, maxTokens: shared.maxTokens, reasoning: shared.reasoning, contextBudget,
   };
   repo.setSetting("model", toStore);
   return getModelSettings(repo);
+}
+
+/** 读取持久化的上下文总预算（不解析供应商密钥；无配置时读 env 或回退 3500）。 */
+export function getContextBudget(repo: Repo): number {
+  const raw = (repo.getSetting("model") || {}) as Record<string, unknown>;
+  const env = readDotEnvLocal();
+  return normalizeContextBudgetRead(raw.contextBudget, normalizeContextBudgetRead(envValue(env, "LIVING_STAGE_CONTEXT_BUDGET"), DEFAULT_BUDGET.total));
 }
 
 export function makeLlm(repo: Repo): LLMAdapter {

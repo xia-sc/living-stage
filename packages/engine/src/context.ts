@@ -20,6 +20,11 @@ export const DEFAULT_BUDGET: Budget = {
   recent: 1200, summary: 300, lore: 500, total: 3500,
 };
 
+/** 可配置上下文预算范围与推荐档位（总量；分项按 budgetForTotal 等比缩放）。 */
+export const MIN_CONTEXT_BUDGET = 1500;
+export const MAX_CONTEXT_BUDGET = 64000;
+export const CONTEXT_BUDGET_PRESETS = [3500, 8000, 16000] as const;
+
 /** 粗略 token 估算：CJK（含 emoji 等非 BMP 码点）一字≈1 token，其余 4 字符≈1 token。 */
 export function estimateTokens(text: string): number {
   const s = String(text || "");
@@ -60,6 +65,33 @@ export interface BuiltContext {
 }
 
 export function budgetOf(b?: Partial<Budget>): Budget { return { ...DEFAULT_BUDGET, ...(b || {}) }; }
+
+/**
+ * 按总预算等比缩放各分项上限（供「上下文预算」档位 / 自定义总量使用）。
+ * 总预算为默认 3500 时原样返回 DEFAULT_BUDGET；其余总量按分项权重分摊，分项之和等于总量。
+ * maxCharacters 始终为 6（在场状态卡最多 6 人，规则不随预算放宽）。
+ */
+export function budgetForTotal(totalInput: number): Budget {
+  const n = Number(totalInput);
+  const total = Number.isFinite(n) ? Math.max(0, Math.round(n)) : DEFAULT_BUDGET.total;
+  if (total === DEFAULT_BUDGET.total) return { ...DEFAULT_BUDGET };
+  const baseSum = DEFAULT_BUDGET.rules + DEFAULT_BUDGET.scene + DEFAULT_BUDGET.states + DEFAULT_BUDGET.threads + DEFAULT_BUDGET.recent + DEFAULT_BUDGET.summary + DEFAULT_BUDGET.lore;
+  const factor = total / baseSum;
+  const scale = total / DEFAULT_BUDGET.total;
+  const rules = Math.max(20, Math.round(DEFAULT_BUDGET.rules * factor));
+  const scene = Math.max(20, Math.round(DEFAULT_BUDGET.scene * factor));
+  const states = Math.max(40, Math.round(DEFAULT_BUDGET.states * factor));
+  const threads = Math.max(10, Math.round(DEFAULT_BUDGET.threads * factor));
+  const summary = Math.max(20, Math.round(DEFAULT_BUDGET.summary * factor));
+  const lore = Math.max(20, Math.round(DEFAULT_BUDGET.lore * factor));
+  const recent = Math.max(60, total - rules - scene - states - threads - summary - lore);
+  return {
+    rules, scene, states, threads,
+    perCharacter: Math.max(40, Math.round(DEFAULT_BUDGET.perCharacter * scale)),
+    maxCharacters: DEFAULT_BUDGET.maxCharacters,
+    recent, summary, lore, total,
+  };
+}
 
 /** 用户档案 → 规则段中的一行（空档案返回空串；不设置时不改变任何既有上下文）。 */
 export function personaLineForContext(p?: UserPersona | null): string {

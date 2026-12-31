@@ -169,6 +169,7 @@ LIVING_STAGE_SUMMARY_MODEL=deepseek/deepseek-flash
 LIVING_STAGE_TEMPERATURE=0.8
 LIVING_STAGE_MAX_TOKENS=0
 LIVING_STAGE_REASONING=
+LIVING_STAGE_CONTEXT_BUDGET=3500
 ```
 
 也可以在界面顶栏「设置 → 模型与网关」里配置多个 OpenAI 兼容 / Anthropic / Gemini 供应商、主演出 / 场记 / 摘要 / 工坊任务的供应商与模型、`max_tokens`、推理强度与逐供应商连接测试；界面输入的 API key 只对当前进程生效、不写入数据库，持久保存请写入 `.env.local` 或环境变量。
@@ -238,6 +239,7 @@ npm run perf:workshop-matrix -- --real --stage m1
 | `LIVING_STAGE_PROVIDER_<ID>_API_KEY` | 其他自定义供应商（界面新增，ID 大写、非字母数字转 `_`）的密钥；也可用界面本次会话临时覆盖 |
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | 主演出 / 场记 / 摘要档位模型 |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | 输出上限（≤0 不传）与 `reasoning_effort`（low / medium / high） |
+| `LIVING_STAGE_CONTEXT_BUDGET` | 每轮动态故事上下文总预算（默认 3500；界面可选精简 3500 / 标准 8000 / 长上下文 16000 / 自定义 1500–64000） |
 | `LIVING_STAGE_LLM=scripted` | 使用脚本化假适配器（离线演示 / 自动化） |
 
 ---

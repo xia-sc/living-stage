@@ -1,6 +1,6 @@
 // 单轮演出引擎：编译上下文 → 主调用演出 → 场记提取 → 确定性校验 → 落库事件 + diff。
 import { diffOperations, hydrateState, type StateDiff, type WorldState } from "../../engine/src/state.ts";
-import { buildContext, retrieveLore, type Budget } from "../../engine/src/context.ts";
+import { buildContext, retrieveLore, budgetForTotal, budgetOf, DEFAULT_BUDGET, type Budget } from "../../engine/src/context.ts";
 import { validateOperations, validateStageBlocks, normalizeOperations, sanitizeModelOperations, type ValidationError } from "../../engine/src/validate.ts";
 import type { CharacterMeta, DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
@@ -9,6 +9,7 @@ import { generateSceneMemory } from "./summaries.ts";
 import { RepoNotFoundError, RepoConflictError, type Repo } from "./repo.ts";
 import { getPersona } from "./persona.ts";
 import { buildStrictCharacterSystem, getStrictMode } from "./strict.ts";
+import { getContextBudget } from "./settings.ts";
 
 export interface RunTurnInput {
   scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
@@ -133,8 +134,13 @@ export class TurnRunner {
     const mergedLore = [...constantLore, ...ftsHits.filter(e => !seenLore.has(e.id))];
     const retrievedLore = mergedLore.length ? mergedLore : retrieveLore(lore, scene, characterNames);
 
+    // ---- 上下文预算：未显式传入 input.budget 时读取设置里的 contextBudget；分项按 budgetForTotal 缩放 ----
+    const effectiveBudget: Budget = input.budget ? budgetOf(input.budget) : budgetForTotal(getContextBudget(this.repo));
     // ---- M2 自动压缩：本场未覆盖回合超过窗口时，把较早回合增量压成前情摘要；失败回退旧的最近原文裁剪，不影响本轮 ----
-    const RECENT_KEEP = 8; const UNCOVERED_LIMIT = 12;
+    // 压缩窗口随 recent 预算放大（默认 recent=1200 → keep 8 / limit 12），并设上限避免超大预算触发过长压缩调用
+    const recentScale = Math.max(1, effectiveBudget.recent / DEFAULT_BUDGET.recent);
+    const RECENT_KEEP = Math.min(48, Math.max(8, Math.round(8 * recentScale)));
+    const UNCOVERED_LIMIT = Math.min(72, Math.max(12, Math.round(12 * recentScale)));
     let memory = this.repo.getSceneMemory(scriptId, scene.id);
     const memTo0 = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
     if (memory && memTo0 && !usableSceneTurns.some(t => t.id === memTo0)) memory = null;
@@ -159,7 +165,7 @@ export class TurnRunner {
     const built = buildContext({
       script, chapter, scene, state, characters: state.characters, threads, recent,
       summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene), sceneMemory: memory?.text || undefined },
-      lore, retrievedLore, budget: input.budget, persona,
+      lore, retrievedLore, budget: effectiveBudget, persona,
     });
     // M3 建议 5：私密心声只在我的视角的主演出里作为「你心里知道」注入；不进入公开正文 / 场记 / 事件。
     const recentMonologues = playerId && input.playerView === true ? this.repo.listMonologues(scriptId, branchId, playerId).filter(m => m.sceneId === scene.id).slice(-3) : [];

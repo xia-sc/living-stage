@@ -27,6 +27,7 @@ export interface ModelSettingsPublic {
   baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string;
   temperature: number; maxTokens?: number; reasoning?: string; hasApiKey: boolean;
   activeProviderId: string; providers: PublicProviderSettings[]; assignments: ModelAssignments;
+  contextBudget?: number;
 }
 export interface UiPreferences { theme: "night" | "paper"; lang: "zh" | "en"; suggestions: boolean; postprocess: boolean; colors: boolean; packagePersona: boolean; workshopModel: string; workshopCustomGenres: string[]; workshopCustomTones: string[]; railWidth: number | null }
 export type AuthorInstallClient = "opencode" | "claude" | "cursor" | "dsh" | "magpie";

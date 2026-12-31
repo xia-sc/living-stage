@@ -1430,3 +1430,14 @@
 | 1430 | JSON 模式 | JSON mode |
 | 1431 | JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持 | JSON mode (experimental): adds response_format / responseMimeType to JSON-expecting calls; ignored for Anthropic; does not replace validation and some gateways may not support it |
 | 1440 | GitHub 仓库 | GitHub repository |
+| 1441 | 上下文预算 | Context budget |
+| 1442 | 档位 | Preset |
+| 1443 | 精简（3500 token） | Compact (3500 tokens) |
+| 1444 | 标准（8000 token） | Standard (8000 tokens) |
+| 1445 | 长上下文（16000 token） | Long context (16000 tokens) |
+| 1446 | 自定义 | Custom |
+| 1447 | 自定义上限 | Custom limit |
+| 1448 | 自定义上下文 token 上限 | Custom context token limit |
+| 1449 | 每轮注入的动态故事上下文上限（规则、场次卡、在场状态卡、未结线索、最近原文、摘要、设定检索）；各分项按比例缩放，切换后从下一回合生效。预算越大越连贯，但输入费用与延迟也越高；超长场次仍会自动压缩前情摘要。 | Per-turn cap for dynamic story context (rules, scene card, present character cards, open threads, recent turns, summaries, lore retrieval); sub-budgets scale proportionally and changes apply from the next turn. Larger budgets improve continuity but raise input cost and latency; long scenes still auto-compress into a scene memory summary. |
+| 1450 | 上下文预算需在 1500–64000 之间 | Context budget must be between 1500 and 64000 |
+| 1451 | 上下文预算档位 | Context budget preset |

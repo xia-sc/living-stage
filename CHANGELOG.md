@@ -2,6 +2,14 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 可配置上下文预算档位 / 自定义上限
+
+- **引擎**：新增 `MIN_CONTEXT_BUDGET=1500` / `MAX_CONTEXT_BUDGET=64000` / `CONTEXT_BUDGET_PRESETS` 与 `budgetForTotal(total)`（3500 返回默认分项；其他总量按权重等比缩放且分项之和等于总量；`maxCharacters` 固定 6）。
+- **设置**：model settings v2 新增 `contextBudget`（默认 3500；保存校验 1500–64000 非法 400；publicSettings 返回；未配置时读 env `LIVING_STAGE_CONTEXT_BUDGET` 或回退默认）。
+- **回合**：`TurnRunner` 未显式传 `input.budget` 时读取设置并传入；自动压缩窗口随 `recent` 预算缩放（默认 3500 仍 keep 8 / limit 12，上限 48 / 72），显式 `input.budget` 仍可覆盖。
+- **设置界面**：模型与网关 Tab 新增「上下文预算」档位（精简 3500 / 标准 8000 / 长上下文 16000 / 自定义 1500–64000）与说明；i18n / glossary 同步。
+- **测试**：新增 `tests/context-budget.test.mts`（分项缩放与注入量、设置持久化/校验/env 回退、TurnRunner 读取设置/显式覆盖/压缩窗口延后）；全量 187 项通过，`typecheck` / `build:web` 通过。
+
 ## 2026-12-31 · 顶栏 GitHub 链接
 
 - 首页与舞台顶栏的「设置」按钮旁新增 GitHub 仓库图标链接（新窗口打开 `https://github.com/xia-sc/living-stage`）；图标雪碧新增 `i-github`，文案走 `__t` 并同步 `i18n-en.ts` / `docs/i18n-glossary.md`。

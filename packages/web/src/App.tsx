@@ -143,6 +143,8 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [testingProvider, setTestingProvider] = useState("");
   const [maxTokens, setMaxTokens] = useState(0);
   const [reasoning, setReasoning] = useState("");
+  const [contextBudget, setContextBudget] = useState(3500);
+  const [budgetPreset, setBudgetPreset] = useState<"3500" | "8000" | "16000" | "custom">("3500");
   const [saving, setSaving] = useState(false);
   const [strict, setStrict] = useState(false);
   const [strictLoaded, setStrictLoaded] = useState(false);
@@ -168,7 +170,11 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       setAssignments(s.assignments || {
         stage: { providerId: firstId, model: s.stageModel }, scribe: { providerId: firstId, model: s.scribeModel }, summary: { providerId: firstId, model: s.summaryModel },
       });
-      setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? ""); setLoaded(true);
+      setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? "");
+      const cb = s.contextBudget ?? 3500;
+      setContextBudget(cb);
+      setBudgetPreset(cb === 3500 ? "3500" : cb === 8000 ? "8000" : cb === 16000 ? "16000" : "custom");
+      setLoaded(true);
     }).catch((e: Error) => setError(__t("读取设置失败：") + e.message));
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
     api.getPersona().then((r) => { setPersona(r || {}); setPersonaLoaded(true); })
@@ -223,6 +229,10 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   function setTier(task: "stage" | "scribe" | "summary", patch: Partial<ModelAssignment>) {
     setAssignments(prev => ({ ...prev, [task]: { ...prev[task], ...patch } }));
   }
+  function chooseBudgetPreset(v: "3500" | "8000" | "16000" | "custom") {
+    setBudgetPreset(v);
+    if (v !== "custom") setContextBudget(Number(v));
+  }
   function setWorkshopProvider(id: string) {
     setAssignments(prev => {
       if (!id) { const next = { ...prev }; delete next.workshop; return next; }
@@ -234,6 +244,9 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     ...(providers.find(p => p.id === providerId)?.defaultModels || []),
   ]);
   async function save() {
+    if (!Number.isFinite(contextBudget) || contextBudget < 1500 || contextBudget > 64000) {
+      setError(__t("上下文预算需在 1500–64000 之间")); return;
+    }
     setSaving(true); setError("");
     try {
       const providerApiKeys: Record<string, string> = {};
@@ -247,7 +260,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       const patch: Record<string, unknown> = {
         version: 2, activeProviderId,
         providers: providers.map(p => ({ id: p.id, label: p.label.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), jsonMode: !!p.jsonMode })),
-        assignments: cleanAssignments, maxTokens, reasoning,
+        assignments: cleanAssignments, maxTokens, reasoning, contextBudget,
         ...(Object.keys(providerApiKeys).length ? { providerApiKeys } : {}),
       };
       await api.saveSettings(patch); showToast(__t("模型配置已保存到本机")); onClose();
@@ -375,6 +388,21 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
             <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><select className="input" aria-label={__t("推理强度")} value={reasoning} onChange={(e) => setReasoning(e.target.value)}><option value="">{__t("默认（不传）")}</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
             <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。")}</div></div>
+          <div className="field"><span className="flabel">{__t("上下文预算")}</span>
+            <div className="tier-row model-assign">
+              <span className="tier-name">{__t("档位")}</span>
+              <select className="input" aria-label={__t("上下文预算档位")} value={budgetPreset} onChange={e => chooseBudgetPreset(e.target.value as "3500" | "8000" | "16000" | "custom")}>
+                <option value="3500">{__t("精简（3500 token）")}</option>
+                <option value="8000">{__t("标准（8000 token）")}</option>
+                <option value="16000">{__t("长上下文（16000 token）")}</option>
+                <option value="custom">{__t("自定义")}</option>
+              </select>
+            </div>
+            {budgetPreset === "custom" ? (
+              <div className="tier-row"><span className="tier-name">{__t("自定义上限")}<small>1500–64000</small></span><input className="input" type="number" min={1500} max={64000} step={500} aria-label={__t("自定义上下文 token 上限")} value={contextBudget} onChange={(e) => setContextBudget(e.target.value === "" ? 0 : Math.floor(Number(e.target.value) || 0))} /></div>
+            ) : null}
+            <div className="help">{__t("每轮注入的动态故事上下文上限（规则、场次卡、在场状态卡、未结线索、最近原文、摘要、设定检索）；各分项按比例缩放，切换后从下一回合生效。预算越大越连贯，但输入费用与延迟也越高；超长场次仍会自动压缩前情摘要。")}</div>
+          </div>
           <div className="field"><span className="flabel">{__t("严格知识模式（实验性）")}</span>
             <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label={__t("严格知识模式")} /><span>{__t("按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）")}</span></label>
             <div className="help">{__t("开启后主演出只写旁白与动作，各在场 NPC 的对白由各自的独立调用生成（约 1 次旁白 + 每角色 1 次 + 场记 1 次）；全局开关，存在本机 settings（不随剧本包导出）；关闭即回到原单次主演出。")}</div></div>

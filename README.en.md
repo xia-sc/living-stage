@@ -169,6 +169,7 @@ LIVING_STAGE_SUMMARY_MODEL=deepseek/deepseek-flash
 LIVING_STAGE_TEMPERATURE=0.8
 LIVING_STAGE_MAX_TOKENS=0
 LIVING_STAGE_REASONING=
+LIVING_STAGE_CONTEXT_BUDGET=3500
 ```
 
 You can also configure multiple OpenAI-compatible / Anthropic / Gemini providers, provider + model assignments for the stage / scribe / summary / workshop tasks, `max_tokens`, reasoning effort and per-provider connection tests under **Settings → Model & Gateway**. API keys entered in the UI apply only to the current process and are not written to the database; for persistence write them to `.env.local` or environment variables.
@@ -238,6 +239,7 @@ Benchmarks refuse network access by default and use in-memory SQLite, never writ
 | `LIVING_STAGE_PROVIDER_<ID>_API_KEY` | API key for other custom providers added in the UI (ID uppercased, non-alphanumerics → `_`); UI also supports session-only overrides |
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | Stage / scribe / summary model tiers |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | Output limit (≤0 omitted) and `reasoning_effort` (low / medium / high) |
+| `LIVING_STAGE_CONTEXT_BUDGET` | Per-turn dynamic story context budget (default 3500; UI presets Compact 3500 / Standard 8000 / Long context 16000 / custom 1500–64000) |
 | `LIVING_STAGE_LLM=scripted` | Use the scripted mock adapter (offline demo / automation) |
 
 ---
