@@ -191,10 +191,16 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   function updateProvider(id: string, patch: Partial<PublicProviderSettings>) {
     setProviders(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p));
   }
-  function addProvider() {
+  function addProvider(protocol: "openai-compatible" | "anthropic" | "gemini" = "openai-compatible") {
+    const baseId = protocol === "anthropic" ? "anthropic" : protocol === "gemini" ? "gemini" : "custom";
+    const baseLabel = protocol === "anthropic" ? __t("Anthropic") : protocol === "gemini" ? __t("Google Gemini") : __t("自定义网关");
+    const baseUrl = protocol === "anthropic" ? "https://api.anthropic.com" : protocol === "gemini" ? "https://generativelanguage.googleapis.com" : "http://127.0.0.1:8000/v1";
     setProviders(prev => {
-      let n = 1; while (prev.some(p => p.id === "custom-" + n)) n++;
-      return [...prev, { id: "custom-" + n, label: __t("自定义网关") + " " + n, protocol: "openai-compatible", baseUrl: "http://127.0.0.1:8000/v1", hasApiKey: false }];
+      let n = 1;
+      let id = baseId === "custom" ? "custom-" + n : baseId;
+      while (prev.some(p => p.id === id)) { n++; id = baseId === "custom" ? "custom-" + n : baseId + "-" + n; }
+      const label = baseId === "custom" ? baseLabel + " " + n : (n > 1 ? baseLabel + " " + n : baseLabel);
+      return [...prev, { id, label, protocol, baseUrl, hasApiKey: false }];
     });
   }
   function removeProvider(id: string) {
@@ -251,7 +257,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     setTestResults(prev => { const c = { ...prev }; delete c[p.id]; return c; });
     try {
       const apiKey = providerKeys[p.id]?.trim();
-      const r = await api.testModel({ providerId: p.id, baseUrl: p.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) });
+      const r = await api.testModel({ providerId: p.id, protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) });
       setTestResults(prev => ({ ...prev, [p.id]: r }));
     } catch (e) {
       setTestResults(prev => ({ ...prev, [p.id]: { ok: false, latencyMs: 0, models: [], message: (e as Error).message } }));
@@ -313,11 +319,11 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
           {error ? <div className="error-banner" role="alert">{error}</div> : null}
           <div className="field"><span className="flabel">{__t("供应商")}</span>
-            <div className="help">{__t("可配置多个 OpenAI 兼容网关；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
+            <div className="help">{__t("可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
             {providers.map(p => (
               <div className="provider-card" key={p.id}>
                 <div className="provider-head">
-                  <strong>{p.label || p.id}</strong><code>{p.id}</code>
+                  <strong>{p.label || p.id}</strong><code>{p.id}</code><code>{p.protocol}</code>
                   {p.id !== "openai-compatible" ? <button className="btn sm ghost" type="button" onClick={() => removeProvider(p.id)}>{__t("删除")}</button> : null}
                 </div>
                 <div className="tier-row"><span className="tier-name">{__t("名称")}</span><input className="input" aria-label={__t("供应商名称")} value={p.label} onChange={e => updateProvider(p.id, { label: e.target.value })} /></div>
@@ -329,8 +335,13 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                 </div>
               </div>
             ))}
-            <div style={{ marginTop: "8px" }}><button className="btn sm" type="button" onClick={addProvider}>{__t("新增供应商")}</button></div>
+            <div style={{ marginTop: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              <button className="btn sm" type="button" onClick={() => addProvider("openai-compatible")}>{__t("新增供应商")}</button>
+              <button className="btn sm" type="button" onClick={() => addProvider("anthropic")}>{__t("新增 Anthropic 供应商")}</button>
+              <button className="btn sm" type="button" onClick={() => addProvider("gemini")}>{__t("新增 Gemini 供应商")}</button>
+            </div>
             <div className="help">{__t("密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY）。")}</div>
+            <div className="help">{__t("Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("模型档位")}</span>
             {([

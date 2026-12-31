@@ -66,7 +66,7 @@ test("多供应商 ① 设置 v2：多实例保存 / 回读 / 校验 / 密钥不
     assert.equal(got.status, 200); assert.ok(!got.text.includes(secretA) && !got.text.includes(secretB));
     assert.equal(got.json.providers[0].hasApiKey, true);
     // 非法配置整批 400 且不改动已保存设置
-    const badProto = await call("PUT", "/api/settings/model", { version: 2, providers: [{ id: "x", protocol: "anthropic", baseUrl: "https://x.test/v1" }] });
+    const badProto = await call("PUT", "/api/settings/model", { version: 2, providers: [{ id: "x", protocol: "unknown-protocol", baseUrl: "https://x.test/v1" }] });
     assert.equal(badProto.status, 400);
     const badAssign = await call("PUT", "/api/settings/model", { version: 2, providers: [{ id: "x", protocol: "openai-compatible", baseUrl: "https://x.test/v1" }], assignments: { stage: { providerId: "missing", model: "m" }, scribe: { providerId: "x", model: "m" }, summary: { providerId: "x", model: "m" } } });
     assert.equal(badAssign.status, 400);
@@ -192,4 +192,45 @@ test("多供应商 ③ 单 provider 配置（多任务同供应商）仍按 Open
     assert.equal(r.blocks[0]!.text, "单供应商。");
     assert.equal(modelSeen, "only-stage"); assert.equal(authSeen, "Bearer unit-test-key-only");
   } finally { await closeServer(srv); db.close(); }
+});
+
+test("多供应商 ④ Anthropic / Gemini 协议配置 + 环境变量密钥 + 未保存供应商连接测试", async () => {
+  const db = openDatabase(":memory:"); const repo = new Repo(db);
+  try {
+    const cfg = saveModelSettings(repo, {
+      version: 2, activeProviderId: "anthropic",
+      providers: [
+        { id: "anthropic", label: "Anthropic", protocol: "anthropic", baseUrl: "https://api.anthropic.com" },
+        { id: "gemini", label: "Gemini", protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com" },
+      ],
+      assignments: {
+        stage: { providerId: "anthropic", model: "claude-m" },
+        scribe: { providerId: "gemini", model: "gemini-m" },
+        summary: { providerId: "gemini", model: "gemini-m" },
+      },
+    });
+    assert.deepEqual(cfg.providers.map(p => p.protocol), ["anthropic", "gemini"]);
+    const pub = publicSettings(cfg);
+    assert.deepEqual(pub.providers.map(p => p.protocol), ["anthropic", "gemini"]);
+    const oldA = process.env.ANTHROPIC_API_KEY, oldG = process.env.GEMINI_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "unit-test-anth-env"; process.env.GEMINI_API_KEY = "unit-test-gem-env";
+    try {
+      const viaEnv = getModelSettings(new Repo(db));
+      assert.equal(viaEnv.providers.find(p => p.id === "anthropic")!.apiKey, "unit-test-anth-env");
+      assert.equal(viaEnv.providers.find(p => p.id === "gemini")!.apiKey, "unit-test-gem-env");
+    } finally {
+      if (oldA === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = oldA;
+      if (oldG === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = oldG;
+    }
+    // 未保存的新供应商也能连接测试（传入 protocol + baseUrl）
+    let modelUrl = "";
+    const srv = createServer((req, res) => { modelUrl = String(req.url); res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ models: [{ name: "models/gemini-new", supportedGenerationMethods: ["generateContent"] }] })); });
+    const port = await listen(srv);
+    try {
+      const r = await testModelConnection(repo, { providerId: "new-gemini", protocol: "gemini", baseUrl: `http://127.0.0.1:${port}`, apiKey: "unit-test-new-key" });
+      assert.equal(r.ok, true, r.message);
+      assert.deepEqual(r.models, ["gemini-new"]);
+      assert.ok(modelUrl.includes("/v1beta/models"));
+    } finally { await closeServer(srv); }
+  } finally { db.close(); }
 });

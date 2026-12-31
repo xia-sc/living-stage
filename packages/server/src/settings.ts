@@ -5,11 +5,11 @@ import type { LLMAdapter } from "./llm.ts";
 import { scriptedWorkshopPremiseData, scriptedWorkshopHiddenData, scriptedWorkshopChaptersData } from "./llm.ts";
 import type { Repo } from "./repo.ts";
 import { multiProviderAdapter } from "./providers/multi.ts";
-import { openAICompatibleDriver } from "./providers/openai.ts";
+import { createProviderDriver } from "./providers/registry.ts";
 import type { ModelAssignment, ModelAssignments, ProviderProtocol, ProviderSettings, ResolvedModelConfig, ResolvedProviderSettings } from "./providers/types.ts";
 
 export const DEFAULT_PROVIDER_ID = "openai-compatible";
-const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible"];
+const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible", "anthropic", "gemini"];
 const PROVIDER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 export interface ModelSettings extends ResolvedModelConfig {
@@ -59,7 +59,14 @@ function envValue(env: Record<string, string>, key: string): string | undefined 
 }
 function providerEnvKey(providerId: string, suffix: "BASE_URL" | "API_KEY"): string {
   if (providerId === DEFAULT_PROVIDER_ID) return suffix;
+  if (providerId === "anthropic") return "ANTHROPIC_" + suffix;
+  if (providerId === "gemini") return "GEMINI_" + suffix;
   return "LIVING_STAGE_PROVIDER_" + providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_" + suffix;
+}
+function defaultBaseUrlForProtocol(protocol: ProviderProtocol): string {
+  if (protocol === "anthropic") return "https://api.anthropic.com";
+  if (protocol === "gemini") return "https://generativelanguage.googleapis.com";
+  return LEGACY_DEFAULTS.baseUrl;
 }
 function normalizeBaseUrl(raw: unknown, field = "baseUrl"): string {
   if (typeof raw !== "string" || !raw.trim()) throw new ModelSettingsError(field + " 不能为空");
@@ -168,7 +175,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       const label = typeof o.label === "string" && o.label.trim() ? o.label.trim().slice(0, 60) : id;
       const protocol: ProviderProtocol = PROVIDER_PROTOCOLS.includes(o.protocol as ProviderProtocol) ? o.protocol as ProviderProtocol : "openai-compatible";
       const rawBase = typeof o.baseUrl === "string" ? o.baseUrl.trim() : "";
-      const fallbackBase = id === DEFAULT_PROVIDER_ID ? (envValue(env, "BASE_URL") || LEGACY_DEFAULTS.baseUrl) : (envValue(env, providerEnvKey(id, "BASE_URL")) || LEGACY_DEFAULTS.baseUrl);
+      const fallbackBase = (id === DEFAULT_PROVIDER_ID ? envValue(env, "BASE_URL") : envValue(env, providerEnvKey(id, "BASE_URL"))) || defaultBaseUrlForProtocol(protocol);
       let baseUrl: string;
       try { baseUrl = normalizeBaseUrl(rawBase || fallbackBase, "provider " + id + " baseUrl"); } catch { baseUrl = normalizeBaseUrl(fallbackBase, "provider " + id + " baseUrl"); }
       const defaultModels = normalizeDefaultModels(o.defaultModels);
@@ -352,17 +359,17 @@ export function runtimeScriptedAdapter(): LLMAdapter {
 export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
 
 /** 测试单个供应商连接：默认当前 active provider，可传 providerId / 临时 baseUrl+apiKey（不写库）。 */
-export async function testModelConnection(repo: Repo, opts: { providerId?: string; baseUrl?: string; apiKey?: string } = {}): Promise<ConnectionTestResult> {
+export async function testModelConnection(repo: Repo, opts: { providerId?: string; protocol?: string; baseUrl?: string; apiKey?: string } = {}): Promise<ConnectionTestResult> {
   const s = getModelSettings(repo);
   const started = Date.now();
   try {
-    const p = opts.providerId
-      ? s.providers.find(x => x.id === opts.providerId)
-      : (s.providers.find(x => x.id === s.activeProviderId) || s.providers[0]);
-    if (!p) return { ok: false, latencyMs: 0, models: [], message: "未找到供应商" };
-    const baseUrl = opts.baseUrl && opts.baseUrl.trim() ? normalizeBaseUrl(opts.baseUrl, "baseUrl") : p.baseUrl;
-    const apiKey = typeof opts.apiKey === "string" && opts.apiKey.trim() ? opts.apiKey.trim() : p.apiKey;
-    const driver = openAICompatibleDriver({ baseUrl, apiKey, stageModel: "", scribeModel: "", summaryModel: "" });
+    const found = opts.providerId ? s.providers.find(x => x.id === opts.providerId) : (s.providers.find(x => x.id === s.activeProviderId) || s.providers[0]);
+    const protocolRaw = opts.protocol || found?.protocol || "openai-compatible";
+    if (!PROVIDER_PROTOCOLS.includes(protocolRaw as ProviderProtocol)) return { ok: false, latencyMs: 0, models: [], message: "暂不支持的供应商协议：" + protocolRaw };
+    if (!found && !(opts.baseUrl && opts.baseUrl.trim())) return { ok: false, latencyMs: 0, models: [], message: "未找到供应商" };
+    const baseUrl = opts.baseUrl && opts.baseUrl.trim() ? normalizeBaseUrl(opts.baseUrl, "baseUrl") : found!.baseUrl;
+    const apiKey = typeof opts.apiKey === "string" && opts.apiKey.trim() ? opts.apiKey.trim() : (found?.apiKey || "");
+    const driver = createProviderDriver({ protocol: protocolRaw as ProviderProtocol, baseUrl, apiKey });
     const models = await driver.listModels();
     const latencyMs = Date.now() - started;
     return { ok: true, latencyMs, models, message: "已连接 · " + models.length + " 个模型" };

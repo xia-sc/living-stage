@@ -1,7 +1,9 @@
 // 多供应商适配层：统一聊天 / 流式 / 模型列表接口，引擎与提示词逻辑不感知供应商。
 export interface TokenUsage { promptTokens: number; completionTokens: number; totalTokens: number }
 
-export type ProviderProtocol = "openai-compatible";
+export type ProviderProtocol = "openai-compatible" | "anthropic" | "gemini";
+
+export interface ProviderHttpConfig { baseUrl: string; apiKey: string; timeoutMs?: number; }
 
 export interface ProviderChatMessage { role: string; content: string }
 

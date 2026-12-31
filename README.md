@@ -19,7 +19,7 @@
 - **可信的世界状态**：人物的生死、受伤、位置、情绪、目标、物品、关系、已知事实，都由**只追加的事件流**投影出来；模型写正文，但只有通过确定性校验的「场记操作」才能改变世界。
 - **长程记忆不丢状态**：上下文压缩只压缩旧正文，**状态卡、事件流与未结线索永不压缩**；再长的故事也不会因为「聊太久」而忘记谁受伤了、谁在哪儿、钥匙在谁手上。
 - **本地优先**：界面（React + Vite）与本机 Node 服务通信，数据存本机 SQLite，图片 / 头像 / 背景都以本机 data URL 保存；API key 不写入数据库、不进日志。
-- **自由接入模型**：通过 OpenAI 兼容接口连接任意网关或模型服务；可配置多个 OpenAI 兼容供应商，并为主演出 / 场记 / 摘要 / 工坊任务分别指定供应商与模型，流式输出实时显示草稿；没有真实模型时也能用内置演示与脚本化适配器完整体验。
+- **自由接入模型**：通过 OpenAI 兼容接口连接任意网关或模型服务；支持 OpenAI 兼容、Anthropic 与 Google Gemini 原生协议，可配置多个供应商并为主演出 / 场记 / 摘要 / 工坊任务分别指定供应商与模型，流式输出实时显示草稿；没有真实模型时也能用内置演示与脚本化适配器完整体验。
 
 一本剧本就是一个自包含的创作与游玩单位，可以导出为私有剧本包 `.lspkg` 分享、备份或迁移。
 
@@ -171,7 +171,7 @@ LIVING_STAGE_MAX_TOKENS=0
 LIVING_STAGE_REASONING=
 ```
 
-也可以在界面顶栏「设置 → 模型与网关」里配置多个 OpenAI 兼容供应商、主演出 / 场记 / 摘要 / 工坊任务的供应商与模型、`max_tokens`、推理强度与逐供应商连接测试；界面输入的 API key 只对当前进程生效、不写入数据库，持久保存请写入 `.env.local` 或环境变量。
+也可以在界面顶栏「设置 → 模型与网关」里配置多个 OpenAI 兼容 / Anthropic / Gemini 供应商、主演出 / 场记 / 摘要 / 工坊任务的供应商与模型、`max_tokens`、推理强度与逐供应商连接测试；界面输入的 API key 只对当前进程生效、不写入数据库，持久保存请写入 `.env.local` 或环境变量。
 
 > `BASE_URL` 可以指向任意兼容 OpenAI 的接口，`API_KEY` 对应其访问密钥；不要把真实密钥提交到版本库。`.env.local` 与 `data/` 已在 `.gitignore` 中忽略。
 
@@ -233,7 +233,9 @@ npm run perf:workshop-matrix -- --real --stage m1
 | `LIVING_STAGE_DATA_DIR` | 数据目录（默认 `./data`） |
 | `LIVING_STAGE_NO_BROWSER` | `start.bat` 专用：设为 `1` 不自动打开浏览器 |
 | `BASE_URL` / `API_KEY` | 默认 OpenAI 兼容模型网关地址与密钥 |
-| `LIVING_STAGE_PROVIDER_<ID>_API_KEY` | 自定义 OpenAI 兼容供应商（界面新增，ID 大写、非字母数字转 `_`）的密钥；也可用界面本次会话临时覆盖 |
+| `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY` | Anthropic 供应商地址（默认 `https://api.anthropic.com`）与密钥 |
+| `GEMINI_BASE_URL` / `GEMINI_API_KEY` | Google Gemini 供应商地址（默认 `https://generativelanguage.googleapis.com`）与密钥 |
+| `LIVING_STAGE_PROVIDER_<ID>_API_KEY` | 其他自定义供应商（界面新增，ID 大写、非字母数字转 `_`）的密钥；也可用界面本次会话临时覆盖 |
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | 主演出 / 场记 / 摘要档位模型 |
 | `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | 输出上限（≤0 不传）与 `reasoning_effort`（low / medium / high） |
 | `LIVING_STAGE_LLM=scripted` | 使用脚本化假适配器（离线演示 / 自动化） |

@@ -397,12 +397,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       }
       if (method === "POST" && seg[3] === "test") {
         const body = await readJson(req);
-        const opts: { providerId?: string; baseUrl?: string; apiKey?: string } = {};
-        for (const k of ["providerId", "baseUrl", "apiKey"] as const) {
+        const opts: { providerId?: string; protocol?: string; baseUrl?: string; apiKey?: string } = {};
+        for (const k of ["providerId", "protocol", "baseUrl", "apiKey"] as const) {
           if (body[k] !== undefined && typeof body[k] !== "string") throw new HttpError(400, k + " 需为字符串");
           if (typeof body[k] === "string" && body[k].length > 1000) throw new HttpError(400, k + " 过长");
           if (typeof body[k] === "string" && body[k].trim()) opts[k] = body[k].trim();
         }
+        if (opts.protocol !== undefined && !["openai-compatible", "anthropic", "gemini"].includes(opts.protocol)) throw new HttpError(400, "暂不支持的供应商协议");
         sendJson(res, 200, await testModelConnection(repo, opts)); return;
       }
       throw new HttpError(405, "方法不允许");

@@ -1410,4 +1410,10 @@ export const EN_MESSAGES: Record<string, string> = {
   "跟随摘要": "Follow summary",
   "工坊模型": "Workshop model",
   "AI 剧本工坊 Step 1 的「生成模型（可选）」是本次调用的模型覆盖；留空时使用这里的工坊档位（未指定则跟随摘要）。": "The optional generation model in Script Workshop Step 1 overrides just that call; leave it blank to use this Workshop task assignment (or follow Summary if unset).",
+  "Anthropic": "Anthropic",
+  "Google Gemini": "Google Gemini",
+  "新增 Anthropic 供应商": "Add Anthropic provider",
+  "新增 Gemini 供应商": "Add Gemini provider",
+  "可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 摘要 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。": "Configure multiple OpenAI-compatible gateways, Anthropic and Gemini providers; stage / scribe / summary / workshop tasks can each pick a provider and model. API keys stay in local environment variables or session memory only and are never written to the database.",
+  "Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。": "Anthropic / Gemini providers can use ANTHROPIC_API_KEY / GEMINI_API_KEY; the protocol is determined by the provider type.",
 };

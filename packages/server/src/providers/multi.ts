@@ -1,6 +1,6 @@
 // 多供应商路由适配器：按任务档位（stage / scribe / summary / workshop）选择 provider + model，然后调用对应驱动。
 import { createLlmAdapter, type LlmTask, type LlmTransport, type LlmTransportCall, type LLMAdapter } from "../llm.ts";
-import { openAICompatibleDriver } from "./openai.ts";
+import { createProviderDriver } from "./registry.ts";
 import type { ProviderChatResult, ProviderDriver, ResolvedModelConfig, ResolvedProviderSettings } from "./types.ts";
 
 export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
@@ -8,12 +8,11 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
   for (const p of config.providers) byId.set(p.id, p);
   const drivers = new Map<string, ProviderDriver>();
   const driverFor = (p: ResolvedProviderSettings): ProviderDriver => {
-    const key = p.id + "|" + p.baseUrl + "|" + p.apiKey;
+    const key = p.protocol + "|" + p.id + "|" + p.baseUrl + "|" + p.apiKey;
     let d = drivers.get(key);
     if (!d) {
-      d = openAICompatibleDriver({
-        baseUrl: p.baseUrl, apiKey: p.apiKey,
-        stageModel: "", scribeModel: "", summaryModel: "",
+      d = createProviderDriver({
+        protocol: p.protocol, baseUrl: p.baseUrl, apiKey: p.apiKey,
         maxTokens: config.maxTokens, reasoning: config.reasoning,
       });
       drivers.set(key, d);

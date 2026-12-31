@@ -2,6 +2,13 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2026-12-31 · 多供应商 Phase 2（Anthropic + Google Gemini 原生驱动）
+
+- 新增 `packages/server/src/providers/http.ts`（共享大小上限 / 错误脱敏 / 超时取消 / SSE 事件读取）、`anthropic.ts`（Messages API 非流式 + SSE、usage、错误脱敏、`/v1/models`）、`gemini.ts`（generateContent / streamGenerateContent alt=sse、systemInstruction、generationConfig、usageMetadata、安全拦截映射、`/v1beta/models`）、`registry.ts`（按协议选择驱动）；OpenAI 驱动复用共享 HTTP 工具。
+- 供应商协议扩展为 `openai-compatible | anthropic | gemini`；设置校验、多供应商路由、连接测试按协议调用对应驱动；环境变量补充 `ANTHROPIC_BASE_URL/API_KEY`、`GEMINI_BASE_URL/API_KEY`；测试连接支持未保存的新供应商（`providerId + protocol + baseUrl`）。
+- 设置界面供应商区新增「新增 Anthropic 供应商」「新增 Gemini 供应商」按钮（默认地址与协议预设，协议标签展示）；i18n / glossary / README 同步。
+- 测试新增 `tests/provider-anthropic.test.mts`、`tests/provider-gemini.test.mts` 与 `tests/multi-provider.test.mts` ④（协议配置 / 环境变量密钥 / 未保存供应商连接测试）；全部离线 mock HTTP。
+
 ## 2026-12-31 · 多供应商 Phase 0 + Phase 1（多 OpenAI 兼容实例 + 任务级路由）
 
 - **Provider 抽象**：新增 `packages/server/src/providers/`（`types.ts` 统一 ProviderDriver / 请求 / 流式 / usage / 配置类型；`openai.ts` 承接现有 OpenAI 兼容 transport + `/models`；`multi.ts` 按任务档位路由 provider + model）；`llm.ts` 抽出 `createLlmAdapter(transport)`，`openAIAdapter` 保持为薄包装，现有提示词 / 解析 / 流式 / 错误行为不变。
