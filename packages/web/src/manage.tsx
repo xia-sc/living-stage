@@ -1,4 +1,4 @@
-// M1 收尾的管理类弹层：新增人物、结束本场人物确认、重生成上回合、事件日志、剧本库。
+// M1 收尾的管理类弹层：新增人物、结束本场人物确认、重新生成上回合、事件日志、剧本库。
 import { t as __t } from "./i18n.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
@@ -9,7 +9,7 @@ import { safeImageSrc } from "./safe.ts";
 import { DirectorPanel } from "./director-panel.tsx";
 import { SelectCombo } from "./select-combo.tsx";
 import { PERFORMANCE_TEMPLATES } from "./polish.ts";
-import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnSnapshot } from "./types.ts";
+import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnInputPartKind, TurnSnapshot } from "./types.ts";
 
 function Ico({ name, sm }: { name: string; sm?: boolean }) {
   return <svg className={"icon" + (sm ? " sm" : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
@@ -101,33 +101,70 @@ export function EndSceneModal({ scriptId, sceneId, sceneTitle, onClose, onDone, 
 
 export function RegenerateModal({ scriptId, turn, scene, characters, playerId, isPlayerView, onClose, onDone, showToast }: { scriptId: string; turn: TurnSnapshot; scene: SceneSnapshot | null; characters: { id: string; name: string }[]; playerId: string; isPlayerView: boolean; onClose: () => void; onDone: (result: RunTurnResult) => Promise<void> | void; showToast: (m: string) => void }) {
   const api = useApi();
+  type RegenPart = { kind: TurnInputPartKind; characterId?: string; text: string };
   const [input, setInput] = useState(turn.input); const [speaker, setSpeaker] = useState(turn.speaker); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [parts, setParts] = useState<RegenPart[] | null>(() => turn.inputParts && turn.inputParts.length ? turn.inputParts.map(p => ({ ...p })) : null);
   const nameOf = new Map(characters.map(c => [c.id, c.name]));
   const speakerLabel = (id: string) => id === "director" ? __t("导演指令") : id === "narrator" ? __t("旁白") : id === playerId ? __t("我 · ") + (nameOf.get(id) || id) : __t("扮演 ") + (nameOf.get(id) || id);
   const opts: { id: string; label: string }[] = [{ id: "director", label: __t("导演指令") }, { id: "narrator", label: __t("旁白") }, ...(scene?.cast || []).map(id => ({ id, label: speakerLabel(id) }))];
   // 当前回合说者若已不在本场 cast（已归档/召回/旧回合），补齐 option，避免下拉显示首项而 state 仍为旧说者。
   if (!opts.some(o => o.id === speaker)) opts.push({ id: speaker, label: speakerLabel(speaker) });
+  const partValue = (p: RegenPart) => p.kind === "character" ? "character:" + (p.characterId || "") : p.kind;
+  const basePartOpts = [
+    ...(playerId && (scene?.cast || []).includes(playerId) ? [{ value: "character:" + playerId, label: __t("角色 · {0}（我）", [nameOf.get(playerId) || playerId]) }] : []),
+    ...(scene?.cast || []).filter(id => id !== playerId).map(id => ({ value: "character:" + id, label: __t("角色 · {0}", [nameOf.get(id) || id]) })),
+    { value: "action", label: __t("动作 / 环境") },
+    { value: "narration", label: __t("旁白") },
+    { value: "director", label: __t("导演指令") },
+  ];
+  const partOpts = (p: RegenPart) => {
+    const v = partValue(p);
+    if (p.kind === "character" && !basePartOpts.some(o => o.value === v)) return [{ value: v, label: __t("角色 · {0}", [nameOf.get(p.characterId || "") || p.characterId || "?"]) }, ...basePartOpts];
+    return basePartOpts;
+  };
+  function changeRegenPartType(index: number, value: string) {
+    const isChar = value.startsWith("character:");
+    const kind: TurnInputPartKind = isChar ? "character" : value === "action" || value === "narration" || value === "director" ? value : "director";
+    const characterId = isChar ? value.slice("character:".length) : undefined;
+    setParts(prev => prev ? prev.map((p, i) => i === index ? { kind, ...(kind === "character" ? { characterId } : {}), text: p.text } : p) : prev);
+  }
   async function confirm() {
-    if (!input.trim()) { setError(__t("输入不能为空")); return; } setBusy(true); setError("");
+    const cleanParts = parts ? parts.map(p => ({ kind: p.kind, ...(p.kind === "character" ? { characterId: p.characterId || "" } : {}), text: p.text.trim() })).filter(p => p.text.length > 0) : null;
+    if (parts ? !cleanParts || !cleanParts.length : !input.trim()) { setError(__t("输入不能为空")); return; }
+    setBusy(true); setError("");
     try {
-      const res = await api.retryTurn(scriptId, turn.id, { input: input.trim(), speaker, view: isPlayerView ? "player" : "director" });
+      const patch = parts ? { parts: cleanParts!, view: isPlayerView ? "player" as const : "director" as const } : { input: input.trim(), speaker, view: isPlayerView ? "player" as const : "director" as const };
+      const res = await api.retryTurn(scriptId, turn.id, patch);
       if (res.status !== "ok") {
-        // 重生成失败：保留弹窗、展示服务端校验/错误文案，不调用 onDone、不关闭（旧回合与状态由服务端保持）。
+        // 重新生成失败：保留弹窗、展示服务端校验/错误文案，不调用 onDone、不关闭（旧回合与状态由服务端保持）。
         const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
         setError(__t("本轮未通过校验：") + msg);
-        showToast(__t("重生成完成，但本轮未通过校验"));
+        showToast(__t("重新生成完成，但本轮未通过校验"));
         return;
       }
-      await onDone(res); showToast(__t("已重生成上回合并重算状态")); onClose();
+      await onDone(res); showToast(__t("已重新生成上回合并重算状态")); onClose();
     }
-    catch (e) { if (isAbortError(e)) return; setError(__t("重生成失败：") + (e as Error).message); } finally { setBusy(false); }
+    catch (e) { if (isAbortError(e)) return; setError(__t("重新生成失败：") + (e as Error).message); } finally { setBusy(false); }
   }
   return (
-    <Dlg title={__t("重生成上回合")} sub={__t("先撤销该回合写入的状态事件，再用相同或修改后的输入重跑主演出与场记；旧回合标记为已替换，历史只追加。")} onClose={onClose}
-      footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? __t("主演出与场记生成中…（约几十秒）") : __t("重生成")}</button></>}>
+    <Dlg title={__t("重新生成上回合")} sub={__t("先撤销该回合写入的状态事件，再用相同或修改后的输入重跑主演出与场记；旧回合标记为已替换，历史只追加。")} onClose={onClose}
+      footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? __t("主演出与场记生成中…（约几十秒）") : __t("重新生成")}</button></>}>
       {error ? <div className="error-banner" role="alert">{error}</div> : null}
-      <div className="field"><label htmlFor="regen-input">{__t("本轮输入（可修改）")}</label><textarea id="regen-input" className="input" style={{ height: "86px", padding: "8px 10px", lineHeight: 1.6 }} value={input} onChange={(e) => setInput(e.target.value)}></textarea></div>
-      <div className="field"><label htmlFor="regen-speaker">{__t("说者")}</label><SelectCombo id="regen-speaker" ariaLabel={__t("说者")} value={speaker} options={opts.map(o => ({ value: o.id, label: o.label }))} onChange={(v) => setSpeaker(v)} /></div>
+      {parts ? (
+        <div className="field"><span className="flabel">{__t("本轮输入 · 多段（可修改）")}</span>
+          <div className="regen-parts">{parts.map((p, idx) => (
+            <div className="regen-part-row" key={idx}>
+              <SelectCombo ariaLabel={__t("段类型")} value={partValue(p)} options={partOpts(p)} onChange={(v) => changeRegenPartType(idx, v)} />
+              <textarea className="input" aria-label={__t("段内容")} value={p.text} onChange={(e) => { const val = e.target.value; setParts(prev => prev ? prev.map((x, i) => i === idx ? { ...x, text: val } : x) : prev); }}></textarea>
+            </div>
+          ))}</div>
+        </div>
+      ) : (
+        <>
+          <div className="field"><label htmlFor="regen-input">{__t("本轮输入（可修改）")}</label><textarea id="regen-input" className="input" style={{ height: "86px", padding: "8px 10px", lineHeight: 1.6 }} value={input} onChange={(e) => setInput(e.target.value)}></textarea></div>
+          <div className="field"><label htmlFor="regen-speaker">{__t("说者")}</label><SelectCombo id="regen-speaker" ariaLabel={__t("说者")} value={speaker} options={opts.map(o => ({ value: o.id, label: o.label }))} onChange={(v) => setSpeaker(v)} /></div>
+        </>
+      )}
     </Dlg>
   );
 }
@@ -160,7 +197,7 @@ export function EventsPanel({ scriptId, branchId, open, refreshKey }: { scriptId
   );
 }
 
-const OP_MINI: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", removeFact: "删除事实", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "解除状况", addItem: "物品", removeItem: "移除物品", setRelationship: "关系", advanceThread: "线索", addThread: "新增线索", removeThread: "删除线索", addLocation: "地点", introduceCharacter: "引入人物" };
+const OP_MINI: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", removeFact: "删除事实", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "解除状况", addItem: "物品", removeItem: "移除物品", setRelationship: "关系", advanceThread: "线索", addThread: "新增线索", removeThread: "删除线索", addLocation: "地点", introduceCharacter: "引入人物", recallCharacter: "召回入场" };
 function eventOpsText(ev: any): string {
   const ops = ev.operations || []; if (!ops.length) return __t("（无状态操作）");
   return ops.map((o: any) => { const d = o.op || {}; const lbl = __t(OP_MINI[d.op] || d.op || "op"); const who = d.characterId ? "「" + d.characterId + "」" : ""; const what = d.mood || d.goal || d.item || d.condition || d.content || d.stance || d.status || d.note || d.name || d.locationId || ""; return lbl + who + (what ? "：" + String(what).slice(0, 28) : ""); }).join("；");
@@ -540,13 +577,13 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
               <span>{__t("第一人称回顾（你的角色视角，仅我的视角可见）{0}", [ch.recapMeta ? __t(" · 来源事件 #") + (ch.recapMeta.fromSeq ?? "?") + "–#" + (ch.recapMeta.toSeq ?? "?") : ""])}</span>
               {ch.recap ? <textarea key={"recap-" + ch.recap} name="recap" defaultValue={ch.recap} aria-label={__t("章末第一人称回顾内容")}></textarea> : <span style={{ color: "var(--text-muted)" }}>{!recapPlayerReady ? __t("（先在「剧本信息」设置「我的角色」）") : chapterEnded ? __t("（尚未生成；点「生成章末回顾」）") : __t("（章结束后可生成）")}</span>}
               <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-                <button className="btn sm" type="button" disabled={!recapPlayerReady || !chapterEnded} title={!recapPlayerReady ? __t("需要先在「剧本信息」设置「我的角色」") : !chapterEnded ? __t("本章尚未结束") : ""} onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.generateChapterRecap(scriptId, ch.id); await onReload(); showToast(ch.recap ? __t("章末回顾已重新生成") : __t("章末回顾已生成")); } catch (er) { showToast(__t("生成章末回顾失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.recap ? __t("重生成章末回顾") : __t("生成章末回顾")}</button>
+                <button className="btn sm" type="button" disabled={!recapPlayerReady || !chapterEnded} title={!recapPlayerReady ? __t("需要先在「剧本信息」设置「我的角色」") : !chapterEnded ? __t("本章尚未结束") : ""} onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.generateChapterRecap(scriptId, ch.id); await onReload(); showToast(ch.recap ? __t("章末回顾已重新生成") : __t("章末回顾已生成")); } catch (er) { showToast(__t("生成章末回顾失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.recap ? __t("重新生成章末回顾") : __t("生成章末回顾")}</button>
                 {ch.recap ? <button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; const text = rv(row, "recap").trim(); if (!text) { showToast(__t("回顾内容不能为空")); return; } void (async () => { try { await api.updateChapterRecap(scriptId, ch.id, text); await onReload(); showToast(__t("章末回顾已保存")); } catch (er) { showToast(__t("保存章末回顾失败：") + (er as Error).message); } })(); }}>{__t("保存回顾")}</button> : null}
               </div>
             </div>
             <div className="mf-full" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
               <span>{__t("摘要：{0}{1}", [ch.summary ? ch.summary : __t("（尚未生成）"), ch.summaryMeta ? __t(" · 来源事件 #") + (ch.summaryMeta.fromSeq ?? "?") + "–#" + (ch.summaryMeta.toSeq ?? "?") : ""])}</span>
-              <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeChapter(scriptId, ch.id); await onReload(); showToast(__t("章摘要已生成")); } catch (er) { showToast(__t("生成章摘要失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.summary ? __t("重生成章摘要") : __t("生成章摘要")}</button></div>
+              <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeChapter(scriptId, ch.id); await onReload(); showToast(__t("章摘要已生成")); } catch (er) { showToast(__t("生成章摘要失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{ch.summary ? __t("重新生成章摘要") : __t("生成章摘要")}</button></div>
             </div>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => void act(() => api.updateChapter(scriptId, ch.id, { title: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "title"), goal: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "goal"), synopsis: rv(e.currentTarget.closest("[data-row]") as HTMLElement, "synopsis") }), __t("章已保存"))}>{__t("保存")}</button><button className="btn sm danger" type="button" onClick={(e) => { if (window.confirm(__t("删除章「") + ch.title + __t("」？（其下不能有场次）"))) void act(() => api.deleteChapter(scriptId, ch.id), __t("章已删除")); }}>{__t("删除")}</button></div>
           </div></div>
@@ -584,13 +621,13 @@ export function ScriptEditorModal({ scriptId, snap, onClose, onReload, showToast
               <span>{__t("第一人称回顾（你的角色视角，仅我的视角可见）{0}", [sc.recapMeta ? __t(" · 来源事件 #") + (sc.recapMeta.fromSeq ?? "?") + "–#" + (sc.recapMeta.toSeq ?? "?") : ""])}</span>
               {sc.recap ? <textarea key={"recap-" + sc.recap} name="recap" defaultValue={sc.recap} aria-label={__t("场末第一人称回顾内容")}></textarea> : <span style={{ color: "var(--text-muted)" }}>{!recapPlayerReady ? __t("（先在「剧本信息」设置「我的角色」）") : sceneEnded ? __t("（尚未生成；点「生成场末回顾」）") : __t("（本场结束后可生成）")}</span>}
               <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-                <button className="btn sm" type="button" disabled={!recapPlayerReady || !sceneEnded} title={!recapPlayerReady ? __t("需要先在「剧本信息」设置「我的角色」") : !sceneEnded ? __t("本场尚未结束") : ""} onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.generateSceneRecap(scriptId, sc.id); await onReload(); showToast(sc.recap ? __t("场末回顾已重新生成") : __t("场末回顾已生成")); } catch (er) { showToast(__t("生成场末回顾失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.recap ? __t("重生成场末回顾") : __t("生成场末回顾")}</button>
+                <button className="btn sm" type="button" disabled={!recapPlayerReady || !sceneEnded} title={!recapPlayerReady ? __t("需要先在「剧本信息」设置「我的角色」") : !sceneEnded ? __t("本场尚未结束") : ""} onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.generateSceneRecap(scriptId, sc.id); await onReload(); showToast(sc.recap ? __t("场末回顾已重新生成") : __t("场末回顾已生成")); } catch (er) { showToast(__t("生成场末回顾失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.recap ? __t("重新生成场末回顾") : __t("生成场末回顾")}</button>
                 {sc.recap ? <button className="btn sm primary" type="button" onClick={(e) => { const row = e.currentTarget.closest("[data-row]") as HTMLElement; const text = rv(row, "recap").trim(); if (!text) { showToast(__t("回顾内容不能为空")); return; } void (async () => { try { await api.updateSceneRecap(scriptId, sc.id, text); await onReload(); showToast(__t("场末回顾已保存")); } catch (er) { showToast(__t("保存场末回顾失败：") + (er as Error).message); } })(); }}>{__t("保存回顾")}</button> : null}
               </div>
             </div>
             <div className="mf-full" style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.6, display: "flex", flexDirection: "column", gap: "6px" }}>
               <span>{__t("摘要：{0}{1}", [sc.summary ? sc.summary : __t("（尚未生成）"), sc.summaryMeta ? __t(" · 来源事件 #") + (sc.summaryMeta.fromSeq ?? "?") + "–#" + (sc.summaryMeta.toSeq ?? "?") : ""])}</span>
-              <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeScene(scriptId, sc.id); await onReload(); showToast(__t("场摘要已生成")); } catch (er) { showToast(__t("生成场摘要失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.summary ? __t("重生成场摘要") : __t("生成场摘要")}</button></div>
+              <div><button className="btn sm" type="button" onClick={(e) => { const btn = e.currentTarget; btn.disabled = true; void (async () => { try { await api.summarizeScene(scriptId, sc.id); await onReload(); showToast(__t("场摘要已生成")); } catch (er) { showToast(__t("生成场摘要失败：") + (er as Error).message); } finally { btn.disabled = false; } })(); }}>{sc.summary ? __t("重新生成场摘要") : __t("生成场摘要")}</button></div>
             </div>
             <div className="manage-actions mf-full"><button className="btn sm primary" type="button" onClick={(e) => saveScene(sc.id, e.currentTarget.closest("[data-row]") as HTMLElement)}>{__t("保存")}</button><button className="btn sm danger" type="button" onClick={() => { if (window.confirm(__t("删除场次「") + sc.title + __t("」？（已有回合的场次不能删除）"))) void act(() => api.deleteScene(scriptId, sc.id), __t("场次已删除")); }}>{__t("删除")}</button></div>
           </div></div>

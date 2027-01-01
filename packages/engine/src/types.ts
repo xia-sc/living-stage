@@ -92,6 +92,7 @@ export type Delta =
   | { op: "learnFact"; characterId: string; factId: string }
   | { op: "forgetFact"; characterId: string; factId: string }
   | { op: "introduceCharacter"; characterId: string; locationId: string; purpose?: string; name?: string; role?: string }
+  | { op: "recallCharacter"; characterId: string; locationId: string }
   | { op: "addFact"; factId: string; content: string; certainty: number }
   | { op: "removeFact"; factId: string }
   | { op: "addThread"; threadId: string; status?: ThreadMeta["status"]; note?: string }
@@ -107,9 +108,12 @@ export type StageBlock =
   | { kind: "narration"; text: string }
   | { kind: "dialogue"; characterId: string; text: string }
   | { kind: "action"; text: string };
+/** 多段输入：用户在一轮里同时提交的角色 / 动作环境 / 旁白 / 导演指令段 */
+export type TurnInputPartKind = "character" | "action" | "narration" | "director";
+export interface TurnInputPart { kind: TurnInputPartKind; characterId?: string; text: string }
 export interface TurnRecord {
   id: string; scriptId: string; branchId: string; sceneId: string; index: number;
-  /** "director" | "narrator" | 角色 id */
-  speaker: string; input: string; blocks: StageBlock[]; /** swipe 备选（不含当前正文） */ swipes?: StageBlock[][]; manifest: unknown; stateResult?: unknown; createdAt: string;
+  /** "director" | "narrator" | "multi" | 角色 id */
+  speaker: string; input: string; /** 多段输入（缺省 = 旧版单段输入）；character 段带 characterId */ inputParts?: TurnInputPart[]; blocks: StageBlock[]; /** swipe 备选（不含当前正文） */ swipes?: StageBlock[][]; manifest: unknown; stateResult?: unknown; createdAt: string;
 }
 export interface BranchMeta { id: string; scriptId: string; name: string; fromSeq: number; parentBranchId?: string | null; createdAt: string }

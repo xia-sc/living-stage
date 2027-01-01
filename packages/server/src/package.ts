@@ -8,6 +8,7 @@ import type { Repo } from "./repo.ts";
 import type { AuthoringRefMap, ScriptMeta, StageBlock } from "../../engine/src/types.ts";
 import { getPersona, hasPersonaFields, normalizePersona, PERSONA_FIELDS } from "./persona.ts";
 import { normalizeEditedBlocks } from "./turn-edit.ts";
+import { parseInputParts } from "./input-parts.ts";
 
 export const PACKAGE_FORMAT = "living-stage-package";
 export const PACKAGE_VERSION = 1;
@@ -538,7 +539,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   const turnIds = new Set<string>();
   const turns = asArray(readJson("turns.json"), "turns.json").map((raw, i) => {
     const label = "turns[" + i + "]"; const o = asObject(raw, label);
-    assertKnownFields(o, ["id", "scriptId", "branchId", "sceneId", "index", "speaker", "input", "blocks", "swipes", "manifest", "stateResult", "createdAt"], label);
+    assertKnownFields(o, ["id", "scriptId", "branchId", "sceneId", "index", "speaker", "input", "inputParts", "blocks", "swipes", "manifest", "stateResult", "createdAt"], label);
     const id = asSafeId(o.id, label + ".id"); if (turnIds.has(id)) throw new Error(label + " 重复 id：" + id); turnIds.add(id);
     if (o.scriptId !== undefined) asString(o.scriptId, label + ".scriptId");
     const branchId = asSafeId(o.branchId, label + ".branchId"); if (!branchIds.has(branchId)) throw new Error(label + ".branchId 引用了不存在的分支：" + branchId);
@@ -546,6 +547,11 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     if (typeof o.index !== "number" || !Number.isFinite(o.index) || !Number.isInteger(o.index) || o.index < 0) throw new Error(label + ".index 必须是非负整数");
     const speaker = asString(o.speaker, label + ".speaker", true);
     const input = o.input === undefined ? "" : asString(o.input, label + ".input");
+    let inputParts: ReturnType<typeof parseInputParts> | undefined;
+    if (o.inputParts !== undefined) {
+      try { inputParts = parseInputParts(o.inputParts, charIds); }
+      catch (e) { throw new Error(label + ".inputParts 无效：" + ((e as Error)?.message || e)); }
+    }
     let stateResult: Record<string, unknown> | null = null;
     if (o.stateResult !== undefined && o.stateResult !== null) {
       if (!isPlainObject(o.stateResult)) throw new Error(label + ".stateResult 必须是对象或 null");
@@ -564,7 +570,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     let manifestObj: Record<string, unknown> | null = null;
     if (o.manifest !== undefined && o.manifest !== null) { if (!isPlainObject(o.manifest)) throw new Error(label + ".manifest 必须是对象或 null"); manifestObj = o.manifest; }
     const createdAt = o.createdAt === undefined ? new Date().toISOString() : asString(o.createdAt, label + ".createdAt");
-    return { id, branchId, sceneId, index: o.index, speaker, input, blocks, swipes, manifest: manifestObj, stateResult, createdAt };
+    return { id, branchId, sceneId, index: o.index, speaker, input, ...(inputParts ? { inputParts } : {}), blocks, swipes, manifest: manifestObj, stateResult, createdAt };
   });
   { const seenIdx = new Set<string>(); for (let i = 0; i < turns.length; i++) { const t = turns[i]!; const k = t.branchId + ":" + t.index; if (seenIdx.has(k)) throw new Error("turns 在同一分支内 index 重复：" + t.index); seenIdx.add(k); } }
 
@@ -685,8 +691,8 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     }
     for (const t of turns) {
       const newTid = turnIdMap.get(t.id)!; const newBranch = branchIdMap.get(t.branchId)!;
-      repo.db.prepare("INSERT INTO turns(id, script_id, branch_id, scene_id, idx, speaker, input, blocks_json, swipes_json, manifest_json, state_result_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(newTid, scriptId, newBranch, t.sceneId, t.index, t.speaker, t.input, JSON.stringify(t.blocks), JSON.stringify(t.swipes), JSON.stringify(t.manifest ?? null), JSON.stringify(remapStateResult(t.stateResult) ?? null), t.createdAt);
+      repo.db.prepare("INSERT INTO turns(id, script_id, branch_id, scene_id, idx, speaker, input, input_parts_json, blocks_json, swipes_json, manifest_json, state_result_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(newTid, scriptId, newBranch, t.sceneId, t.index, t.speaker, t.input, JSON.stringify(t.inputParts || []), JSON.stringify(t.blocks), JSON.stringify(t.swipes), JSON.stringify(t.manifest ?? null), JSON.stringify(remapStateResult(t.stateResult) ?? null), t.createdAt);
     }
     for (const s of summaries) {
       const fromTurn = s.fromTurnId ? turnIdMap.get(s.fromTurnId)! : null; const toTurn = s.toTurnId ? turnIdMap.get(s.toTurnId)! : null;

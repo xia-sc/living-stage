@@ -185,6 +185,15 @@ function applyOne(next: WorldState, d: Delta, seq: number): void {
     next.characters[cid]!.lastChangedSeq = seq;
     return;
   }
+  if (op === "recallCharacter") {
+    const cid = raw.characterId; const loc = raw.locationId;
+    if (!isSafeId(cid) || !isSafeId(loc)) return;
+    const cur = getOwn(next.characters, cid);
+    if (!cur) return;
+    cur.locationId = loc;
+    cur.lastChangedSeq = seq;
+    return;
+  }
   if (op === "setRelationship") {
     const cid = raw.characterId; const targetId = raw.targetId;
     if (!isSafeId(cid) || !isSafeId(targetId)) return;
@@ -408,6 +417,7 @@ export function diffOperations(before: WorldState, after: WorldState, ops: Delta
         break;
       }
       case "introduceCharacter": b = bc ? "(已在场)" : null; a = ac ? (ac.mood || "新人物") : null; noop = !!bc; break;
+      case "recallCharacter": b = bc ? "(不在场)" : null; a = ac ? "(已召回入场)" : null; noop = !bc || !ac; break;
       default: break;
     }
     return { seq, op: (o && (o as DeltaOperation).id) || String(i), characterId: cid, targetId, kind: opName, before: b, after: a, evidence: o ? o.evidence : undefined, ...(noop ? { noop: true } : {}) };
@@ -437,7 +447,7 @@ export function invertOperations(before: WorldState, ops: DeltaOperation[]): Del
     const nextId = (): string => { let id = baseId; let n = 0; while (used.has(id)) { n++; id = baseId + "-" + n; } used.add(id); return id; };
     const cid = typeof d.characterId === "string" ? d.characterId : "";
     const c = isSafeId(cid) ? getOwn(bstate.characters, cid) : undefined;
-    if (opName === "introduceCharacter" || opName === "addLocation") continue;
+    if (opName === "introduceCharacter" || opName === "addLocation" || opName === "recallCharacter") continue;
     switch (opName) {
       case "move": if (c && typeof c.locationId === "string") out.push({ id: nextId(), op: { op: "move", characterId: cid, toLocationId: c.locationId } }); break;
       case "setMood": if (c) out.push({ id: nextId(), op: { op: "setMood", characterId: cid, mood: c.mood } }); break;

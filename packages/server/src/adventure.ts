@@ -1,5 +1,6 @@
 // M2-4 冒险书导出：Markdown 或自包含 HTML（无脚本、全部正文转义）。
 import type { Repo } from "./repo.ts";
+import { renderInputPartsForText } from "./input-parts.ts";
 
 export interface AdventureBook { title: string; markdown: string; html: string }
 
@@ -49,9 +50,10 @@ export function buildAdventureBook(repo: Repo, scriptId: string, branchId?: stri
     if (sc.summary) { md.push("> 场摘要：" + sc.summary, ""); h.push("<blockquote class=\"summary\"><strong>场摘要：</strong>" + escHtml(sc.summary) + "</blockquote>\n"); }
     const scTurns = turns.filter(t => t.sceneId === sc.id && ((((t.stateResult as { status?: string } | null)?.status) || "ok") === "ok"));
     for (const t of scTurns) {
-      const label = t.speaker === "director" ? "导演" : t.speaker === "narrator" ? "旁白" : (names.get(t.speaker) || t.speaker);
+      const label = t.speaker === "director" ? "导演" : t.speaker === "narrator" ? "旁白" : t.speaker === "multi" ? "多段输入" : (names.get(t.speaker) || t.speaker);
       mp("##### 回合 " + (t.index + 1) + " · " + label); hh(5, "回合 " + (t.index + 1) + " · " + label);
-      if (t.input) { md.push("> " + t.input.split("\n").join("\n> "), ""); hq(t.input); }
+      const inputText = t.inputParts && t.inputParts.length ? renderInputPartsForText(t.inputParts, Object.fromEntries(names)) : t.input;
+      if (inputText) { md.push("> " + inputText.split("\n").join("\n> "), ""); hq(inputText); }
       for (const b of t.blocks) {
         if (b.kind === "narration") { mp(b.text); hp(b.text); }
         else if (b.kind === "action") { mp("*（" + b.text + "）*"); hp("（" + b.text + "）", "action"); }

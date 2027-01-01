@@ -1,6 +1,6 @@
 // M2-2 回合编辑：手动正文校验、swipe 备选生成、最新回合独立重算状态（不删历史，只追加事件）。
 import { diffOperations, type StateDiff, type WorldState } from "../../engine/src/state.ts";
-import { normalizeOperations, sanitizeModelOperations, validateOperations, validateStageBlocks, type ValidationError } from "../../engine/src/validate.ts";
+import { normalizeOperations, sanitizeModelOperations, validateOperations, validateStageBlocks, fillRecallLocation, type ValidationError } from "../../engine/src/validate.ts";
 import type { DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
 import { ALLOWED_OPS, renderBlocks, type LLMAdapter } from "./llm.ts";
@@ -80,7 +80,7 @@ export async function generateSwipeBlocks(repo: Repo, llm: LLMAdapter, scriptId:
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       if (!strictMode) {
-        const res = await llm.performStage({ script, scene, systemText: manifest.systemText + swipeSuffix, userInput: turn.input, speaker: turn.speaker, cast: scene.cast, characterNames: names, playerId });
+        const res = await llm.performStage({ script, scene, systemText: manifest.systemText + swipeSuffix, userInput: turn.input, inputParts: turn.inputParts, speaker: turn.speaker, cast: scene.cast, characterNames: names, playerId });
         const val = validateStageBlocks(stateBefore, scene.cast, res.blocks, playerId ? [playerId] : []);
         if (val.length === 0 && res.blocks.length > 0) return { ok: true, blocks: res.blocks };
         lastErrors = val; lastMsg = val.length ? val.map(e => e.message).join("；") : "演出结果为空";
@@ -88,7 +88,7 @@ export async function generateSwipeBlocks(repo: Repo, llm: LLMAdapter, scriptId:
       }
       const chars = repo.listCharacters(scriptId);
       const mainSys = manifest.systemText + swipeSuffix + "\n\n【严格知识模式】备选主演出只写旁白（narration）与动作（action），不要输出任何 dialogue 块；各角色台词将按各角色可知范围分别生成。";
-      const mainRes = await llm.performStage({ script, scene, systemText: mainSys, userInput: turn.input, speaker: turn.speaker, cast: scene.cast, characterNames: names, playerId });
+      const mainRes = await llm.performStage({ script, scene, systemText: mainSys, userInput: turn.input, inputParts: turn.inputParts, speaker: turn.speaker, cast: scene.cast, characterNames: names, playerId });
       const merged: StageBlock[] = (mainRes.blocks || []).filter(b => b.kind !== "dialogue");
       const recentTurns = repo.listTurns(branchId).filter(t => t.sceneId === scene.id && t.index < turn.index && ((((t.stateResult as { status?: string } | null)?.status) || "ok") === "ok"));
       const recentText = recentTurns.slice(-6).map(t => "#" + t.index + " " + renderBlocks(t.blocks, names)).join("\n").slice(0, 3000);
@@ -101,7 +101,7 @@ export async function generateSwipeBlocks(repo: Repo, llm: LLMAdapter, scriptId:
           + "\n\n【备选生成 · swipe】请为同一轮输入写另一种对白表达（备选版本）：保持身份、已知事实与处境一致，只换措辞或侧重点；只输出该角色一句 dialogue JSON（≤80 字），不适合开口可输出 {\"blocks\":[]}。";
         let got: { blocks: StageBlock[] } | null = null;
         for (let a2 = 0; a2 < 2 && !got; a2++) {
-          try { got = await llm.performStage({ script, scene, systemText: strictSystem, userInput: turn.input, speaker: turn.speaker, cast: scene.cast, characterNames: names, playerId, strictCharacterId: cid }); } catch { /* retry once */ }
+          try { got = await llm.performStage({ script, scene, systemText: strictSystem, userInput: turn.input, inputParts: turn.inputParts, speaker: turn.speaker, cast: scene.cast, characterNames: names, playerId, strictCharacterId: cid }); } catch { /* retry once */ }
         }
         if (!got) continue;
         const lines = got.blocks.filter(b => b.kind === "dialogue" && (b as { characterId?: string }).characterId === cid && b.text && b.text.trim()).slice(0, 2);
@@ -130,7 +130,9 @@ export async function recomputeTurnState(repo: Repo, llm: LLMAdapter, scriptId: 
   const oldEventSeq = oldSr && oldSr.status === "ok" && typeof oldSr.eventSeq === "number" ? oldSr.eventSeq : null;
   if (oldEventSeq !== null && repo.maxEventSeq(branchId) > oldEventSeq) return fail(409, "回合之后已有新事件，无法重算状态", "later-events");
   const stateBefore = stateBeforeTurn(repo, branchId, turn);
-  const names: Record<string, string> = {}; for (const c of repo.listCharacters(scriptId)) names[c.id] = c.name;
+  const chars = repo.listCharacters(scriptId);
+  const names: Record<string, string> = {}; const characterInfo: Record<string, { name: string; aliases: string[]; lifecycle: string }> = {};
+  for (const c of chars) { names[c.id] = c.name; characterInfo[c.id] = { name: c.name, aliases: c.aliases || [], lifecycle: c.lifecycle }; }
   const playerId = playerIdFor(repo, scriptId);
   const blockErrors = validateStageBlocks(stateBefore, scene.cast, turn.blocks, playerId ? [playerId] : []);
   if (blockErrors.length) return { ok: false, status: 400, errors: blockErrors, message: blockErrors.map(e => e.message).join("；") };
@@ -138,8 +140,8 @@ export async function recomputeTurnState(repo: Repo, llm: LLMAdapter, scriptId: 
   let sob: unknown[] = []; let valErrors: ValidationError[] = []; let scribeError = ""; let scribeOk = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const sc = await llm.performScribe({ script, scene, state: stateBefore, characterNames: names, turnText, allowedOps: ALLOWED_OPS, playerId });
-      sob = sanitizeModelOperations(normalizeOperations(sc.operations));
+      const sc = await llm.performScribe({ script, scene, state: stateBefore, characterNames: names, characterInfo, turnText, allowedOps: ALLOWED_OPS, playerId });
+      sob = fillRecallLocation(sanitizeModelOperations(normalizeOperations(sc.operations)), scene.locationId);
       const val = validateOperations(stateBefore, sob, { cast: scene.cast, turnText, source: "model" });
       if (val.ok) { scribeOk = true; valErrors = []; break; }
       valErrors = val.errors;
@@ -152,6 +154,8 @@ export async function recomputeTurnState(repo: Repo, llm: LLMAdapter, scriptId: 
   const validOps = sob as DeltaOperation[];
   type IntroOp = { characterId: string; name?: string; role?: string; purpose?: string; locationId: string };
   const modelIntros = validOps.filter(o => o.op && o.op.op === "introduceCharacter").map(o => o.op as IntroOp);
+  type RecallOp = { characterId: string; locationId: string };
+  const modelRecalls = validOps.filter(o => o.op && o.op.op === "recallCharacter").map(o => o.op as RecallOp);
   if (modelIntros.length > 0) {
     const existing = repo.listCharacters(scriptId);
     const nameSet = new Set(existing.flatMap(c => [c.name, ...(c.aliases || [])].map(s => String(s).trim().toLowerCase())));
@@ -177,10 +181,11 @@ export async function recomputeTurnState(repo: Repo, llm: LLMAdapter, scriptId: 
       if (oldEventSeq !== null) repo.rollback(branchId, oldEventSeq - 1);
       for (const intro of modelIntros) repo.addCharacter(scriptId, { id: intro.characterId, name: String(intro.name).trim(), profile: { role: intro.role || "临时人物" }, tier: "bit", scope: "scene", scopeRef: scene.id, lifecycle: "active", purpose: intro.purpose || "" });
       const event = repo.appendEvent(branchId, turn.id, "model", validOps.map((o, i) => ({ id: o.id || ("op-" + i), op: o.op, evidence: o.evidence })), undefined);
-      if (modelIntros.length > 0) {
+      if (modelIntros.length > 0 || modelRecalls.length > 0) {
         const curScene = repo.getScene(scriptId, scene.id);
-        if (curScene) { const cast = [...curScene.cast]; for (const intro of modelIntros) if (!cast.includes(intro.characterId)) cast.push(intro.characterId); repo.updateSceneCast(scriptId, scene.id, cast); }
+        if (curScene) { const cast = [...curScene.cast]; for (const intro of modelIntros) if (!cast.includes(intro.characterId)) cast.push(intro.characterId); for (const recall of modelRecalls) if (!cast.includes(recall.characterId)) cast.push(recall.characterId); if (cast.length !== curScene.cast.length) repo.updateSceneCast(scriptId, scene.id, cast); }
       }
+      for (const recall of modelRecalls) { const c = repo.getCharacter(scriptId, recall.characterId); if (c && c.lifecycle !== "active") repo.updateCharacterMeta(scriptId, recall.characterId, { lifecycle: "active" }); }
       const after = repo.stateAt(branchId, Infinity);
       const diff = diffOperations(stateBefore, after, event.operations, event.seq);
       repo.updateTurnStateResult(turn.id, { status: "ok", eventSeq: event.seq, diff });

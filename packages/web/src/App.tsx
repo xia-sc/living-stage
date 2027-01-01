@@ -25,7 +25,7 @@ import { SPRITE } from "./sprite.ts";
 import { SelectCombo } from "./select-combo.tsx";
 import { MODEL_SUGGESTIONS, suggestedModels } from "./models.ts";
 import { getCachedPreferences, loadPreferences, updatePreferences } from "./preferences.ts";
-import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, ContextBudgetPlan, InnerMonologue, ModelAssignment, ModelAssignments, ModelSettingsPublic, PublicProviderSettings, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
+import type { AuthorInstallClient, AuthoringInstallStatus, CharacterSnapshot, ConnectionTestResult, ContextBudgetPlan, InnerMonologue, ModelAssignment, ModelAssignments, ModelSettingsPublic, PublicProviderSettings, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, Tier, TurnInputPart, TurnInputPartKind, TurnSnapshot, UiPreferences, UserPersona, WrapHintResult } from "./types.ts";
 
 const TIER_LABEL: Record<Tier, string> = { lead: "主演", recurring: "常驻", arc: "章节", bit: "场次" };
 const DEFAULT_CONTEXT_PLAN: ContextBudgetPlan = { rules: 400, scene: 300, states: 720, threads: 200, perCharacter: 120, maxCharacters: 6, recent: 1200, summary: 300, lore: 500, total: 3500 };
@@ -34,9 +34,15 @@ const NEXT_TIER_SHORT: Record<Tier, string> = { bit: "提升为章节", arc: "�
 const ALIVE_LABEL: Record<string, string> = { alive: "正常", injured: "受伤", unconscious: "昏迷", dead: "死亡", missing: "失踪" };
 const ALIVE_CLASS: Record<string, string> = { alive: "ok", injured: "warn", unconscious: "warn", dead: "danger", missing: "danger" };
 const LIFECYCLE_LABEL: Record<string, string> = { archived: "已归档", active: "未在场", planned: "计划中" };
-const KIND_LABEL: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", advanceThread: "线索", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "移除状况", addItem: "携带", removeItem: "移除物品", setRelationship: "关系", introduceCharacter: "新人物" };
+const KIND_LABEL: Record<string, string> = { setMood: "情绪", move: "位置", setAliveStatus: "状态", learnFact: "得知事实", forgetFact: "遗忘事实", addFact: "新增事实", advanceThread: "线索", addGoal: "新增目标", removeGoal: "移除目标", addCondition: "状况", removeCondition: "移除状况", addItem: "携带", removeItem: "移除物品", setRelationship: "关系", introduceCharacter: "新人物", recallCharacter: "召回入场" };
 /** 不可逆操作（server 端 invertOperations 为空）：UI 不允许单条 / 全部撤销，避免必然 400。 */
-const IRREVERSIBLE_KINDS = new Set(["introduceCharacter", "addLocation"]);
+const IRREVERSIBLE_KINDS = new Set(["introduceCharacter", "recallCharacter", "addLocation"]);
+interface DraftInputPart { id: number; kind: TurnInputPartKind; characterId?: string; text: string }
+function autoGrowTextarea(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = Math.min(Math.max(el.scrollHeight, 32), 150) + "px";
+}
 const MODEL_OPTIONS = MODEL_SUGGESTIONS;
 const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>, playerId?: string): string => speaker === "director" ? __t("导演指令") : speaker === "narrator" ? __t("旁白") : speaker === playerId ? __t("我 · ") + (names.get(speaker)?.name || speaker) : __t("扮演 ") + (names.get(speaker)?.name || speaker);
 
@@ -843,6 +849,12 @@ export function App() {
   const [railWidth, setRailWidth] = useState<number>(() => { try { return parseStoredRailWidth(localStorage.getItem(RAIL_WIDTH_STORAGE_KEY)); } catch { return RAIL_WIDTH_DEFAULT; } });
   const [viewportW, setViewportW] = useState<number>(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [drawer, setDrawer] = useState<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
+  const drawerRef = useRef<{ kind: "diff" | "inspector" | "events"; turnId?: string } | null>(null);
+  const [unseenDiffTurnId, setUnseenDiffTurnId] = useState("");
+  const [expandedReplaced, setExpandedReplaced] = useState<Record<string, boolean>>({});
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState("");
   const [dialog, setDialog] = useState<"settings" | "import" | "branches" | null>(null);
   const [toast, setToast] = useState("");
   const [speaker, setSpeaker] = useState("director");
@@ -859,6 +871,10 @@ export function App() {
   const [postprocessOn, setPostprocessOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-postprocess") !== "off"; } catch { return true; } });
   const [colorsOn, setColorsOn] = useState<boolean>(() => { try { return localStorage.getItem("lsp-colors") !== "off"; } catch { return true; } });
   const [composerMode, setComposerMode] = useState<"act" | "monologue">("act");
+  const [multiInputOpen, setMultiInputOpen] = useState(false);
+  const [inputParts, setInputParts] = useState<DraftInputPart[]>([]);
+  const [focusPartId, setFocusPartId] = useState<number | null>(null);
+  const inputPartSeq = useRef(0);
   const [monologues, setMonologues] = useState<InnerMonologue[]>([]);
   const [ambientOn, setAmbientOn] = useState(false);
   const [sceneTransition, setSceneTransition] = useState(0);
@@ -999,10 +1015,10 @@ export function App() {
     viewInitRef.current = "";
     autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true;
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
-    setComposerMode("act"); setMonologues([]); setInput(""); setStagePreview(""); setError("");
+    setComposerMode("act"); setMonologues([]); setInput(""); setInputParts([]); setMultiInputOpen(false); setFocusPartId(null); setStagePreview(""); setError("");
     if (!same) { setSnap(null); setSceneNow(""); }
     setBranchNow(""); setEditTurnId(null);
-    setScriptNow(id); setDrawer(null); setDialog(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setView("stage");
+    setScriptNow(id); setDrawer(null); setDialog(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setView("stage"); setUnseenDiffTurnId("");
     if (same) void loadSnapshot(id, "").catch(handleSnapshotLoadError);
   }
   function goHome() {
@@ -1010,8 +1026,8 @@ export function App() {
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
     stopAmbientPlayback(); setAmbientOn(false); ambientSceneKeyRef.current = "";
     setBranchNow(""); setEditTurnId(null);
-    setInput(""); setStagePreview(""); setError("");
-    setView("home"); setIntroId(""); setDrawer(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setDialog(null);
+    setInput(""); setInputParts([]); setMultiInputOpen(false); setFocusPartId(null); setStagePreview(""); setError("");
+    setView("home"); setIntroId(""); setDrawer(null); setAutoRunOpen(false); setRailOpen(false); setMobileNav(false); setDialog(null); setUnseenDiffTurnId("");
     if (cardClickTimer.current) { clearTimeout(cardClickTimer.current); cardClickTimer.current = null; }
     void reloadScripts();
   }
@@ -1107,8 +1123,8 @@ export function App() {
     const id = scriptIdRef.current;
     if (!id) return;
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
-    setInput(""); setStagePreview(""); setError("");
-    setDialog(null); setDrawer(null); setEditTurnId(null); setAutoRunOpen(false);
+    setInput(""); setInputParts([]); setMultiInputOpen(false); setFocusPartId(null); setStagePreview(""); setError("");
+    setDialog(null); setDrawer(null); setEditTurnId(null); setAutoRunOpen(false); setUnseenDiffTurnId("");
     autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true;
     setBranchNow(nextBranchId);
     try {
@@ -1157,6 +1173,8 @@ export function App() {
     try { snapAbortRef.current?.abort(); } catch { /* ignore */ }
     ctxAbortRef.current = new AbortController();
   }, []);
+  useEffect(() => { drawerRef.current = drawer; }, [drawer]);
+  useEffect(() => { setUnseenDiffTurnId(""); }, [scriptId, sceneId, branchId]);
   useEffect(() => { document.body.classList.toggle("show-state", railOpen); return () => { document.body.classList.remove("show-state"); }; }, [railOpen]);
   useEffect(() => () => { document.body.classList.remove("rail-resizing"); }, []);
   useEffect(() => { document.body.classList.toggle("show-nav", mobileNav); return () => { document.body.classList.remove("show-nav"); }; }, [mobileNav]);
@@ -1240,6 +1258,105 @@ export function App() {
   const canSuggest = scriptSuggestionsEnabled && suggestionsOn && !!myCharacter && !!playerId && playerInCast && !sceneDone && latestTurnOk;
   const showSuggestionBox = canSuggest && (suggestionLoading || (!!suggestionOptions && suggestionOptions.turnId === latestTurn?.id && suggestionOptions.options.length > 0));
   const composerIsMonologue = composerMode === "monologue" && !!myCharacter;
+  const partCharFallback = playerInCast ? playerId : (cast.find(id => id !== playerId) || cast[0] || "");
+  const basePartOptions = [
+    ...(playerInCast ? [{ value: "character:" + playerId, label: __t("角色 · {0}（我）", [characterMap.get(playerId)?.name || playerId]) }] : []),
+    ...cast.filter(id => !playerInCast || id !== playerId).map(id => ({ value: "character:" + id, label: __t("角色 · {0}", [characterMap.get(id)?.name || id]) })),
+    { value: "action", label: __t("动作 / 环境") },
+    { value: "narration", label: __t("旁白") },
+    { value: "director", label: __t("导演指令") },
+  ];
+  function partKindValue(p: DraftInputPart): string { return p.kind === "character" ? "character:" + (p.characterId || "") : p.kind; }
+  function partKindOptionsFor(p: DraftInputPart) {
+    const v = partKindValue(p);
+    if (p.kind === "character" && !basePartOptions.some(o => o.value === v)) {
+      return [{ value: v, label: __t("角色 · {0}", [characterMap.get(p.characterId || "")?.name || p.characterId || "?"]) }, ...basePartOptions];
+    }
+    return basePartOptions;
+  }
+  function partPlaceholder(p: DraftInputPart): string {
+    if (p.kind === "character") {
+      const nm = characterMap.get(p.characterId || "")?.name || p.characterId || "";
+      if (p.characterId === playerId) return __t("以 {0} 的身份说话或行动……（用户输入，AI 不会替 ta 接台词）", [nm]);
+      return __t("以 {0} 的身份说话或行动……", [nm]);
+    }
+    if (p.kind === "action") return __t("描写场上动作、环境、光线与氛围……");
+    if (p.kind === "narration") return __t("写一段希望入戏的旁白……");
+    return __t("给 AI 的演出要求；只作为指导，不会原样念进正文……");
+  }
+  function partGroup(kind: TurnInputPartKind): string { return kind === "character" ? "char" : kind; }
+  function newDraftPart(kind: TurnInputPartKind, characterId?: string, text = ""): DraftInputPart {
+    return { id: ++inputPartSeq.current, kind, ...(kind === "character" ? { characterId: characterId || "" } : {}), text };
+  }
+  function speakerDraftKind(spk: string): { kind: TurnInputPartKind; characterId?: string } {
+    if (spk === "director") return { kind: "director" };
+    if (spk === "narrator") return { kind: "narration" };
+    return { kind: "character", characterId: spk };
+  }
+  function nextDraftKind(parts: DraftInputPart[]): { kind: TurnInputPartKind; characterId?: string } {
+    if (!parts.some(p => p.kind === "action")) return { kind: "action" };
+    if (!parts.some(p => p.kind === "narration")) return { kind: "narration" };
+    if (!parts.some(p => p.kind === "director")) return { kind: "director" };
+    if (partCharFallback) return { kind: "character", characterId: partCharFallback };
+    return { kind: "director" };
+  }
+  function openMultiInput() {
+    setComposerMode("act");
+    const text = input.trim();
+    if (text) {
+      const base = speakerDraftKind(speaker);
+      const first = newDraftPart(base.kind, base.characterId, text);
+      const next = nextDraftKind([first]);
+      const second = newDraftPart(next.kind, next.characterId, "");
+      setInputParts([first, second]); setInput(""); setFocusPartId(second.id);
+    } else if (!inputParts.length) {
+      const base = speakerDraftKind(speaker);
+      const first = newDraftPart(base.kind, base.characterId, "");
+      const next = nextDraftKind([first]);
+      const second = newDraftPart(next.kind, next.characterId, "");
+      setInputParts([first, second]); setFocusPartId(second.id);
+    }
+    setMultiInputOpen(true);
+  }
+  function addInputPart(): void {
+    const next = nextDraftKind(inputParts);
+    const part = newDraftPart(next.kind, next.characterId, "");
+    setInputParts(prev => [...prev, part]);
+    setFocusPartId(part.id);
+  }
+  function changePartType(id: number, value: string): void {
+    const isChar = value.startsWith("character:");
+    const kind: TurnInputPartKind = isChar ? "character" : value === "action" || value === "narration" || value === "director" ? value : "director";
+    const characterId = isChar ? value.slice("character:".length) : undefined;
+    setInputParts(prev => prev.map(p => p.id === id ? { id: p.id, kind, ...(kind === "character" ? { characterId } : {}), text: p.text } : p));
+  }
+  function moveInputPart(id: number, dir: -1 | 1): void {
+    setInputParts(prev => {
+      const i = prev.findIndex(p => p.id === id); const j = i + dir;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = prev.slice(); const tmp = next[i]!; next[i] = next[j]!; next[j] = tmp;
+      return next;
+    });
+  }
+  function removeInputPart(id: number): void {
+    const remaining = inputParts.filter(p => p.id !== id);
+    if (!remaining.length) return;
+    setInputParts(remaining);
+    if (remaining[0]) setFocusPartId(remaining[0].id);
+  }
+  function draftInputParts(): TurnInputPart[] {
+    return inputParts.map(p => ({ kind: p.kind, ...(p.kind === "character" ? { characterId: p.characterId || "" } : {}), text: p.text.trim() })).filter(p => p.text.length > 0);
+  }
+  useEffect(() => {
+    if (!multiInputOpen) return;
+    document.querySelectorAll<HTMLTextAreaElement>(".composer .seg-text").forEach(autoGrowTextarea);
+  }, [multiInputOpen, inputParts]);
+  useEffect(() => {
+    if (focusPartId === null) return;
+    const el = document.getElementById("part-text-" + focusPartId) as HTMLTextAreaElement | null;
+    if (el) { el.focus(); autoGrowTextarea(el); }
+    setFocusPartId(null);
+  }, [focusPartId, inputParts]);
   useEffect(() => {
     let alive = true;
     if (!scriptId || !isPlayerView || !myCharacter) { setMonologues([]); return; }
@@ -1275,14 +1392,40 @@ export function App() {
     if (narrow) setMobileNav(false);
   }
   function closeRail() { setRailOpen(false); }
+  function openDiffDrawer(turnId: string) { setUnseenDiffTurnId(""); setDrawer({ kind: "diff", turnId }); }
+  function handleTurnDiff(turnId: string, visibleCount: number) {
+    if (drawerRef.current?.kind === "diff") { setUnseenDiffTurnId(""); setDrawer({ kind: "diff", turnId }); }
+    else if (visibleCount > 0) setUnseenDiffTurnId(turnId);
+  }
   function switchScript() {
     if (scripts.length <= 1) { showToast(__t("只有一个剧本")); return; }
     const idx = scripts.findIndex(s => s.id === scriptId);
     const next = scripts[(idx + 1) % scripts.length]!;
     autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true;
     abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
-    setInput(""); setStagePreview(""); setError("");
+    setInput(""); setInputParts([]); setMultiInputOpen(false); setFocusPartId(null); setStagePreview(""); setError("");
     setSceneNow(""); setBranchNow(""); setDrawer(null); setScriptNow(next.id);
+  }
+  async function confirmRestart() {
+    const myScript = scriptIdRef.current;
+    if (!myScript || restarting) return;
+    setRestarting(true); setRestartError("");
+    abortCtx(); cancelActiveTurn(); resetSnapshotInFlight(); resetSuggestions(); resetWrapHint();
+    try {
+      await api.resetScriptProgress(myScript, { branchId: "" });
+      if (scriptIdRef.current !== myScript) return;
+      setDrawer(null); setDialog(null); setEditTurnId(null); setRegenTurnId(null); setAutoRunOpen(false); setAutoRunPreview("");
+      setInput(""); setInputParts([]); setMultiInputOpen(false); setFocusPartId(null);
+      setExpandedReplaced({}); setUnseenDiffTurnId(""); setUndoneOps({}); setError(""); setStagePreview("");
+      setSceneNow(""); setBranchNow("");
+      await loadSnapshot(myScript, "");
+      if (scriptIdRef.current !== myScript) return;
+      setRestartOpen(false);
+      showToast(__t("已重新开始：上下文与状态已清空"));
+    } catch (e) {
+      if (isAbortError(e)) return;
+      setRestartError(__t("重新开始失败：") + (e as Error).message);
+    } finally { setRestarting(false); }
   }
   async function promote(c: CharacterSnapshot) {
     const to = NEXT_TIER[c.tier];
@@ -1403,12 +1546,12 @@ export function App() {
   }
   function fillSuggestion(opt: SuggestionOption) {
     if (!playerId) return;
-    setComposerMode("act"); setSpeaker(playerId); setInput(opt.text);
-    if (inputRef.current) inputRef.current.focus();
+    setComposerMode("act"); setSpeaker(playerId); setMultiInputOpen(false); setInput(opt.text);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
   }
   function sendSuggestion(opt: SuggestionOption) {
     if (!playerId || busy || sceneDone) return;
-    setComposerMode("act"); setSpeaker(playerId); setInput(opt.text);
+    setComposerMode("act"); setSpeaker(playerId); setMultiInputOpen(false); setInput(opt.text);
     void submitTurn({ text: opt.text, speaker: playerId });
   }
   function stopAmbientPlayback() {
@@ -1447,7 +1590,22 @@ export function App() {
     }
     finally { if (token === turnSeqRef.current) { setBusy(false); setBusyMessage(""); } }
   }
-  function submitInput() { if (composerIsMonologue) void submitMonologue(); else void submitTurn(); }
+  function submitInput() {
+    if (composerIsMonologue) { void submitMonologue(); return; }
+    if (multiInputOpen) {
+      const parts = draftInputParts();
+      if (!parts.length) {
+        showToast(__t("先写一段内容再发送"));
+        const first = inputParts[0];
+        const el = first ? document.getElementById("part-text-" + first.id) as HTMLTextAreaElement | null : null;
+        el?.focus();
+        return;
+      }
+      void submitTurn({ parts });
+      return;
+    }
+    void submitTurn();
+  }
   async function deleteMonologue(id: string) {
     const myScript = scriptIdRef.current; if (!myScript) return;
     const myBranch = branchRef.current;
@@ -1458,12 +1616,15 @@ export function App() {
     }
     catch (e) { if (isAbortError(e) || scriptIdRef.current !== myScript) return; showToast(__t("删除心声失败：") + (e as Error).message); }
   }
-  async function submitTurn(opts?: { text?: string; speaker?: string; opening?: boolean }) {
+  async function submitTurn(opts?: { text?: string; speaker?: string; opening?: boolean; parts?: TurnInputPart[] }) {
     if (!scriptId || !scene || busy) return;
     const isOpening = opts?.opening === true;
+    const parts = !isOpening && opts?.parts && opts.parts.length ? opts.parts.map(p => ({ kind: p.kind, ...(p.kind === "character" ? { characterId: p.characterId || "" } : {}), text: p.text.trim() })).filter(p => p.text.length > 0) : undefined;
+    const hasParts = !!parts && parts.length > 0;
+    if (!isOpening && opts?.parts && !hasParts) { showToast(__t("先写一段内容再发送")); return; }
     const text = isOpening ? "" : (opts && opts.text !== undefined ? opts.text : input).trim();
     const speakWith = isOpening ? "director" : (opts && opts.speaker ? opts.speaker : speaker);
-    if (!isOpening && !text) { showToast(__t("先写一句导演指令或角色行动")); if (inputRef.current) inputRef.current.focus(); return; }
+    if (!isOpening && !hasParts && !text) { showToast(__t("先写一句导演指令或角色行动")); if (inputRef.current) inputRef.current.focus(); return; }
     if (!isOpening) {
       if (opts && opts.text !== undefined) setInput(opts.text);
       if (opts && opts.speaker) setSpeaker(opts.speaker);
@@ -1476,20 +1637,29 @@ export function App() {
     setBusy(true); setBusyMessage(__t("主演出流式生成中…")); setError(""); setStagePreview("");
     const stillCurrent = () => turnSeqRef.current === seq && scriptIdRef.current === myScript && branchRef.current === myBranch && sceneIdRef.current === myScene;
     try {
-      const res = await api.postTurnStream(myScript, isOpening ? { sceneId: myScene, opening: true, view: isPlayerView ? "player" : "director" } : { sceneId: myScene, speaker: speakWith, input: text, view: isPlayerView ? "player" : "director" },
+      const viewArg: "player" | "director" = isPlayerView ? "player" : "director";
+      const reqBody = isOpening
+        ? { sceneId: myScene, opening: true, view: viewArg }
+        : hasParts
+          ? { sceneId: myScene, parts, view: viewArg }
+          : { sceneId: myScene, speaker: speakWith, input: text, view: viewArg };
+      const res = await api.postTurnStream(myScript, reqBody,
         (msg) => { if (turnSeqRef.current === seq) setBusyMessage(msg); },
         (preview) => { if (turnSeqRef.current === seq) setStagePreview(preview); },
         { branchId: myBranch || undefined, signal: ctrl.signal });
       // 旧请求不覆盖新视图、不清新输入、不弹旧 toast：提交返回后必须仍是发起时的剧本 / 分支 / 场景。
       if (!stillCurrent()) return;
-      if (!isOpening) setInput("");
+      if (!isOpening) {
+        if (hasParts) setInputParts(prev => prev.map(p => ({ ...p, text: "" })));
+        else setInput("");
+      }
       setStagePreview("");
       await loadSnapshot(myScript);
       if (!stillCurrent()) return;
       if (res.status === "ok") {
         const n = visibleDiffRows(res.diff || [], isPlayerView, playerId).length;
         showToast(isOpening ? __t("AI 开场已生成 · 可点「编辑正文」修改或生成备选") : n ? __t("本轮完成 · 状态变化 ") + n + __t(" 项") : __t("本轮完成"));
-        if (n > 0) setDrawer({ kind: "diff", turnId: res.turn.id });
+        handleTurnDiff(res.turn.id, n);
         if (scriptSuggestionsEnabled && suggestionsOn && myCharacter && playerInCast && !sceneDone) { void requestSuggestions(res.turn.id, myScene); }
       } else {
         const msg = res.errors && res.errors.length ? res.errors.map(e => e.message).join("；") : res.status;
@@ -1762,6 +1932,7 @@ export function App() {
           <span className="topbar-spacer"></span>
           <div className="topbar-actions">
             <button className={"view-toggle state-toggle" + (isPlayerView ? " player-view" : "")} type="button" aria-pressed={isPlayerView} aria-label={__t("当前：") + (isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我的角色")) : __t("导演视角")) + __t("；点击切换视角")} title={__t("我的视角按「我的角色」可知范围呈现；导演视角看全局")} onClick={toggleViewMode}><Icon name="eye" sm /><span className="state-label">{isPlayerView ? __t("我的视角 · ") + (myCharacter?.name || __t("我")) : __t("导演视角")}</span></button>
+            <button className="state-toggle restart-btn" type="button" onClick={() => { setRestartError(""); setRestartOpen(true); }} aria-label={__t("重新开始")} title={__t("清空上下文并重置所有状态")} disabled={restarting}><Icon name="refresh" sm /><span className="state-label">{__t("重新开始")}</span></button>
             <button className="budget-chip" type="button" onClick={() => setDrawer({ kind: "inspector" })} aria-label={__t("打开上下文检查器，已用 ") + usedTokens + __t("，上限 ") + (budget.total || 3500) + " token"}>
               <Icon name="layers" sm />
               <span className="budget-full">{__t("上下文")}<b>{usedTokens}</b> / {budget.total || 3500}</span>
@@ -1802,7 +1973,7 @@ export function App() {
                     {ch.synopsis ? <div className="chapter-meta">{ch.synopsis}</div> : null}
                     <div className="scene-list" id={"scenes-" + ch.id}>
                       {chScenes.map((s, i) => (
-                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true; setSceneNow(s.id); resetWrapHint(); setMobileNav(false); setDrawer(null); }}>
+                        <button key={s.id} className="scene-item" type="button" aria-current={scene?.id === s.id ? "true" : undefined} onClick={() => { autoRunNearBottomRef.current = true; pendingStageScrollRef.current = true; setSceneNow(s.id); resetWrapHint(); setMobileNav(false); setDrawer(null); setUnseenDiffTurnId(""); }}>
                           <span className="scene-idx">{(["i", "ii", "iii", "iv", "v", "vi"][i] || String(i + 1))}</span><span>{s.title}</span>
                           <span className="scene-state">{scene?.id === s.id ? <><span className="dot warn"></span> {__t("进行中")}</> : (s.state === "done" ? __t("已结束") : __t("未开场"))}</span>
                         </button>
@@ -1894,20 +2065,43 @@ export function App() {
                     const isOk = (turn.stateResult?.status || "ok") === "ok";
                     const status = turn.stateResult?.status || "ok";
                     const diffCount = visibleDiffRows(turn.stateResult?.diff || [], isPlayerView, playerId).length;
-                    const label = SPEAKER_LABEL(turn.speaker, characterMap, playerId);
+                    const parts = turn.inputParts && turn.inputParts.length ? turn.inputParts : null;
+                    const label = parts ? __t("多段输入 · {0} 段", [parts.length]) : SPEAKER_LABEL(turn.speaker, characterMap, playerId);
+                    const isReplaced = status === "replaced";
+                    const collapsed = isReplaced && !expandedReplaced[turn.id];
+                    const failureMessages = !isOk && !isReplaced ? Array.from(new Set([...(turn.stateResult?.errors || []).map(e => String(e.message || e.code || "").trim()).filter(Boolean), ...(turn.stateResult?.error ? [String(turn.stateResult.error).trim()] : [])].filter(Boolean))) : [];
                     let time = ""; try { time = new Date(turn.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { /* ignore */ }
                     return (
-                      <article className="turn" data-turn={turn.index + 1} key={turn.id}>
+                      <article className={"turn" + (isReplaced ? " replaced-turn" : "") + (collapsed ? " is-collapsed" : "")} data-turn={turn.index + 1} key={turn.id}>
                         <div className="turn-meta">
                           <span className="turn-num">Turn {String(turn.index + 1).padStart(2, "0")}</span>
                           <span>{label}</span><span className="turn-sep">/</span><span>{time}</span>
                           {(turn.manifest as Record<string, unknown> | undefined)?.opening === true ? <span className="pill gold" style={{ fontSize: "10px" }}>{(turn.manifest as Record<string, unknown>).authoredOpening === true ? __t("作者开场") : __t("AI 开场")}</span> : null}
-                          {isOk && diffCount > 0 ? <button className="turn-diff" type="button" onClick={() => setDrawer({ kind: "diff", turnId: turn.id })} aria-label={__t("查看本轮 ") + diffCount + __t(" 项状态变化")}><Icon name="layers" sm />{__t("状态变化 · {0}", [diffCount])}</button> : null}
-                          {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>{__t("已重生成（旧版本）")}</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? __t("状态校验未通过") : __t("演出失败")}</span>) : null}
-                          {(turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>{__t("备选 {0}", [turn.swipes!.length])}</span> : null}
-                          <button className="turn-diff plain" type="button" onClick={() => setEditTurnId(turn.id)} aria-label={__t("编辑第 ") + (turn.index + 1) + __t(" 回合正文与备选")}><Icon name="edit" sm />{__t("编辑正文")}</button>
+                          {isOk && diffCount > 0 ? <button className={"turn-diff" + (unseenDiffTurnId === turn.id ? " unread" : "")} type="button" onClick={() => openDiffDrawer(turn.id)} aria-label={__t("查看本轮 ") + diffCount + __t(" 项状态变化")}><Icon name="layers" sm />{__t("状态变化 · {0}", [diffCount])}</button> : null}
+                          {!isOk ? (status === "replaced" ? <span className="turn-diff plain" style={{ cursor: "default" }}>{__t("已重新生成（旧版本）")}</span> : <span className="turn-error"><Icon name="alert" sm />{status === "state-rejected" ? __t("状态校验未通过") : __t("演出失败")}</span>) : null}
+                          {isReplaced ? <span className="pill plain replaced-note" style={{ fontSize: "10px" }}>{__t("不进入上下文")}</span> : null}
+                          {isReplaced ? <button className="turn-diff plain replaced-toggle" type="button" aria-expanded={!collapsed} onClick={() => setExpandedReplaced(prev => ({ ...prev, [turn.id]: !prev[turn.id] }))}><Icon name="chev" sm />{collapsed ? __t("展开旧版本") : __t("收起旧版本")}</button> : null}
+                          {!collapsed && (turn.swipes?.length || 0) > 0 ? <span className="pill plain" style={{ fontSize: "10px" }}>{__t("备选 {0}", [turn.swipes!.length])}</span> : null}
+                          {!collapsed ? <button className="turn-diff plain" type="button" onClick={() => setEditTurnId(turn.id)} aria-label={__t("编辑第 ") + (turn.index + 1) + __t(" 回合正文与备选")}><Icon name="edit" sm />{__t("编辑正文")}</button> : null}
                         </div>
-                        {turn.input ? (() => {
+                        {!collapsed ? (<>
+                        {failureMessages.length > 0 ? (
+                          <div className="turn-error-detail" role="alert" aria-label={__t("本轮失败原因")}>
+                            <div className="turn-error-detail-head"><Icon name="alert" sm />{__t("失败原因")}</div>
+                            <ul>{failureMessages.map((msg, i) => <li key={i}>{msg}</li>)}</ul>
+                          </div>
+                        ) : null}
+                        {parts ? (
+                          <div className="input-stack" role="group" aria-label={__t("本轮多段输入")}>
+                            {parts.map((p, i) => {
+                              const group = partGroup(p.kind);
+                              const who = p.kind === "character"
+                                ? ((p.characterId === playerId ? __t("我 · ") : "") + (characterMap.get(p.characterId || "")?.name || p.characterId || __t("用户")))
+                                : p.kind === "action" ? __t("动作 / 环境") : p.kind === "narration" ? __t("旁白") : __t("导演");
+                              return <div className={"input-seg seg-" + group} data-group={group} key={i}><span className="who">{who}</span><span className="seg-copy">{p.text}</span></div>;
+                            })}
+                          </div>
+                        ) : turn.input ? (() => {
                           const isRoleMsg = turn.speaker !== "director" && turn.speaker !== "narrator";
                           return <div className={"input-line" + (isRoleMsg ? " user-msg" : "")}><span className="who">{turn.speaker === "director" ? __t("导演") : turn.speaker === "narrator" ? __t("旁白") : ((turn.speaker === playerId ? __t("我 · ") : "") + (characterMap.get(turn.speaker)?.name || __t("用户")))}</span><span>{turn.input}</span></div>;
                         })() : null}
@@ -1929,6 +2123,7 @@ export function App() {
                             );
                           })}
                         </div>
+                        </>) : null}
                       </article>
                     );
                   })}
@@ -1978,6 +2173,8 @@ export function App() {
 
             <div className="composer-wrap">
               <form className="composer" onSubmit={(e) => { e.preventDefault(); submitInput(); }} aria-label={__t("导演台")}>
+                {composerIsMonologue || !multiInputOpen ? (
+                <div>
                 <div className="speaker-row" role="group" aria-label={__t("本轮输入")}>
                   <span className="label">{composerIsMonologue ? __t("本轮心声") : __t("本轮说者")}</span>
                   {composerIsMonologue
@@ -1986,17 +2183,50 @@ export function App() {
                       <button key={opt.id} className={"chip-btn" + (opt.mine ? " mine" : "")} type="button" aria-pressed={speaker === opt.id} onClick={() => { setComposerMode("act"); setSpeaker(opt.id); }}>{opt.label}</button>
                     ))}
                   {!composerIsMonologue && playerId && !playerInCast ? <span className="label" title={__t("可在右栏「状态」的人物表里把 ta 召回 / 加入本场")}>{__t("我的角色「{0}」未在本场", [characterMap.get(playerId)?.name || playerId])}</span> : null}
+                  <span className="speaker-spacer"></span>
+                  {!composerIsMonologue ? <button className="multi-open" type="button" onClick={openMultiInput} title={__t("把这一轮拆成角色、动作 / 环境、旁白与导演指令，仍然只发送一个回合")}>{__t("＋ 加一段")}</button> : null}
                   {myCharacter ? <button className={"chip-btn mono-toggle" + (composerIsMonologue ? " mono-on" : "")} type="button" aria-pressed={composerIsMonologue} aria-label={composerIsMonologue ? __t("切换到行动 / 对白模式") : __t("切换到心声 / 内心独白模式")} onClick={toggleComposerMode}>{composerIsMonologue ? __t("返回行动 / 对白") : __t("心声 / 独白")}</button> : null}
                 </div>
                 <label className="sr-only" htmlFor="composerInput">{__t("本轮输入")}</label>
                 <textarea id="composerInput" ref={inputRef} rows={2} disabled={sceneDone} value={input} onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitInput(); } }}
                   placeholder={sceneDone ? (composerIsMonologue ? __t("本场已结束，不能再记录心声") : __t("本场已结束，不能再发送回合")) : composerIsMonologue ? __t("写下「") + (myCharacter?.name || __t("你")) + __t("」的心里话（仅你可见，不会出现在舞台正文，不影响状态）……（Ctrl + Enter 保存）") : playerId && speaker === playerId ? __t("以 ") + (characterMap.get(speaker)?.name || __t("我的角色")) + __t(" 的身份说话或行动……（Ctrl + Enter 发送）") : __t("写一句导演指令，或让角色开口……（Ctrl + Enter 发送）")}></textarea>
+                </div>
+                ) : (
+                <div className="multi-composer">
+                  <div className="multi-head">
+                    <span className="label">{__t("本轮输入 · 多段")}</span>
+                    <span className="multi-rule">{__t("同一拍可同时写角色、动作 / 环境、旁白与导演指令；整轮只产生 1 个回合、1 次场记校验。")}</span>
+                    <span className="multi-head-actions">
+                      <button className="mini" type="button" onClick={() => { setMultiInputOpen(false); window.setTimeout(() => inputRef.current?.focus(), 0); }}>{__t("切回单段")}</button>
+                    </span>
+                  </div>
+                  <div className="seg-list" aria-label={__t("多段输入列表")}>
+                    {inputParts.map((p, idx) => (
+                      <div key={p.id} className="seg-row" data-group={partGroup(p.kind)} data-kind={p.kind}>
+                        <SelectCombo className="seg-kind" ariaLabel={__t("段类型")} value={partKindValue(p)} options={partKindOptionsFor(p)} onChange={(v) => changePartType(p.id, v)} disabled={sceneDone} />
+                        <textarea id={"part-text-" + p.id} className="seg-text" rows={1} disabled={sceneDone} value={p.text} aria-label={__t("段内容")} placeholder={partPlaceholder(p)}
+                          onChange={(e) => { const el = e.currentTarget; const val = el.value; setInputParts(prev => prev.map(x => x.id === p.id ? { ...x, text: val } : x)); autoGrowTextarea(el); }}
+                          onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitInput(); } }} />
+                        <div className="seg-tools">
+                          <button className="seg-tool" type="button" disabled={sceneDone || idx === 0} aria-label={__t("上移这一段")} title={__t("上移这一段")} onClick={() => moveInputPart(p.id, -1)}><Icon name="chev" sm className="flip" /></button>
+                          <button className="seg-tool" type="button" disabled={sceneDone || idx === inputParts.length - 1} aria-label={__t("下移这一段")} title={__t("下移这一段")} onClick={() => moveInputPart(p.id, 1)}><Icon name="chev" sm /></button>
+                          <button className="seg-tool" type="button" disabled={sceneDone || inputParts.length <= 1} aria-label={__t("删除这一段")} title={__t("删除这一段")} onClick={() => removeInputPart(p.id)}><Icon name="x" sm /></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="multi-foot">
+                    <button className="add-seg" type="button" disabled={sceneDone} onClick={() => addInputPart()}>{__t("＋ 加一段")}</button>
+                    <span className="multi-hint">{__t("每段单独选身份 · 可上下调整顺序 · Ctrl + Enter 发送本轮")}</span>
+                  </div>
+                </div>
+                )}
                 <div className="composer-foot">
                   <div className="quick-actions">
-                    <button className="quick" type="button" aria-label={__t("快捷指令：让某人开口")} onClick={() => { const names = onstage.map(c => c.name); if (!names.length) { showToast(__t("本场没有在场角色")); return; } quickSpeakerRef.current = (quickSpeakerRef.current + 1) % names.length; const nm = names[quickSpeakerRef.current]!; setComposerMode("act"); setSpeaker("director"); setInput(__t("让") + nm + __t("开口：就当前的情境说一句自然的话。")); if (inputRef.current) inputRef.current.focus(); showToast(__t("已填入：让 ") + nm + __t(" 开口")); }}><Icon name="users" sm />{__t("让某人开口")}</button>
-                    {QUICK_DIRECTIONS.map(q => <button key={q.id} className="quick" type="button" aria-label={__t("快捷指令：") + __t(q.label)} onClick={() => { setComposerMode("act"); setInput(__t(q.text)); if (inputRef.current) inputRef.current.focus(); }}><Icon name={q.icon} sm />{__t(q.label)}</button>)}
-                    <button className="quick" type="button" onClick={() => { if (!latestTurn) { showToast(__t("没有可重生成的回合")); return; } if ((latestTurn.stateResult?.status || "ok") === "replaced") { showToast(__t("该回合已被替换")); return; } setRegenTurnId(latestTurn.id); }}><Icon name="refresh" sm />{__t("重生成上回合")}</button>
+                    <button className="quick" type="button" aria-label={__t("快捷指令：让某人开口")} onClick={() => { const names = onstage.map(c => c.name); if (!names.length) { showToast(__t("本场没有在场角色")); return; } quickSpeakerRef.current = (quickSpeakerRef.current + 1) % names.length; const nm = names[quickSpeakerRef.current]!; setComposerMode("act"); setMultiInputOpen(false); setSpeaker("director"); setInput(__t("让") + nm + __t("开口：就当前的情境说一句自然的话。")); window.setTimeout(() => inputRef.current?.focus(), 0); showToast(__t("已填入：让 ") + nm + __t(" 开口")); }}><Icon name="users" sm />{__t("让某人开口")}</button>
+                    {QUICK_DIRECTIONS.map(q => <button key={q.id} className="quick" type="button" aria-label={__t("快捷指令：") + __t(q.label)} onClick={() => { setComposerMode("act"); setMultiInputOpen(false); setInput(__t(q.text)); window.setTimeout(() => inputRef.current?.focus(), 0); }}><Icon name={q.icon} sm />{__t(q.label)}</button>)}
+                    <button className="quick" type="button" onClick={() => { if (!latestTurn) { showToast(__t("没有可重新生成的回合")); return; } if ((latestTurn.stateResult?.status || "ok") === "replaced") { showToast(__t("该回合已被替换")); return; } setRegenTurnId(latestTurn.id); }}><Icon name="refresh" sm />{__t("重新生成上回合")}</button>
                     <button className="quick" type="button" onClick={() => setDrawer({ kind: "inspector" })}><Icon name="layers" sm />{__t("上下文")}</button>
                   </div>
                   <span className="spacer"></span>
@@ -2210,6 +2440,20 @@ export function App() {
         </header>
         <div className="drawer-body"><Suspense fallback={null}><EventsPanel scriptId={scriptId} branchId={branchId} open={drawer?.kind === "events"} refreshKey={(snap?.events?.length || 0) + ":" + (snap?.turns?.length || 0)} /></Suspense></div>
       </aside>
+      {restartOpen ? (
+        <div className="ws-overlay" role="dialog" aria-modal="true" aria-label={__t("重新开始确认")} onClick={(e) => { if (e.target === e.currentTarget && !restarting) { setRestartOpen(false); setRestartError(""); } }}>
+          <div className="ws-modal">
+            <h2>{__t("重新开始《{0}》？", [snap.script.title])}</h2>
+            <p className="ws-hint">{__t("将清空本剧本的全部上下文与游玩进度：回合、事件、状态变化、摘要、心声、导演草案与额外分支，并把人物状态、事实、线索、章节与场次进度恢复到初始状态。此操作无法撤销。")}</p>
+            {restartError ? <div className="ws-alert error" role="alert">{restartError}</div> : null}
+            <p className="restart-dbl-hint">{__t("需双击「确认清空」才会生效（单击不会清空）")}</p>
+            <div className="ws-actions">
+              <button className="btn ghost" type="button" disabled={restarting} onClick={() => { if (!restarting) { setRestartOpen(false); setRestartError(""); } }}>{__t("取消")}</button>
+              <button className="btn danger-solid" type="button" disabled={restarting} title={__t("双击确认清空")} onDoubleClick={() => void confirmRestart()}>{restarting ? __t("清空中…") : __t("确认清空")}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <Suspense fallback={null}>
       {showEditor ? <ScriptEditorModal key={scriptId} scriptId={scriptId} snap={snap} onClose={() => setShowEditor(false)} onReload={async () => { await loadSnapshot(scriptId); await reloadScripts(); }} showToast={showToast} /> : null}
       {showAddChar ? <AddCharacterModal scriptId={scriptId} scene={scene} onClose={() => setShowAddChar(false)} onSaved={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
@@ -2217,7 +2461,7 @@ export function App() {
       {autoRunOpen && scene ? <AutoRunNotice scriptId={scriptId} sceneId={scene.id} sceneTitle={scene.title} isPlayerView={isPlayerView} onClose={() => { setAutoRunOpen(false); setAutoRunPreview(""); }} onChanged={async () => { await loadSnapshot(scriptId); }} onLivePreview={setAutoRunPreview} /> : null}
       {editTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === editTurnId); return turn ? <TurnEditModal scriptId={scriptId} turn={turn} isLatest={!!latestTurn && latestTurn.id === turn.id} sceneDone={!!sceneDone} characters={characters.map(c => ({ id: c.id, name: c.name }))} onClose={() => setEditTurnId(null)} onReload={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null; })() : null}
       {dialog === "branches" ? <BranchReplayModal scriptId={scriptId} currentBranchId={branchId} branches={branches} mainBranchId={mainBranchId} characters={characters.map(c => ({ id: c.id, name: c.name }))} locations={locations.map(l => ({ id: l.id, name: l.name }))} onClose={() => setDialog(null)} onSelectBranch={selectBranch} onChanged={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}
-      {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} characters={characters.map(c => ({ id: c.id, name: c.name }))} playerId={playerId} isPlayerView={isPlayerView} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); if (res.diff && res.diff.length) setDrawer({ kind: "diff", turnId: res.turn.id }); }} showToast={showToast} /> : null; })() : null}
+      {regenTurnId ? (() => { const turn = (snap?.turns || []).find(x => x.id === regenTurnId); return turn ? <RegenerateModal scriptId={scriptId} turn={turn} scene={scene} characters={characters.map(c => ({ id: c.id, name: c.name }))} playerId={playerId} isPlayerView={isPlayerView} onClose={() => setRegenTurnId(null)} onDone={async (res) => { await loadSnapshot(scriptId); handleTurnDiff(res.turn.id, visibleDiffRows(res.diff || [], isPlayerView, playerId).length); }} showToast={showToast} /> : null; })() : null}
       </Suspense>
       {settingsEl}
       {dialog === "import" && scene ? <ImportModal scriptId={scriptId} sceneId={scene.id} onClose={() => setDialog(null)} onImported={async () => { await loadSnapshot(scriptId); }} showToast={showToast} /> : null}

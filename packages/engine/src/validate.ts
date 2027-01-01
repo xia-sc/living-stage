@@ -26,6 +26,7 @@ const OP_FIELDS: Record<string, string[]> = {
   learnFact: ["op", "characterId", "factId"],
   forgetFact: ["op", "characterId", "factId"],
   introduceCharacter: ["op", "characterId", "locationId", "purpose", "name", "role"],
+  recallCharacter: ["op", "characterId", "locationId"],
   addFact: ["op", "factId", "content", "certainty"],
   removeFact: ["op", "factId"],
   addThread: ["op", "threadId", "status", "note"],
@@ -49,6 +50,21 @@ export interface ValidationContext {
 
 function isRecord(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
 function str(v: unknown): string { return (typeof v === "string") ? v.trim() : ""; }
+
+/** 场记召回可省略 locationId：校验 / 应用前填入当前场次地点（空场次地点则保持原样，由校验报错）。 */
+export function fillRecallLocation(ops: unknown[], sceneLocationId: string | undefined): unknown[] {
+  const loc = str(sceneLocationId);
+  if (!loc) return ops;
+  let changed = false;
+  const out = ops.map((operation) => {
+    if (!isRecord(operation) || !isRecord(operation.op) || operation.op.op !== "recallCharacter") return operation;
+    const current = str(operation.op.locationId);
+    if (current) return operation;
+    changed = true;
+    return { ...operation, op: { ...operation.op, locationId: loc } };
+  });
+  return changed ? out : ops;
+}
 
 export interface NormalizedOperations { ok: boolean; operations: unknown[]; error?: string }
 const NORMALIZE_ERROR = Symbol.for("living-stage.normalizeOperations.error");
@@ -231,6 +247,21 @@ export function validateOperations(state: WorldState, ops: unknown[], ctx: Valid
       if (!loc.ok) push(loc.empty ? "invalid-move" : "invalid-id", loc.empty ? "introduceCharacter 需要 locationId" : "locationId 不合法：" + loc.value, i, id);
       else if (!hasOwnKey(state.locations, loc.value)) push("unknown-location", "地点不存在：" + loc.value, i, id);
       if (ctx.source === "model" && !str(opObj.name)) push("invalid-character", "模型引入场次人物需要 name", i, id);
+      return;
+    }
+    if (kind === "recallCharacter") {
+      const cid = checkId(opObj.characterId); const loc = checkId(opObj.locationId);
+      if (!cid.ok) push(cid.empty ? "unknown-character" : "invalid-id", cid.empty ? "recallCharacter 需要 characterId" : "characterId 不合法：" + cid.value, i, id);
+      else {
+        const cur = getOwn(state.characters, cid.value);
+        if (!cur) push("unknown-character", "角色不存在：" + cid.value, i, id);
+        else {
+          if (cast.includes(cid.value)) push("already-in-scene", "角色已在本场，无需召回：" + cid.value, i, id);
+          if (ctx.source === "model" && cur.aliveStatus === "dead") push("dead-character", "已死亡角色不能被召回：" + cid.value, i, id);
+        }
+      }
+      if (!loc.ok) push(loc.empty ? "invalid-move" : "invalid-id", loc.empty ? "recallCharacter 需要 locationId" : "locationId 不合法：" + loc.value, i, id);
+      else if (!hasOwnKey(state.locations, loc.value)) push("unknown-location", "地点不存在：" + loc.value, i, id);
       return;
     }
     if (kind === "addLocation") {

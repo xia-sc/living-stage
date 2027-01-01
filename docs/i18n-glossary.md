@@ -508,7 +508,7 @@
 | 496 | 冒险书 Markdown 已开始下载 | Adventure book Markdown download started |
 | 497 | 没有该类型的剧本 | No scripts of this type |
 | 498 | 没有可回退的回合 | No turn to revert |
-| 499 | 没有可重生成的回合 | No turn available to regenerate |
+| 499 | 没有可重新生成的回合 | No turn available to regenerate |
 | 500 | 没有其他人物。 | No other characters. |
 | 501 | 每一本剧本包含自己的章、场、人物表、地点、设定、线索、事实、回合与事件 | Each script has its own chapters, scenes, cast, locations, lore, threads, facts, turns, and events |
 | 502 | 密钥只写本机配置；前端永远读不到明文，接口也不回显。 | The key is only written to local config; the frontend never sees it in plaintext, and the API never echoes it. |
@@ -872,8 +872,8 @@
 | 860 | 已召回  | Recalled  |
 | 861 | 已知 | Knows |
 | 862 | 已知的事实、线索与关系；未公开信息将被隐藏。确定切换？ | knows will be shown — facts, threads, and relationships; undisclosed information will be hidden. Switch anyway? |
-| 863 | 已重生成（旧版本） | Regenerated (old version) |
-| 864 | 已重生成上回合并重算状态 | Regenerated the previous turn and recalculated state |
+| 863 | 已重新生成（旧版本） | Regenerated (old version) |
+| 864 | 已重新生成上回合并重算状态 | Regenerated the previous turn and recalculated state |
 | 865 | 已重算本回合状态 · 状态变化  | Turn state recomputed · State changes  |
 | 866 | 以  | Speak or act as  |
 | 867 | 引入人物 | Introduce character |
@@ -945,14 +945,14 @@
 | 933 | 钟楼低鸣 | Bell tower drone |
 | 934 | 重抽下一场草案 | Regenerate next scene draft |
 | 935 | 重抽下一章草案 | Regenerate next chapter draft |
-| 936 | 重生成 | Regenerate |
-| 937 | 重生成场末回顾 | Regenerate scene recap |
-| 938 | 重生成场摘要 | Regenerate scene summary |
-| 939 | 重生成上回合 | Regenerate last turn |
-| 940 | 重生成失败： | Regeneration failed:  |
-| 941 | 重生成完成，但本轮未通过校验 | Regeneration completed, but this turn failed validation |
-| 942 | 重生成章末回顾 | Regenerate chapter recap |
-| 943 | 重生成章摘要 | Regenerate chapter summary |
+| 936 | 重新生成 | Regenerate |
+| 937 | 重新生成场末回顾 | Regenerate scene recap |
+| 938 | 重新生成场摘要 | Regenerate scene summary |
+| 939 | 重新生成上回合 | Regenerate last turn |
+| 940 | 重新生成失败： | Regeneration failed:  |
+| 941 | 重新生成完成，但本轮未通过校验 | Regeneration completed, but this turn failed validation |
+| 942 | 重新生成章末回顾 | Regenerate chapter recap |
+| 943 | 重新生成章摘要 | Regenerate chapter summary |
 | 944 | 重算中… | Recomputing… |
 | 945 | 重算状态失败： | State recompute failed:  |
 | 946 | 主线 | Main |

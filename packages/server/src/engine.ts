@@ -1,8 +1,8 @@
 // 单轮演出引擎：编译上下文 → 主调用演出 → 场记提取 → 确定性校验 → 落库事件 + diff。
 import { diffOperations, hydrateState, type StateDiff, type WorldState } from "../../engine/src/state.ts";
 import { buildContext, retrieveLore, budgetForTotal, budgetOf, estimateTokens, DEFAULT_BUDGET, type Budget } from "../../engine/src/context.ts";
-import { validateOperations, validateStageBlocks, normalizeOperations, sanitizeModelOperations, type ValidationError } from "../../engine/src/validate.ts";
-import type { CharacterMeta, DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnRecord } from "../../engine/src/types.ts";
+import { validateOperations, validateStageBlocks, normalizeOperations, sanitizeModelOperations, fillRecallLocation, type ValidationError } from "../../engine/src/validate.ts";
+import type { CharacterMeta, DeltaOperation, EventRecord, SceneMeta, StageBlock, TurnInputPart, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
 import { ALLOWED_OPS, extractStagePreview, renderBlocks, type LLMAdapter, type ScribeRequest, type TokenUsage } from "./llm.ts";
 import { generateSceneMemory } from "./summaries.ts";
@@ -11,9 +11,12 @@ import { getPersona } from "./persona.ts";
 import { buildStrictCharacterSystem, getStrictMode } from "./strict.ts";
 import { getContextBudget } from "./settings.ts";
 import { logEvent, classifyErrorKind } from "./logger.ts";
+import { inputHasPlayerCharacter, inputTextFromParts, speakerFromInputParts } from "./input-parts.ts";
 
 export interface RunTurnInput {
   scriptId: string; branchId?: string; sceneId: string; speaker: string; input: string;
+  /** 多段输入（提供时以它为准；speaker / input 由各段派生） */
+  inputParts?: TurnInputPart[];
   budget?: Partial<Budget>;
   /** M2-3：主演出流式草稿回调（仅展示，不落库；最终以整段 JSON 校验为准） */
   onStagePreview?: (preview: string) => void;
@@ -147,12 +150,17 @@ export class TurnRunner {
     const chars = this.repo.listCharacters(scriptId);
     const characterNames: Record<string, string> = {};
     const characterProfiles: Record<string, unknown> = {};
-    for (const c of chars) { characterNames[c.id] = c.name; characterProfiles[c.id] = c.profile; }
+    const characterInfo: Record<string, { name: string; aliases: string[]; lifecycle: string }> = {};
+    for (const c of chars) { characterNames[c.id] = c.name; characterProfiles[c.id] = c.profile; characterInfo[c.id] = { name: c.name, aliases: c.aliases || [], lifecycle: c.lifecycle }; }
     const playerId = script.playerCharacterId && chars.some(c => c.id === script.playerCharacterId) ? script.playerCharacterId : undefined;
     const chapter = this.repo.listChapters(scriptId).find(ch => ch.id === scene.chapterId);
     const turnsAll = this.repo.listTurns(branchId);
     const isOpening = input.opening === true;
     if (isOpening && turnsAll.some(t => t.sceneId === scene.id)) throw new Error("本场已经开始，无法再生成开场");
+    const inputParts = !isOpening && input.inputParts && input.inputParts.length ? input.inputParts : undefined;
+    const turnSpeaker = isOpening ? "director" : (inputParts ? speakerFromInputParts(inputParts) : input.speaker);
+    const turnInputRecorded = isOpening ? "" : (inputParts ? inputTextFromParts(inputParts) : input.input);
+    const playerInInput = !!playerId && (turnSpeaker === playerId || inputHasPlayerCharacter(inputParts, playerId));
     const turnInputText = isOpening ? OPENING_INSTRUCTION : input.input;
     const turns = input.excludeTurnId ? turnsAll.filter(t => t.id !== input.excludeTurnId) : turnsAll;
     const lore = this.repo.listLore(scriptId);
@@ -239,8 +247,9 @@ export class TurnRunner {
     const turnIndex = turnsAll.length;
     const turnId = "turn-" + branchId.slice(-6) + "-" + (turnIndex + 1) + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
     const made: TurnRecord = {
-      id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: input.speaker, input: isOpening ? "" : input.input,
-      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: !!playerId && input.speaker === playerId, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode, opening: isOpening }, createdAt: new Date().toISOString(),
+      id: turnId, scriptId, branchId, sceneId: scene.id, index: turnIndex, speaker: turnSpeaker, input: turnInputRecorded,
+      ...(inputParts ? { inputParts } : {}),
+      blocks: [], manifest: { ...built.manifest, systemText, playerView: input.playerView === true, secondPerson: playerInInput, privateNoteCount: recentMonologues.length, strictKnowledge: strictMode, opening: isOpening }, createdAt: new Date().toISOString(),
     };
     const usage: { stage?: TokenUsage; scribe?: TokenUsage; strict?: TokenUsage } = {};
     const timings: { stageMs?: number; firstTokenMs?: number; strictMs?: number; scribeMs?: number; totalMs?: number } = {};
@@ -280,7 +289,7 @@ export class TurnRunner {
           let got: { blocks: StageBlock[]; usage?: TokenUsage } | null = null;
           for (let attempt = 0; attempt < 2 && !got; attempt++) {
             if (aborted()) break;
-            try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: turnInputText, speaker: input.speaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); }
+            try { got = await this.llm.performStage({ script, scene, systemText: strictSystem, userInput: turnInputText, inputParts, speaker: turnSpeaker, cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, strictCharacterId: cid, signal: input.signal }); }
             catch { if (aborted()) break; if (attempt === 0 && strictRetryDelayMs > 0) await sleep(strictRetryDelayMs); /* retry once */ }
           }
           if (!got) return { id: cid, name: c.name, status: "failed", lines: [] };
@@ -313,7 +322,7 @@ export class TurnRunner {
       let raw = "";
       try {
         stageRes = await this.llm.performStage({
-          script, scene, systemText, userInput: turnInputText, speaker: input.speaker,
+          script, scene, systemText, userInput: turnInputText, inputParts, speaker: turnSpeaker,
           cast: scene.cast, characterNames, playerId, playerView: input.playerView === true, signal: input.signal,
         }, (chunk) => {
           raw += chunk;
@@ -375,12 +384,12 @@ export class TurnRunner {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (aborted()) break;
       try {
-        const req: ScribeRequest = { script, scene, state, characterNames, turnText, allowedOps: ALLOWED_OPS, playerId, signal: input.signal };
+        const req: ScribeRequest = { script, scene, state, characterNames, characterInfo, turnText, allowedOps: ALLOWED_OPS, playerId, signal: input.signal };
         const scribe = await this.llm.performScribe(req);
         scribeRaw = scribe.raw;
         if (scribe.usage) usage.scribe = scribe.usage;
         // 模型多写的说明字段（如 evidence_note）先丢弃再交严格校验；不影响已知字段/证据/枚举校验。
-        opsRaw = sanitizeModelOperations(normalizeOperations(scribe.operations));
+        opsRaw = fillRecallLocation(sanitizeModelOperations(normalizeOperations(scribe.operations)), scene.locationId);
         const val = validateOperations(state, opsRaw, { cast: scene.cast, turnText, source: "model" });
         if (val.ok) { scribeOk = true; scribeValErrors = []; break; }
         scribeValErrors = val.errors;
@@ -404,6 +413,8 @@ export class TurnRunner {
     // 模型引入场次人物：仅场次级、唯一名/别名、每场最多 MAX_NEW_BIT_PER_SCENE；先校验，提交事务内再建人物行（状态由事件引入）。
     type IntroOp = { characterId: string; name?: string; role?: string; purpose?: string; locationId: string };
     const modelIntros = validOps.filter(o => o.op.op === "introduceCharacter").map(o => o.op as IntroOp);
+    type RecallOp = { characterId: string; locationId: string };
+    const modelRecalls = validOps.filter(o => o.op.op === "recallCharacter").map(o => o.op as RecallOp);
     if (modelIntros.length > 0) {
       const existing = this.repo.listCharacters(scriptId);
       const names = new Set<string>(existing.flatMap(c => [c.name, ...(c.aliases || [])].map(s => String(s).trim().toLowerCase())));
@@ -443,13 +454,18 @@ export class TurnRunner {
         this.repo.addCharacter(scriptId, { id: intro.characterId, name: String(intro.name).trim(), profile: { role: intro.role || "临时人物" }, tier: "bit", scope: "scene", scopeRef: scene.id, lifecycle: "active", purpose: intro.purpose || "" });
       }
       event = this.repo.appendEvent(branchId, turnId, "model", validOps.map((o, i) => ({ id: o.id || ("op-" + i), op: o.op, evidence: o.evidence })), undefined);
-      if (modelIntros.length > 0) {
+      if (modelIntros.length > 0 || modelRecalls.length > 0) {
         const curScene = this.repo.getScene(scriptId, scene.id);
         if (curScene) {
           const cast = [...curScene.cast];
           for (const intro of modelIntros) if (!cast.includes(intro.characterId)) cast.push(intro.characterId);
-          this.repo.updateSceneCast(scriptId, scene.id, cast);
+          for (const recall of modelRecalls) if (!cast.includes(recall.characterId)) cast.push(recall.characterId);
+          if (cast.length !== curScene.cast.length) this.repo.updateSceneCast(scriptId, scene.id, cast);
         }
+      }
+      for (const recall of modelRecalls) {
+        const c = this.repo.getCharacter(scriptId, recall.characterId);
+        if (c && c.lifecycle !== "active") this.repo.updateCharacterMeta(scriptId, recall.characterId, { lifecycle: "active" });
       }
       setUsage();
       const after = this.repo.stateAt(branchId, Infinity);

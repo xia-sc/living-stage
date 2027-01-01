@@ -269,13 +269,14 @@ export class Repo {
   listTurns(branchId: string): TurnRecord[] {
     return (this.db.prepare("SELECT * FROM turns WHERE branch_id = ? ORDER BY idx").all(branchId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId: r.script_id!, branchId: r.branch_id!, sceneId: r.scene_id!, index: Number(r.idx), speaker: r.speaker!, input: r.input!,
+      ...(() => { const parsed = r.input_parts_json ? JSON.parse(r.input_parts_json) : []; return Array.isArray(parsed) && parsed.length ? { inputParts: parsed } : {}; })(),
       blocks: JSON.parse(r.blocks_json || "[]"), swipes: JSON.parse(r.swipes_json || "[]"), manifest: r.manifest_json ? JSON.parse(r.manifest_json) : null, stateResult: r.state_result_json ? JSON.parse(r.state_result_json) : null, createdAt: r.created_at!,
     }));
   }
   insertTurn(turn: TurnRecord, stateResult: unknown): void {
     inTransaction(this.db, () => {
-      this.db.prepare("INSERT INTO turns(id, script_id, branch_id, scene_id, idx, speaker, input, blocks_json, swipes_json, manifest_json, state_result_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(turn.id, turn.scriptId, turn.branchId, turn.sceneId, turn.index, turn.speaker, turn.input, JSON.stringify(turn.blocks), JSON.stringify(turn.swipes || []), JSON.stringify(turn.manifest), JSON.stringify(stateResult ?? null), turn.createdAt);
+      this.db.prepare("INSERT INTO turns(id, script_id, branch_id, scene_id, idx, speaker, input, input_parts_json, blocks_json, swipes_json, manifest_json, state_result_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(turn.id, turn.scriptId, turn.branchId, turn.sceneId, turn.index, turn.speaker, turn.input, JSON.stringify(turn.inputParts || []), JSON.stringify(turn.blocks), JSON.stringify(turn.swipes || []), JSON.stringify(turn.manifest), JSON.stringify(stateResult ?? null), turn.createdAt);
     });
   }
 
@@ -426,7 +427,7 @@ export class Repo {
     if (!op || !op.op || typeof op.op !== "object") return { ok: false, error: "操作不存在" };
     const opObj = op.op as unknown as Record<string, unknown>;
     const opName = typeof opObj.op === "string" ? opObj.op : "";
-    if (opName === "introduceCharacter" || opName === "addLocation") return { ok: false, error: "该操作不可撤销" };
+    if (opName === "introduceCharacter" || opName === "addLocation" || opName === "recallCharacter") return { ok: false, error: "该操作不可撤销" };
     const before = this.stateAt(branchId, seq - 1);
     const mid = stateBeforeOperation(before, ev.operations, opIndex);
     const afterOp = applyOperations(mid, [op], ev.seq);
@@ -637,6 +638,38 @@ export class Repo {
     return (this.db.prepare("SELECT * FROM branches WHERE script_id = ? ORDER BY created_at, rowid").all(scriptId) as Record<string, string>[]).map(r => ({
       id: r.id!, scriptId, name: r.name!, fromSeq: Number(r.from_seq) || 0, parentBranchId: (r.parent_branch_id as string) || null, createdAt: r.created_at!,
     }));
+  }
+  /** 重新开始：清空游玩上下文（回合 / 事件 / 摘要 / 心声 / 导演草案 / 额外分支）并把状态、章场进度恢复到初始；静态剧本资料保留。 */
+  resetScriptProgress(scriptId: string): { branchId: string } {
+    const script = this.getScript(scriptId);
+    if (!script) throw new RepoNotFoundError("剧本不存在：" + scriptId);
+    const initial = this.getInitialState(scriptId);
+    const initialChars = new Set(Object.keys(initial.characters));
+    const main = this.getMainBranch(scriptId);
+    return inTransaction(this.db, () => {
+      // 游玩中由模型引入的角色不在初始状态里：删除并从场次 cast 中移除
+      for (const c of this.listCharacters(scriptId).filter(x => !initialChars.has(x.id))) {
+        this.db.prepare("DELETE FROM characters WHERE script_id = ? AND id = ?").run(scriptId, c.id);
+        for (const sc of this.listScenes(scriptId)) if (sc.cast.includes(c.id)) this.updateSceneCast(scriptId, sc.id, sc.cast.filter(id => id !== c.id));
+      }
+      // 初始人物恢复活跃与出场记录（msg 状态由状态投影恢复）
+      for (const cid of initialChars) this.db.prepare("UPDATE characters SET lifecycle = 'active', first_seen_seq = NULL, last_seen_seq = NULL WHERE script_id = ? AND id = ?").run(scriptId, cid);
+      if (script.playerCharacterId && !initialChars.has(script.playerCharacterId)) this.db.prepare("UPDATE scripts SET meta_json = ? WHERE id = ?").run(JSON.stringify({ ...script, playerCharacterId: undefined }), scriptId);
+      this.db.prepare("UPDATE chapters SET state = 'open', summary = '' WHERE script_id = ?").run(scriptId);
+      this.db.prepare("UPDATE scenes SET state = 'open', summary = '' WHERE script_id = ?").run(scriptId);
+      this.db.prepare("UPDATE facts SET source_turn_id = NULL WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM turns WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM events WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM summaries WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM inner_monologues WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM director_drafts WHERE script_id = ?").run(scriptId);
+      this.db.prepare("DELETE FROM state_snapshots WHERE branch_id IN (SELECT id FROM branches WHERE script_id = ?)").run(scriptId);
+      this.db.prepare("DELETE FROM branches WHERE script_id = ? AND id <> ?").run(scriptId, main.id);
+      this.db.prepare("UPDATE branches SET base_state_json = ?, from_seq = 0, parent_branch_id = NULL WHERE id = ?").run(JSON.stringify(initial), main.id);
+      this.db.prepare("INSERT INTO state_snapshots(branch_id, seq, state_json) VALUES(?,?,?)").run(main.id, 0, JSON.stringify(initial));
+      this.rebuildSearchIndex(scriptId);
+      return { branchId: main.id };
+    });
   }
   /** 删除整本剧本及其全部附属数据（单事务）：章场人物地点设定线索事实、分支快照事件回合摘要心声草案与 FTS；不可恢复。 */
   deleteScript(scriptId: string): void {

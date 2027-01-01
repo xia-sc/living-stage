@@ -2,6 +2,7 @@
 import { estimateTokens } from "../../engine/src/context.ts";
 import type { SceneMeta, StageBlock, SummaryMeta, TurnRecord } from "../../engine/src/types.ts";
 import { renderBlocks, type LLMAdapter } from "./llm.ts";
+import { renderInputPartsForText } from "./input-parts.ts";
 import type { Repo } from "./repo.ts";
 import { getModelSettings } from "./settings.ts";
 
@@ -27,8 +28,9 @@ export function usableTurns(repo: Repo, branchId: string, sceneId?: string): Tur
 
 export function renderTurnText(turns: TurnRecord[], names: Record<string, string>): string {
   return turns.map(t => {
+    const inputText = t.inputParts && t.inputParts.length ? renderInputPartsForText(t.inputParts, names) : t.input;
     const who = t.speaker === "director" ? "导演" : t.speaker === "narrator" ? "旁白" : (names[t.speaker] || t.speaker);
-    return (t.input ? "【输入·" + who + "】" + t.input + "\n" : "") + renderBlocks(t.blocks as StageBlock[], names);
+    return (inputText ? (t.inputParts && t.inputParts.length ? inputText : "【输入·" + who + "】" + inputText) + "\n" : "") + renderBlocks(t.blocks as StageBlock[], names);
   }).join("\n---\n");
 }
 

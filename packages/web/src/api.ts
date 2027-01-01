@@ -3,7 +3,7 @@
 // 或由 createApiClient(getOptions) 在调用瞬间读取当前舞台上下文并写入 X-Branch-Id 头。
 import { createContext, useContext } from "react";
 import { t as __t } from "./i18n.ts";
-import type { AuthorInstallClient, AuthoringInstallResult, AuthoringInstallStatus, ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, UiPreferences, UserPersona, WrapHintResult, WorkshopDrawResult, WorkshopDraft, WorkshopPublishResult, WorkshopSection, WorkshopSeed, WorkshopValidationResult } from "./types.ts";
+import type { AuthorInstallClient, AuthoringInstallResult, AuthoringInstallStatus, ChapterDraftPayload, ChapterSnapshot, ConnectionTestResult, DirectorDraft, InnerMonologue, ModelSettingsPublic, RunTurnResult, SceneDraftPayload, SceneSnapshot, ScriptListItem, ScriptSnapshot, StateDiff, SuggestionOption, SummaryMeta, TurnInputPart, UiPreferences, UserPersona, WrapHintResult, WorkshopDrawResult, WorkshopDraft, WorkshopPublishResult, WorkshopSection, WorkshopSeed, WorkshopValidationResult } from "./types.ts";
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 
@@ -31,7 +31,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: A
 }
 
 /** POST 回合（SSE 状态流）。若服务器回普通 JSON 则回退解析 JSON。 */
-export async function postTurnStream(id: string, body: { sceneId: string; speaker?: string; input?: string; view?: "player" | "director"; opening?: boolean }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions): Promise<RunTurnResult> {
+export async function postTurnStream(id: string, body: { sceneId: string; speaker?: string; input?: string; parts?: TurnInputPart[]; view?: "player" | "director"; opening?: boolean }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions): Promise<RunTurnResult> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream" };
   if (opts && opts.branchId) headers["X-Branch-Id"] = opts.branchId;
   const res = await fetch("/api/scripts/" + encodeURIComponent(id) + "/turns", { method: "POST", headers, body: JSON.stringify(body), signal: opts?.signal });
@@ -203,6 +203,7 @@ export function createApiClient(getOptions: () => ApiOptions) {
     importCcv3: (id: string, card: unknown, sceneId?: string, avatar?: string, opts?: ApiOptions) => request<{ character: any; loreCount: number }>("POST", scriptPath(id, "/import/ccv3"), { card, sceneId, ...(avatar ? { avatar } : {}) }, o(opts)),
     createScript: (title: string, template: "blank" | "demo") => request<{ scriptId: string }>("POST", "/api/scripts", { title, template }, o()),
     deleteScript: (id: string, opts?: ApiOptions) => request<{ ok: boolean; scriptId: string }>("DELETE", scriptPath(id, ""), undefined, o(opts)),
+    resetScriptProgress: (id: string, opts?: ApiOptions) => request<{ ok: boolean; scriptId: string; branchId: string }>("POST", scriptPath(id, "/reset"), {}, o(opts)),
     updateScript: (id: string, patch: Record<string, unknown>, opts?: ApiOptions) => request<{ script: any }>("PATCH", scriptPath(id, ""), patch, o(opts)),
     events: (id: string, opts?: ApiOptions) => request<{ events: any[] }>("GET", scriptPath(id, "/events"), undefined, o(opts)),
     endPreview: (id: string, sceneId: string, opts?: ApiOptions) => request<{ scene: any; candidates: any[] }>("GET", scriptPath(id, "/scenes/" + encodeURIComponent(sceneId) + "/end-preview"), undefined, o(opts)),
@@ -213,7 +214,7 @@ export function createApiClient(getOptions: () => ApiOptions) {
     updateSceneRecap: (id: string, sceneId: string, text: string, opts?: ApiOptions) => request<{ text: string; meta: SummaryMeta }>("PATCH", scriptPath(id, "/scenes/" + encodeURIComponent(sceneId) + "/recap"), { text }, o(opts)),
     updateChapterRecap: (id: string, chapterId: string, text: string, opts?: ApiOptions) => request<{ text: string; meta: SummaryMeta }>("PATCH", scriptPath(id, "/chapters/" + encodeURIComponent(chapterId) + "/recap"), { text }, o(opts)),
     endScene: (id: string, sceneId: string, decisions: { characterId: string; action: "promote" | "archive" }[], opts?: ApiOptions) => request<{ scene: any; resolved: any[]; summaryErrors?: unknown[] }>("POST", scriptPath(id, "/scenes/" + encodeURIComponent(sceneId) + "/end"), { decisions }, o(opts)),
-    retryTurn: (id: string, turnId: string, patch: { input?: string; speaker?: string; view?: "player" | "director" }, opts?: ApiOptions) => request<RunTurnResult>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/retry"), patch, o(opts)),
+    retryTurn: (id: string, turnId: string, patch: { input?: string; speaker?: string; parts?: TurnInputPart[]; view?: "player" | "director" }, opts?: ApiOptions) => request<RunTurnResult>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/retry"), patch, o(opts)),
     importWorldbook: (id: string, data: unknown, opts?: ApiOptions) => request<{ loreCount: number; loreIds: string[] }>("POST", scriptPath(id, "/import/worldbook"), { data }, o(opts)),
     addCharacter: (id: string, payload: Record<string, unknown>, opts?: ApiOptions) => request<{ character: any; state: any }>("POST", scriptPath(id, "/characters"), payload, o(opts)),
     updateCharacter: (id: string, characterId: string, payload: Record<string, unknown>, opts?: ApiOptions) => request<{ character: any }>("PATCH", scriptPath(id, "/characters/" + encodeURIComponent(characterId)), payload, o(opts)),
@@ -240,7 +241,7 @@ export function createApiClient(getOptions: () => ApiOptions) {
     recomputeTurn: (id: string, turnId: string, opts?: ApiOptions) => request<{ ok: boolean; turn: any; event: any; diff: StateDiff[] }>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/recompute"), {}, o(opts)),
     swipeTurn: (id: string, turnId: string, opts?: ApiOptions) => request<{ swipe: any[]; turn: any }>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/swipe"), {}, o(opts)),
     applyTurnSwipe: (id: string, turnId: string, index: number, opts?: ApiOptions) => request<{ turn: any }>("POST", scriptPath(id, "/turns/" + encodeURIComponent(turnId) + "/swipe/apply"), { index }, o(opts)),
-    postTurnStream: (id: string, body: { sceneId: string; speaker?: string; input?: string; view?: "player" | "director"; opening?: boolean }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions) => postTurnStream(id, body, onStatus, onStagePreview, o(opts)),
+    postTurnStream: (id: string, body: { sceneId: string; speaker?: string; input?: string; parts?: TurnInputPart[]; view?: "player" | "director"; opening?: boolean }, onStatus: (message: string) => void, onStagePreview?: (preview: string) => void, opts?: ApiOptions) => postTurnStream(id, body, onStatus, onStagePreview, o(opts)),
     postAutoRun: (id: string, body: { sceneId: string; maxTurns: number; stopOnGoal: boolean; view?: "player" | "director" }, onEvent: (event: string, data: any) => void, opts?: ApiOptions) => postAutoRun(id, body, onEvent, o(opts)),
     downloadScriptPackage: (id: string, title: string, includePersona = false, opts?: ApiOptions) => downloadScriptPackage(id, title, includePersona, o(opts)),
     downloadAdventure: (id: string, title: string, format: "md" | "html", opts?: ApiOptions) => downloadAdventure(id, title, format, o(opts)),

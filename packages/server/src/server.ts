@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CharacterLifecycle, CharacterScope, CharacterTier, DeltaOperation, SceneMeta } from "../../engine/src/types.ts";
+import type { CharacterLifecycle, CharacterScope, CharacterTier, DeltaOperation, SceneMeta, TurnInputPart } from "../../engine/src/types.ts";
 import { diffOperations, isSafeId } from "../../engine/src/state.ts";
 import { Repo, RepoNotFoundError, RepoConflictError } from "./repo.ts";
 import type { Db } from "./db.ts";
@@ -30,6 +30,7 @@ import { askWrapHint, listDirectorDrafts, generateSceneDraft, generateChapterDra
 import { exportCharacterCard, contentDispositionHeader } from "./cards.ts";
 import { drawWorkshopDraft, redrawWorkshopDraft, publishWorkshopDraft, WorkshopError } from "./workshop.ts";
 import { normalizeWorkshopSeed, validateWorkshopDraft, type WorkshopSection } from "../../engine/src/workshop.ts";
+import { parseInputParts, speakerFromInputParts, inputTextFromParts, renderInputPartsForText } from "./input-parts.ts";
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -638,6 +639,13 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       for (const [runId, run] of autoRuns) if (run.scriptId === scriptId) autoRuns.delete(runId);
       sendJson(res, 200, { ok: true, scriptId }); return;
     }
+    if (seg[1] === "scripts" && seg.length === 4 && seg[3] === "reset" && method === "POST") {
+      const scriptId = seg[2]!;
+      if (!repo.getScript(scriptId)) throw new HttpError(404, "剧本不存在：" + scriptId);
+      for (const run of autoRuns.values()) if (run.scriptId === scriptId) run.cancelled = true;
+      const r = await withScriptLock(repo, scriptId, () => repo.resetScriptProgress(scriptId));
+      sendJson(res, 200, { ok: true, scriptId, branchId: r.branchId }); return;
+    }
     if (seg[1] === "scripts" && seg[2] === "import" && seg[3] === "package" && method === "POST") {
       const raw = await readRawBody(req, MAX_PACKAGE_BYTES);
       if (!raw.length) throw new HttpError(400, "缺少剧本包数据");
@@ -800,13 +808,21 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const isOpening = body.opening === true;
       if (isOpening && body.input !== undefined && typeof body.input !== "string") throw new HttpError(400, "input 需为字符串");
       if (typeof body.sceneId !== "string" || !body.sceneId) throw new HttpError(400, "需要 sceneId 与 input");
-      if (!isOpening && (typeof body.input !== "string" || !body.input.trim())) throw new HttpError(400, "需要 sceneId 与 input");
+      let inputParts: TurnInputPart[] | undefined;
+      if (body.parts !== undefined) {
+        if (isOpening) throw new HttpError(400, "AI 开场不支持多段输入");
+        try { inputParts = parseInputParts(body.parts, new Set(chars.map(c => c.id))); }
+        catch (e) { throw new HttpError(400, String((e as Error)?.message || e)); }
+      }
+      if (!isOpening && !inputParts && (typeof body.input !== "string" || !body.input.trim())) throw new HttpError(400, "需要 sceneId 与 input");
       if (typeof body.input === "string" && body.input.length > 20000) throw new HttpError(400, "输入过长（最多 20000 字符）");
       const sceneId = body.sceneId;
-      const input: string = isOpening ? "" : String(body.input);
-      const speaker: string = isOpening ? "director" : (body.speaker === undefined ? "director" : (typeof body.speaker === "string" ? body.speaker : ""));
-      if (!speaker || speaker.length > 100) throw new HttpError(400, "非法说者");
-      if (speaker !== "director" && speaker !== "narrator" && !chars.some(c => c.id === speaker)) throw new HttpError(400, "说者不存在：" + speaker);
+      const input: string = isOpening ? "" : (inputParts ? inputTextFromParts(inputParts) : String(body.input));
+      const speaker: string = isOpening ? "director" : (inputParts ? speakerFromInputParts(inputParts) : (body.speaker === undefined ? "director" : (typeof body.speaker === "string" ? body.speaker : "")));
+      if (!inputParts) {
+        if (!speaker || speaker.length > 100) throw new HttpError(400, "非法说者");
+        if (speaker !== "director" && speaker !== "narrator" && !chars.some(c => c.id === speaker)) throw new HttpError(400, "说者不存在：" + speaker);
+      }
       optEnum(body.view, "view", VIEW_MODES);
       const playerView = body.view === "player";
       const isSSE = (String(req.headers.accept || "")).includes("text/event-stream") || seg[4] === "stream";
@@ -825,7 +841,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
           let lastPreview = "";
           try {
             const result = await runner.runTurn({
-              scriptId, branchId: branch.id, sceneId, speaker, input, playerView, opening: isOpening, signal: ctrl.signal,
+              scriptId, branchId: branch.id, sceneId, speaker, input, inputParts, playerView, opening: isOpening, signal: ctrl.signal,
               onStagePreview: (preview) => { if (preview === lastPreview) return; lastPreview = preview; sendEvent("stage-preview", { preview }); },
               onPhase: (phase) => { sendEvent("status", { phase, message: phase === "scribe" ? "主演出完成，场记校验中…" : phase === "strict" ? "严格知识模式：按角色分别生成对白…" : "主演出流式生成中…" }); },
             });
@@ -843,7 +859,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         if (!scNow) throw new HttpError(404, "场次不存在：" + sceneId);
         if (scNow.state === "done") throw new HttpError(400, "本场已结束，不能再发送回合");
         if (isOpening && repo.listTurns(branch.id).some(t => t.sceneId === sceneId)) throw new HttpError(400, "本场已经开始，无法再生成开场");
-        return runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input, playerView, opening: isOpening });
+        return runner.runTurn({ scriptId, branchId: branch.id, sceneId, speaker, input, inputParts, playerView, opening: isOpening });
       });
       sendJson(res, 200, result); return;
     }
@@ -1134,6 +1150,11 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const newSpeaker = body.speaker === undefined ? undefined : (typeof body.speaker === "string" ? body.speaker : (() => { throw new HttpError(400, "speaker 需为字符串"); })());
       if (newSpeaker !== undefined && newSpeaker !== "" && newSpeaker.length > 100) throw new HttpError(400, "非法说者");
       const newInput = body.input === undefined ? undefined : optString(body.input, "input", 20000);
+      let newParts: TurnInputPart[] | undefined;
+      if (body.parts !== undefined) {
+        try { newParts = parseInputParts(body.parts, new Set(chars.map(c => c.id))); }
+        catch (e) { throw new HttpError(400, String((e as Error)?.message || e)); }
+      }
       optEnum(body.view, "view", VIEW_MODES);
       const r = await lock(async () => {
         const turns = repo.listTurns(branch.id); const old = turns.find(t => t.id === seg[4]);
@@ -1145,14 +1166,22 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
         const sr = old.stateResult as { status?: string; eventSeq?: number } | null | undefined;
         const oldEventSeq = sr && sr.status === "ok" && typeof sr.eventSeq === "number" ? sr.eventSeq : null;
         if (oldEventSeq !== null && repo.maxEventSeq(branch.id) > oldEventSeq) throw new HttpError(409, "回合之后已有新事件，无法重试");
-        let speaker = newSpeaker !== undefined && newSpeaker ? newSpeaker : old.speaker;
-        if (speaker !== "director" && speaker !== "narrator" && !chars.some(c => c.id === speaker)) throw new HttpError(400, "说者不存在：" + speaker);
-        const input = newInput !== undefined && newInput.trim() ? newInput : old.input;
-        if (!input.trim()) throw new HttpError(400, "重试输入不能为空");
-        if (input.length > 20000) throw new HttpError(400, "输入过长（最多 20000 字符）");
+        let speaker: string; let input: string; let inputParts: TurnInputPart[] | undefined;
+        if (newParts) {
+          inputParts = newParts; speaker = speakerFromInputParts(newParts); input = inputTextFromParts(newParts);
+        } else if (old.inputParts && old.inputParts.length && newSpeaker === undefined && newInput === undefined) {
+          inputParts = old.inputParts; speaker = old.speaker; input = old.input;
+        } else {
+          const oldSpeak = old.inputParts && old.inputParts.length ? speakerFromInputParts(old.inputParts) : old.speaker;
+          speaker = newSpeaker !== undefined && newSpeaker ? newSpeaker : (oldSpeak === "multi" ? "director" : oldSpeak);
+          if (speaker !== "director" && speaker !== "narrator" && !chars.some(c => c.id === speaker)) throw new HttpError(400, "说者不存在：" + speaker);
+          input = newInput !== undefined && newInput.trim() ? newInput : old.input;
+          if (!input.trim()) throw new HttpError(400, "重试输入不能为空");
+          if (input.length > 20000) throw new HttpError(400, "输入过长（最多 20000 字符）");
+        }
         const baseState = oldEventSeq !== null ? repo.stateAt(branch.id, oldEventSeq - 1) : repo.stateAt(branch.id, Infinity);
         return new TurnRunner(repo, llmFor()).runTurn({
-          scriptId, branchId: branch.id, sceneId: old.sceneId, speaker, input, playerView: body.view === "player",
+          scriptId, branchId: branch.id, sceneId: old.sceneId, speaker, input, inputParts, playerView: body.view === "player",
           baseState, excludeTurnId: old.id, retryOf: { turnId: old.id, eventSeq: oldEventSeq },
         });
       });
@@ -1182,7 +1211,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       const playerState = state.characters[playerId];
       const names: Record<string, string> = {}; for (const c of chars) names[c.id] = c.name;
       const usable = turns.filter(t => t.sceneId === sceneNow.id && ((((t.stateResult as { status?: string } | null)?.status) || "ok") === "ok"));
-      const recent = usable.slice(-2).map(t => ({ index: t.index, input: t.input || "", text: renderBlocks(t.blocks, names) }));
+      const recent = usable.slice(-2).map(t => ({ index: t.index, input: t.inputParts && t.inputParts.length ? renderInputPartsForText(t.inputParts, names) : (t.input || ""), text: renderBlocks(t.blocks, names) }));
       const knownFacts = (playerState ? playerState.knows : []).map(id => state.facts[id]?.content || "").filter(Boolean);
       const openThreads = repo.listThreads(scriptId).filter(t => { const stNow = state.threads[t.id]?.status || t.status; return stNow === "open" || stNow === "advanced"; }).map(t => t.title);
       const reqForLlm = { script: scriptNow, scene: sceneNow, playerName: names[playerId] || playerId, playerGoals: playerState ? playerState.goals : [], playerInventory: playerState ? playerState.inventory : [], knownFacts, openThreads, castNames: sceneNow.cast.map(id => names[id] || id), recent };

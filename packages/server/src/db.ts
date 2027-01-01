@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -20,7 +20,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, turn_id TEXT, source TEXT NOT NULL, operations_json TEXT NOT NULL, evidence TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_events_branch ON events(branch_id, seq)`,
   `CREATE TABLE IF NOT EXISTS state_snapshots (branch_id TEXT NOT NULL, seq INTEGER NOT NULL, state_json TEXT NOT NULL, PRIMARY KEY(branch_id, seq))`,
-  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, swipes_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, branch_id TEXT NOT NULL, scene_id TEXT NOT NULL, idx INTEGER NOT NULL, speaker TEXT NOT NULL, input TEXT NOT NULL, input_parts_json TEXT NOT NULL DEFAULT '[]', blocks_json TEXT NOT NULL, manifest_json TEXT, state_result_json TEXT, swipes_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_turns_branch ON turns(branch_id, idx)`,
   `CREATE TABLE IF NOT EXISTS summaries (id TEXT PRIMARY KEY, script_id TEXT NOT NULL, scope TEXT NOT NULL, ref_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, from_turn_id TEXT, to_turn_id TEXT, from_seq INTEGER, to_seq INTEGER, model TEXT, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_summaries_ref ON summaries(scope, ref_id, kind)`,
@@ -84,6 +84,8 @@ export function migrate(db: Db): void {
     // v8（M3-A 动态章节导演）：章 / 场来源 + 草案表。
     ensureColumn(db, "chapters", "origin", "TEXT NOT NULL DEFAULT 'manual'");
     ensureColumn(db, "scenes", "origin", "TEXT NOT NULL DEFAULT 'manual'");
+    // v9（多段输入）：回合保存结构化的多段输入段。
+    ensureColumn(db, "turns", "input_parts_json", "TEXT NOT NULL DEFAULT '[]'");
     // 并发防护：turns(branch_id, idx) 唯一。旧库若已有重复 idx（旧版并发竞态遗留），先按原顺序重排再建唯一索引。
     const dupBranches = db.prepare("SELECT branch_id FROM turns GROUP BY branch_id, idx HAVING COUNT(*) > 1").all() as { branch_id?: string }[];
     for (const row of dupBranches) {

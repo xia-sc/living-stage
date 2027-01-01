@@ -17,7 +17,9 @@ export interface SummaryMeta { scope: "scene" | "chapter"; refId: string; kind: 
 export type StageBlock = { kind: "narration"; text: string } | { kind: "dialogue"; characterId: string; text: string } | { kind: "action"; text: string };
 export interface StateDiff { seq: number; op: string; characterId?: string; targetId?: string; kind: string; before: unknown; after: unknown; evidence?: string }
 export interface TurnStateResult { status: string; eventSeq?: number; diff?: StateDiff[]; errors?: { code: string; message: string }[]; error?: string }
-export interface TurnSnapshot { id: string; scriptId: string; branchId: string; sceneId: string; index: number; speaker: string; input: string; blocks: StageBlock[]; swipes?: StageBlock[][]; manifest: any; stateResult?: TurnStateResult | null; createdAt: string }
+export type TurnInputPartKind = "character" | "action" | "narration" | "director";
+export interface TurnInputPart { kind: TurnInputPartKind; characterId?: string; text: string }
+export interface TurnSnapshot { id: string; scriptId: string; branchId: string; sceneId: string; index: number; speaker: string; input: string; inputParts?: TurnInputPart[]; blocks: StageBlock[]; swipes?: StageBlock[][]; manifest: any; stateResult?: TurnStateResult | null; createdAt: string }
 export interface BranchInfo { id: string; scriptId: string; name: string; fromSeq: number; parentBranchId?: string | null; createdAt: string }
 export interface ScriptSnapshot { script: ScriptMeta; branchId: string; branchName?: string; mainBranchId?: string; branches?: BranchInfo[]; chapters: ChapterSnapshot[]; scenes: SceneSnapshot[]; characters: CharacterSnapshot[]; threads: ThreadSnapshot[]; facts: FactSnapshot[]; lore: LoreSnapshot[]; locations: LocationSnapshot[]; turns: TurnSnapshot[]; events: { seq: number; turnId: string | null; source: string; createdAt: string }[] }
 export interface ModelAssignment { providerId: string; model: string }
