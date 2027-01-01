@@ -50,6 +50,8 @@ export interface BuildInput {
   budget?: Partial<Budget>;
   /** M3 建议 4：用户档案（跨剧本 persona）；不设置 / 空时对上下文无影响；注入受规则预算约束 */
   persona?: UserPersona;
+  /** 人物 id → 名字（可选；用于已设置我的角色时区分角色名与玩家本人档案） */
+  characterNames?: Record<string, string>;
 }
 
 export type SectionKey = "rules" | "scene" | "states" | "threads" | "recent" | "summary" | "lore";
@@ -93,19 +95,27 @@ export function budgetForTotal(totalInput: number): Budget {
   };
 }
 
-/** 用户档案 → 规则段中的一行（空档案返回空串；不设置时不改变任何既有上下文）。 */
-export function personaLineForContext(p?: UserPersona | null): string {
+/** 用户档案 → 规则段中的一行（空档案返回空串；不设置时不改变任何既有上下文）。
+ * 已设置我的角色时，明确「玩家扮演的角色是 X」，避免档案名字覆盖 / 冲突角色名。 */
+export function personaLineForContext(p?: UserPersona | null, playerCharacterName?: string): string {
   if (!p) return "";
   const v = (x: unknown) => typeof x === "string" ? x.trim() : "";
-  const name = v(p.name); const address = v(p.address); const pronouns = v(p.pronouns); const catchphrase = v(p.catchphrase); const petPeeves = v(p.petPeeves); const playPreferences = v(p.playPreferences);
+  const player = v(playerCharacterName);
+  const name = v(p.name); const address = v(p.address); const pronouns = v(p.pronouns); const catchphrase = v(p.catchphrase);
+  const petPeeves = v(p.petPeeves); const playPreferences = v(p.playPreferences); const personality = v(p.personality); const background = v(p.background);
   const parts: string[] = [];
-  if (address) parts.push("称呼用户为「" + address + "」");
-  if (name) parts.push("用户名字：" + name);
+  if (address) parts.push((player ? "玩家偏好称呼" : "称呼用户为") + "「" + address + "」");
+  if (name && !player) parts.push("用户名字：" + name);
   if (pronouns) parts.push("用户代词：" + pronouns);
+  if (personality) parts.push((player ? "玩家本人性格" : "用户性格") + "：" + personality);
+  if (background) parts.push((player ? "玩家本人背景" : "用户背景") + "：" + background);
   if (catchphrase) parts.push("用户口头禅 / 说话习惯：" + catchphrase);
   if (petPeeves) parts.push("用户雷点（请避免）：" + petPeeves);
   if (playPreferences) parts.push("用户扮演偏好：" + playPreferences);
-  if (!parts.length) return "";
+  if (!parts.length && !player) return "";
+  if (player) {
+    return "【用户档案】玩家扮演的角色是「" + player + "」（角色名以剧本为准）" + (parts.length ? "；以下为玩家本人偏好：" + parts.join("；") : "") + "（不改变剧本设定与硬规则）。";
+  }
   const call = address || name;
   return "【用户档案】" + parts.join("；") + (call ? "；NPC 对白可用「" + call + "」称呼用户（玩家角色）" : "") + "（不改变剧本设定与硬规则）。";
 }
@@ -148,7 +158,9 @@ export function buildContext(input: BuildInput): BuiltContext {
     }
   }
   let personaLine = "";
-  const personaText = personaLineForContext(input.persona);
+  const playerIdForPersona = input.script.playerCharacterId || "";
+  const playerNameForPersona = playerIdForPersona && input.characterNames ? input.characterNames[playerIdForPersona] : undefined;
+  const personaText = personaLineForContext(input.persona, playerNameForPersona);
   if (personaText) {
     const coreText = [rulesBaseText, rulesOutputLine].filter(Boolean).join("\n");
     const room = budget.rules - estimateTokens(coreText) - SEP_TOKENS;

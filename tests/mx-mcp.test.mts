@@ -42,10 +42,10 @@ test("MCP ① JSON-RPC：initialize / ping / tools/list / 通知 / 未知方法 
   assert.deepEqual(ping!.result, {});
   const list = await handleRpcMessage({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   const names = (list!.result as any).tools.map((t: any) => t.name);
-  for (const n of ["living_stage_validate_draft", "living_stage_preview_draft", "living_stage_import_draft", "living_stage_update_imported_script", "living_stage_delete_imported_script", "living_stage_list_scripts", "living_stage_get_script", "living_stage_health", "living_stage_authoring_guide"]) {
+  for (const n of ["living_stage_validate_draft", "living_stage_preview_draft", "living_stage_import_draft", "living_stage_update_imported_script", "living_stage_delete_imported_script", "living_stage_list_scripts", "living_stage_get_script", "living_stage_get_persona", "living_stage_health", "living_stage_authoring_guide"]) {
     assert.ok(names.includes(n), "缺少工具 " + n);
   }
-  assert.equal(TOOLS.length, 9);
+  assert.equal(TOOLS.length, 10);
   for (const t of TOOLS) { assert.equal(t.inputSchema.type, "object"); assert.ok(t.description.length > 10); }
   const unknownMethod = await handleRpcMessage({ jsonrpc: "2.0", id: 5, method: "nope" });
   assert.equal((unknownMethod!.error as any).code, -32601);
@@ -189,9 +189,9 @@ test("MCP ⑤ 内嵌 Streamable HTTP 端点：POST /mcp 走 JSON-RPC（initializ
   // 通知：202 空 body
   const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(note.status, 202); assert.equal(note.text, "");
-  // tools/list：9 个工具
+  // tools/list：10 个工具
   const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.equal(list.status, 200); assert.equal(list.json.result.tools.length, 9);
+  assert.equal(list.status, 200); assert.equal(list.json.result.tools.length, 10);
   // tools/call：health 通过内嵌地址访问自身 HTTP API
   const health = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "living_stage_health", arguments: {} } });
   assert.equal(health.status, 200);

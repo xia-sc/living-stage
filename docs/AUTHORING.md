@@ -53,7 +53,9 @@
 
 完整字段表 / 默认值 / 上限见 [`skills/living-stage-author/references/authoring-draft.md`](../skills/living-stage-author/references/authoring-draft.md)，写作方法见 [`references/craft.md`](../skills/living-stage-author/references/craft.md)，完整示例见 [`examples/example-draft.json`](../skills/living-stage-author/examples/example-draft.json)。核心设计：
 
-- `version: 1`、`draftId`（幂等键）、`title`、`premise`、`intro`、`mode`、`playerCharacterRef`、`tags`、`style`、`narratorTone`、`rules`、`notes`。
+- `version: 1`、`draftId`（幂等键）、`title`、`premise`、`intro`、`mode`、`playerCharacterRef`、`userCharacterAsPlayer`、`tags`、`style`、`narratorTone`、`rules`、`notes`。
+- `{{USER}}` 占位符：文本字段与人物 `name` 可写 `{{USER}}`，导入 / 更新时用用户档案（persona）的 `name` 替换并固定（≤20 字符、不可与其他人物重名）；`ref` / `draftId` / 字段名不替换且校验拒绝。名字恰为 `{{USER}}` 的人物是主要人物（建议 lead），须对 ta 隐瞒隐藏真相（不得进入受限事实 `knownByRefs`；程序 warning 不静默改）；不在第一场 `cast` 时自动加入并 warning。是否设为我的角色：显式 `playerCharacterRef` > `userCharacterAsPlayer` > 用户档案 `autoPlayerCharacter` 开关（默认关）；`mode` 不自动变。
+- MCP 新增 `living_stage_get_persona`（返回 persona 全部字段及 `configured / hasName / missingFields`）；`living_stage_validate_draft` / `preview_draft` 可选 `personaName` / `autoPlayerCharacter` 预览替换结果；导入 / 更新结果带 `userPlaceholder` 摘要。
 - `locations[]`（含 `exits`）、`chapters[].scenes[]`（场次卡：`locationRef` / `time` / `mood` / `goal` / `entryCondition` / `exitCondition` / `cast` / `ensemble`）。
 - `characters[]`：四级 `tier`、`scope` / `scopeRef`、`lifecycle`、`aliases`、`purpose`、自由 `profile`（约定含 `role` / `description` / `personality` / `speechStyle` / `privateNotes`）、`relatedThreadRefs`、`initial`（`aliveStatus` / `locationRef` / `mood` / `goals` / `conditions` / `inventory` / `relationships`）。
 - `opening[]`（可选、推荐）：第一场开场舞台块（`narration` / `action` / `dialogue`，≤12 块、每块 ≤2000 字）；对白 `characterRef` 必须在第一场 `cast` 中且不能是 `playerCharacterRef`，不替玩家角色发言。导入时作为第一场第一回合写入（无状态事件），带初始上下文 manifest，玩家可编辑 / 生成备选；不写时玩家可在界面点「AI 写开场」或自己写第一句。
@@ -92,7 +94,8 @@ Body：`{ "draft": <AuthoringDraft> }`。不写库。返回：
 Body：`{ "draft": <AuthoringDraft> }`。
 
 - 校验失败 → 422（不写库）。
-- 新 `draftId` → `201`，`{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, openingBlocks, created: true, warnings }`。
+- 新 `draftId` → `201`，`{ scriptId, branchId, firstChapterId, firstSceneId, title, chapterCount, sceneCount, characterCount, locationCount, loreCount, threadCount, factCount, openingBlocks, created: true, warnings, userPlaceholder }`（`userPlaceholder` 为 `{{USER}}` 处理摘要：`used / name / replacedFields / userCharacterRef / boundPlayerCharacterRef / autoAddedToFirstScene`）。
+- 草案含 `{{USER}}` 时按当前用户档案 `name` 替换（≤20 字符）；缺名字或重名 / 多个 `{{USER}}` 人物返回 422 不写库；我的角色优先级：显式 `playerCharacterRef` > `userCharacterAsPlayer` > 用户档案 `autoPlayerCharacter`（默认关）。
 - 已有同 `draftId` 的剧本（`ScriptMeta.authoring.draftId`）→ `200`，返回已有剧本的结果与 `created: false`，不改动已有内容。
 - 导入走 `repo.createScript` 单事务：meta（`source: "manual"`, `cover?`, `authoring: { version: 1, draftId, importedAt, notes?, refs }`）、全部人物初始状态（位置 / 情绪 / 目标 / 条件 / 物品 / 关系 / `knows` / 头像）、地点（含 `exits`）、章（含背景）、场（`order` 按全局顺序、背景与环境音）、设定（同步建 FTS 索引）、线索、事实；若草案有 `opening` 则写入第一场第一回合（`manifest.opening: true, authoredOpening: true`，带初始上下文，无事件；否则 0 回合），0 事件 1 条主线分支。`authoring` 元数据（含 `updatedAt` / `refs`）随 `.lspkg` 导出 / 导入往返保留（`package.ts` 的 `SCRIPT_FIELDS` 已加入 `authoring`）。
 

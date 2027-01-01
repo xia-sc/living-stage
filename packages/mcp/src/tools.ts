@@ -1,5 +1,5 @@
 // MCP 工具定义与调用分发：校验 / 预览 / 导入 / 读取。核心逻辑全部在 engine 与 client，MCP 只是薄封装。
-import { validateDraftLocal, importDraftHttp, updateDraftHttp, deleteImportedScriptHttp, listScriptsHttp, getScriptHttp, healthHttp, type ClientOptions } from "./client.ts";
+import { validateDraftLocal, importDraftHttp, updateDraftHttp, deleteImportedScriptHttp, listScriptsHttp, getScriptHttp, healthHttp, getPersonaHttp, type ClientOptions, type LocalValidateOptions } from "./client.ts";
 import { AUTHORING_GUIDE } from "./guide.ts";
 
 export interface McpTool {
@@ -25,14 +25,30 @@ const DRAFT_SCHEMA = {
 export const TOOLS: McpTool[] = [
   {
     name: "living_stage_validate_draft",
-    description: "校验幕间 Authoring Draft v1（离线，不写库）。返回 ok、errors、warnings、summary 与通过时的 Markdown preview。写剧本时先调用它，修完全部 errors 再导入。",
-    inputSchema: { type: "object", properties: { draft: DRAFT_SCHEMA }, required: ["draft"] },
+    description: "校验幕间 Authoring Draft v1（离线，不写库）。返回 ok、errors、warnings、summary 与通过时的 Markdown preview。写剧本时先调用它，修完全部 errors 再导入。草案可含 {{USER}} 占位符；传 personaName（来自 living_stage_get_persona）可预览替换后的结果；userCharacterAsPlayer / 人物名 {{USER}} 会按占位符规则处理。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        draft: DRAFT_SCHEMA,
+        personaName: { type: "string", description: "可选：用户档案名字（来自 living_stage_get_persona），用于把 {{USER}} 替换后再校验 / 预览" },
+        autoPlayerCharacter: { type: "boolean", description: "可选：用户档案的「{{USER}} 默认设为我的角色」开关值" },
+      },
+      required: ["draft"],
+    },
     annotations: { readOnlyHint: true },
   },
   {
     name: "living_stage_preview_draft",
-    description: "把 Authoring Draft 渲染为作者侧 Markdown 预览（人物表 / 章场 / 开场 / 事实知识分布 / 线索设定地点）。不写库。",
-    inputSchema: { type: "object", properties: { draft: DRAFT_SCHEMA }, required: ["draft"] },
+    description: "把 Authoring Draft 渲染为作者侧 Markdown 预览（人物表 / 章场 / 开场 / 事实知识分布 / 线索设定地点）。不写库。可选 personaName / autoPlayerCharacter 预览 {{USER}} 替换后的结果。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        draft: DRAFT_SCHEMA,
+        personaName: { type: "string" },
+        autoPlayerCharacter: { type: "boolean" },
+      },
+      required: ["draft"],
+    },
     annotations: { readOnlyHint: true },
   },
   {
@@ -78,6 +94,12 @@ export const TOOLS: McpTool[] = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: "living_stage_get_persona",
+    description: "读取幕间当前用户档案（人物预设 persona：名字、称呼、代词、口头禅、性格、背景、雷点、扮演偏好，以及「{{USER}} 默认设为我的角色」开关）。只读。写含 {{USER}} 的剧本前先调用它；信息不全时向用户询问。",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: "living_stage_health",
     description: "检查幕间本地服务是否在线（GET /api/health）。",
     inputSchema: { type: "object", properties: {} },
@@ -102,11 +124,17 @@ export async function callTool(name: string, rawArgs: unknown, opts: ClientOptio
     switch (name) {
       case "living_stage_validate_draft": {
         if (!("draft" in args)) return fail("缺少参数 draft");
-        return ok(JSON.stringify(validateDraftLocal(args.draft), null, 2));
+        const vopts: LocalValidateOptions = {};
+        if (typeof args.personaName === "string" && args.personaName.trim()) vopts.userName = args.personaName.trim();
+        if (typeof args.autoPlayerCharacter === "boolean") vopts.autoPlayerCharacter = args.autoPlayerCharacter;
+        return ok(JSON.stringify(validateDraftLocal(args.draft, vopts), null, 2));
       }
       case "living_stage_preview_draft": {
         if (!("draft" in args)) return fail("缺少参数 draft");
-        const r = validateDraftLocal(args.draft);
+        const vopts: LocalValidateOptions = {};
+        if (typeof args.personaName === "string" && args.personaName.trim()) vopts.userName = args.personaName.trim();
+        if (typeof args.autoPlayerCharacter === "boolean") vopts.autoPlayerCharacter = args.autoPlayerCharacter;
+        const r = validateDraftLocal(args.draft, vopts);
         if (!r.ok) return fail("草案校验未通过：\n" + r.errors.slice(0, 20).join("\n"));
         return ok(r.preview);
       }
@@ -138,6 +166,18 @@ export async function callTool(name: string, rawArgs: unknown, opts: ClientOptio
       }
       case "living_stage_health": {
         return ok(JSON.stringify(await healthHttp(opts), null, 2));
+      }
+      case "living_stage_get_persona": {
+        const p = await getPersonaHttp(opts);
+        const rec = p && typeof p === "object" && !Array.isArray(p) ? p as Record<string, unknown> : {};
+        const str = (k: string) => typeof rec[k] === "string" ? String(rec[k]).trim() : "";
+        const name = str("name");
+        const missingFields: string[] = [];
+        if (!name) missingFields.push("name");
+        if (!str("personality")) missingFields.push("personality");
+        if (!str("background")) missingFields.push("background");
+        const hasAny = ["name", "address", "pronouns", "catchphrase", "petPeeves", "playPreferences", "personality", "background"].some(k => !!str(k));
+        return ok(JSON.stringify({ ...rec, configured: hasAny, hasName: !!name, missingFields }, null, 2));
       }
       case "living_stage_authoring_guide": {
         return ok(AUTHORING_GUIDE);

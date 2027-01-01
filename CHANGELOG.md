@@ -2,6 +2,16 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2027-01-01 · `{{USER}}` 占位符扩展到 Authoring Draft / .lspkg；人物预设新增性格 / 背景 / 默认我的角色开关
+
+- **需求**：导入的剧本包与通过 MCP / skill 写的 Authoring Draft 中出现 `{{USER}}` 时用人物预设（用户档案 persona）的名字替换；新增 MCP 工具返回人物预设信息；`{{USER}}` 人物默认是主要人物（对 ta 隐瞒隐藏真相），是否设为「我的角色」由用户决定；信息不全时 Agent 与用户商量。
+- **人物预设**：`UserPersona` 新增 `personality` / `background`（各 300 字）与 `autoPlayerCharacter`（默认关；`PUT /api/settings/persona` 非布尔返回 400）；上下文注入包含新字段，且已设置我的角色时改为「玩家扮演的角色是 X + 玩家本人偏好」，不再用档案名覆盖角色名；设置弹层新增字段与开关（i18n-en 同步）；`.lspkg` 的 `persona.json` 读写新字段。
+- **共享解析**：新增 `packages/engine/src/user-placeholder.ts`（`USER_NAME_MAX = 20`、`{{USER}}` 大小写/空白容忍、深度替换与克隆）；工坊、Authoring、剧本包共用。
+- **Authoring Draft / MCP**：草案顶层新增 `userCharacterAsPlayer`（true / false / null 跟随 persona 开关）；`prepareAuthoringDraftUser` 在校验前替换文本与人物名，`ref` / `draftId` / 字段名不替换并校验拒绝；名字恰为 `{{USER}}` 的人物至多一位、替换后 ≤20 字且不可重名；导入自动加入第一场 cast 并 warning，初始知道受限事实仅 warning；我的角色优先级「显式 playerCharacterRef > userCharacterAsPlayer > persona 开关（默认关）」，`mode` 不自动变；缺 `persona.name` 阻断（422）不写库；导入 / 更新结果带 `userPlaceholder` 摘要；HTTP `/api/authoring/validate` 按当前 persona 预览。
+- **MCP / Skill**：新增只读工具 `living_stage_get_persona`（返回全部字段 + `configured / hasName / missingFields`）；`validate_draft` / `preview_draft` 支持可选 `personaName` / `autoPlayerCharacter`；`import_draft` 本地预检遇到含占位符草案时交由服务端校验；guide、SKILL.md、references/authoring-draft.md、craft.md、docs/AUTHORING.md 更新，Skill 版本升至 **1.2.0**（`AUTHORING_SKILL_VERSION` 同步）并记录 CHANGELOG / 迁移说明。
+- **.lspkg**：导入时检测整包 `{{USER}}` 并用名字替换（方案 A：包内 `persona.json` 名字优先，否则本机 persona；缺名字阻断）；全包 JSON 文本（设定 / 人物 / 回合 / 事件 / 摘要 / 状态 / 作者笔记）一致替换；无 `playerCharacterId` 且开关开时默认绑定 `{{USER}}` 人物；重名 / 多个 `{{USER}}` 人物报错；返回 `userPlaceholder` 摘要，前端 toast 显示替换名字。
+- **测试**：新增 `tests/user-placeholder.test.mts`（共享解析 / persona 新字段与上下文去冲突 / Authoring 预处理与优先级 / .lspkg 全量替换与 persona 优先级与重名 / HTTP 导入更新与 MCP get_persona）；MCP 工具数 9 → 10；`npm test`（217 通过）/ `typecheck` / `build:web` 通过。
+
 ## 2027-01-01 · 上下文预算扩档：预设到 128k，自定义上限 100 万，压缩窗口同步放大
 
 - `MAX_CONTEXT_BUDGET` 64,000 → 1,000,000；`CONTEXT_BUDGET_PRESETS` 更新为 3500 / 8000 / 16000 / 32000 / 64000 / 128000（默认仍 3500）。

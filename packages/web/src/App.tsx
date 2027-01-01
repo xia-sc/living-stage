@@ -518,7 +518,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       setTestResults(prev => ({ ...prev, [p.id]: { ok: false, latencyMs: 0, models: [], message: (e as Error).message } }));
     } finally { setTestingProvider(""); }
   }
-  const setPersonaField = (k: keyof UserPersona, v: string) => setPersona(prev => ({ ...prev, [k]: v }));
+  const setPersonaField = (k: Exclude<keyof UserPersona, "autoPlayerCharacter">, v: string) => setPersona(prev => ({ ...prev, [k]: v }));
   const agentClientList: AuthorInstallClient[] = ["opencode", "claude", "cursor", "dsh", "magpie"];
   const agentClientLabels: Record<AuthorInstallClient, string> = { opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor", dsh: "DeepSeek Harness (dsh)", magpie: "Magpie" };
   const skillStatusLabel = (s: string) => s === "installed" ? __t("已安装") : s === "outdated" ? __t("需更新") : s === "missing" ? __t("未安装") : __t("不适用");
@@ -726,14 +726,18 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           {!personaLoaded ? <div className="rail-empty"><span className="spinner" aria-hidden="true"></span> {__t("读取用户档案…")}</div> : (
             <div className="manage-fields">
               <label>{__t("称呼（NPC 怎么称呼你）")}<input value={persona.address || ""} onChange={e => setPersonaField("address", e.target.value)} placeholder={__t("如：阿岚 / 小岚")} aria-label={__t("称呼")} /></label>
-              <label>{__t("名字")}<input value={persona.name || ""} onChange={e => setPersonaField("name", e.target.value)} placeholder={__t("你的名字（可选）")} aria-label={__t("名字")} /></label>
+              <label>{__t("名字")}<input value={persona.name || ""} maxLength={20} onChange={e => setPersonaField("name", e.target.value)} placeholder={__t("你的名字（可选，最多 20 字符）")} aria-label={__t("名字")} /></label>
               <label>{__t("代词")}<input value={persona.pronouns || ""} onChange={e => setPersonaField("pronouns", e.target.value)} placeholder={__t("如：他 / 她 / ta")} aria-label={__t("代词")} /></label>
               <label>{__t("口头禅 / 说话习惯")}<input value={persona.catchphrase || ""} onChange={e => setPersonaField("catchphrase", e.target.value)} placeholder={__t("可选")} aria-label={__t("口头禅")} /></label>
+              <label className="mf-full">{__t("性格（{{USER}} / 我的角色参考）")}<textarea value={persona.personality || ""} onChange={e => setPersonaField("personality", e.target.value)} placeholder={__t("可选")} aria-label={__t("性格")} /></label>
+              <label className="mf-full">{__t("背景（{{USER}} / 我的角色参考）")}<textarea value={persona.background || ""} onChange={e => setPersonaField("background", e.target.value)} placeholder={__t("可选")} aria-label={__t("背景")} /></label>
               <label className="mf-full">{__t("雷点（请避免的称呼 / 桥段 / 内容）")}<textarea value={persona.petPeeves || ""} onChange={e => setPersonaField("petPeeves", e.target.value)} placeholder={__t("可选")} aria-label={__t("雷点")} /></label>
               <label className="mf-full">{__t("扮演偏好（希望的氛围 / 互动方式）")}<textarea value={persona.playPreferences || ""} onChange={e => setPersonaField("playPreferences", e.target.value)} placeholder={__t("可选")} aria-label={__t("扮演偏好")} /></label>
               <div className="mf-full check-row">
+                <input type="checkbox" aria-label={__t("出现 {{USER}} 时默认设为我的角色")} checked={persona.autoPlayerCharacter === true} onChange={e => setPersona(prev => ({ ...prev, autoPlayerCharacter: e.target.checked }))} /><span>{__t("导入的剧本里出现 {{USER}} 人物时，默认把 ta 设为「我的角色」（默认关；仍可在剧本里随时切换）")}</span></div>
+              <div className="mf-full check-row">
                 <input type="checkbox" aria-label={__t("导出剧本包时携带用户档案")} checked={carryPersona} onChange={e => setCarryPersona(e.target.checked)} /><span>{__t("导出剧本包时携带用户档案（默认不携带；导入带档案的包会写入本机用户档案）")}</span></div>
-              <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。")}</div>
+              <div className="mf-full" style={{ fontSize: "10px", color: "var(--text-muted)", lineHeight: 1.6 }}>{__t("用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。导入 / 写入含 {{USER}} 的剧本或剧本包时会用这里的名字替换（最多 20 字符）。")}</div>
             </div>
           )}
         </>
@@ -1226,7 +1230,9 @@ export function App() {
     if (file.size > 32 * 1024 * 1024) { showToast(__t("文件过大（上限 32MB）")); if (input) input.value = ""; return; }
     setHomeImporting(true);
     try {
-      const r = await api.importScriptPackage(file); await reloadScripts(); setHomeModeFilter("all"); showToast(__t("已导入剧本包：") + r.title);
+      const r = await api.importScriptPackage(file); await reloadScripts(); setHomeModeFilter("all");
+      const extra = r.userPlaceholder && r.userPlaceholder.used && r.userPlaceholder.name ? __t("（已将 {{USER}} 替换为「{0}」）", [r.userPlaceholder.name]) : "";
+      showToast(__t("已导入剧本包：") + r.title + extra);
     } catch (e) { if (!isAbortError(e)) showToast(__t("导入失败：") + (e as Error).message); }
     finally { setHomeImporting(false); if (input) input.value = ""; }
   }

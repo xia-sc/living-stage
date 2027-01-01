@@ -1533,4 +1533,12 @@ export const EN_MESSAGES: Record<string, string> = {
   "该供应商仍有模型档位在使用，无法删除": "This provider is still used by a model slot and cannot be deleted",
   "仍有模型档位在使用该供应商，请先切换为其他供应商后再删除": "Model slots are still using this provider; switch them to another provider before deleting",
   "使用中": "In use",
+  "你的名字（可选，最多 20 字符）": "Your name (optional, max 20 characters)",
+  "性格（{{USER}} / 我的角色参考）": "Personality (reference for {{USER}} / My Character)",
+  "背景（{{USER}} / 我的角色参考）": "Background (reference for {{USER}} / My Character)",
+  "背景": "Background",
+  "出现 {{USER}} 时默认设为我的角色": "Set as My Character by default when {{USER}} appears",
+  "导入的剧本里出现 {{USER}} 人物时，默认把 ta 设为「我的角色」（默认关；仍可在剧本里随时切换）": "When an imported script contains a {{USER}} character, set them as \"My Character\" by default (off by default; you can still switch anytime in the script)",
+  "用户档案只存本机、跨剧本共用；以【用户档案】在规则预算内注入上下文（不设置时不注入）。导出剧本包默认不携带；勾选后包内会包含 persona.json。导入 / 写入含 {{USER}} 的剧本或剧本包时会用这里的名字替换（最多 20 字符）。": "Persona is stored only on this device and shared across scripts; it is injected into context as [Persona] within the rules budget (not injected when unset). Script packages do not include it by default; check the box to include persona.json. When importing or writing a script or package containing {{USER}}, the name here is used as the replacement (max 20 characters).",
+  "（已将 {{USER}} 替换为「{0}」）": " (replaced {{USER}} with \"{0}\")",
 };

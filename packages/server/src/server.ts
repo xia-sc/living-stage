@@ -16,7 +16,7 @@ import { seedDemo, demoInput } from "./demo.ts";
 import { maybeSummarizeAfterSceneEnd, generateSceneSummary, generateChapterSummary, generateSceneRecap, generateChapterRecap } from "./summaries.ts";
 import { validateEditedTurnBlocks, generateSwipeBlocks, recomputeTurnState } from "./turn-edit.ts";
 import { exportScriptPackage, importScriptPackage } from "./package.ts";
-import { parseAuthoringDraft, buildAuthoringPreview } from "../../engine/src/authoring.ts";
+import { parseAuthoringDraft, prepareAuthoringDraftUser, buildAuthoringPreview } from "../../engine/src/authoring.ts";
 import { importAuthoringDraft, updateAuthoringDraft, deleteAuthoringScript, AuthoringImportError } from "./authoring.ts";
 import { handleRpcMessage } from "../../mcp/src/server.ts";
 import { installAuthoring, inspectAuthoringInstall, ALL_CLIENTS as AUTHOR_CLIENTS, type InstallClient as AuthorInstallClient } from "../../mcp/src/install.ts";
@@ -412,7 +412,12 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
     }
     if (seg[1] === "settings" && seg[2] === "persona") {
       if (method === "GET") { sendJson(res, 200, getPersona(repo)); return; }
-      if (method === "PUT") { const body = await readJson(req); sendJson(res, 200, savePersona(repo, body)); return; }
+      if (method === "PUT") {
+        const body = await readJson(req);
+        try { sendJson(res, 200, savePersona(repo, body)); }
+        catch (e) { throw new HttpError(400, String((e as Error)?.message || e)); }
+        return;
+      }
       throw new HttpError(405, "方法不允许");
     }
     if (seg[1] === "settings" && seg[2] === "strict") {
@@ -495,8 +500,19 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
       if (seg.length === 3 && seg[2] === "validate" && method === "POST") {
         const body = await readJson(req, MAX_AUTHORING_JSON_BYTES);
         if (!("draft" in body)) throw new HttpError(400, "需要 draft");
-        const parsed = parseAuthoringDraft(body.draft);
-        sendJson(res, 200, { ok: parsed.ok, errors: parsed.errors, warnings: parsed.warnings, summary: parsed.summary, preview: parsed.draft ? buildAuthoringPreview(parsed.draft) : "" });
+        const persona = getPersona(repo);
+        const prep = prepareAuthoringDraftUser(body.draft, {
+          userName: typeof persona.name === "string" ? persona.name : "",
+          autoPlayerCharacter: persona.autoPlayerCharacter === true,
+          requireName: false,
+        });
+        const parsed = parseAuthoringDraft(prep.ok ? prep.draft : body.draft);
+        const errors = prep.ok ? parsed.errors : prep.errors;
+        sendJson(res, 200, {
+          ok: prep.ok && parsed.ok, errors, warnings: [...prep.warnings, ...parsed.warnings], summary: parsed.summary,
+          preview: parsed.draft ? buildAuthoringPreview(parsed.draft) : "",
+          userPlaceholder: prep.info,
+        });
         return;
       }
       if (seg.length === 3 && seg[2] === "import" && method === "POST") {

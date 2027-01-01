@@ -5,6 +5,7 @@ import type { Repo } from "./repo.ts";
 import type { CreateScriptInput } from "./repo.ts";
 import type { ScriptMeta, UserPersona } from "../../engine/src/types.ts";
 import { getPersona } from "./persona.ts";
+import { USER_NAME_MAX, hasUserPlaceholder, replaceUserPlaceholder } from "../../engine/src/user-placeholder.ts";
 import {
   normalizePublicDraft, normalizeHiddenDraft, normalizeChaptersDraft, enforceWorkshopPlayable, validateWorkshopDraft, cloneWorkshopDraft,
   sanitizeWorkshopHiddenRefs, workshopPublicRefErrors, firstSceneOf,
@@ -30,14 +31,13 @@ function requireScenes(llm: LLMAdapter): void {
 }
 
 /** {{USER}} 占位符：替换为用户档案（persona）中的名字；用于工坊种子念头 / 重抽方向。 */
-const USER_PLACEHOLDER_RE = /\{\{\s*USER\s*\}\}/gi;
 function resolveUserPlaceholder(text: string | undefined, personaName: string): { text: string; used: boolean } {
   const src = text || "";
-  const used = /\{\{\s*USER\s*\}\}/i.test(src);
+  const used = hasUserPlaceholder(src);
   if (!used) return { text: src, used: false };
   if (!personaName) throw new WorkshopError(400, "提示词包含 {{USER}}，请先在用户档案（persona）中填写名字");
-  if (personaName.length > 20) throw new WorkshopError(400, "用户档案中的名字过长（最多 20 字符），无法作为角色名使用");
-  return { text: src.replace(USER_PLACEHOLDER_RE, personaName), used: true };
+  if (personaName.length > USER_NAME_MAX) throw new WorkshopError(400, "用户档案中的名字过长（最多 " + USER_NAME_MAX + " 字符），无法作为角色名使用");
+  return { text: replaceUserPlaceholder(src, personaName).text, used: true };
 }
 function castNameMatches(c: { name: string }, name: string): boolean { return c.name.trim().toLowerCase() === name.trim().toLowerCase(); }
 function nextCastRef(pub: WorkshopPublicDraft): string {
@@ -63,10 +63,10 @@ function ensureUserCharacter(pub: WorkshopPublicDraft, userName: string, persona
     const preferredRef = preferred.ref && !out.cast.some(c => c.ref === preferred.ref) ? preferred.ref : nextCastRef(out);
     char = { ...preferred, ref: preferredRef, name, playable: true, onstage: true };
   } else {
-    const bioParts = [persona.catchphrase, persona.playPreferences].filter(x => typeof x === "string" && x.trim()).join("；").slice(0, 200);
+    const bioParts = [persona.catchphrase, persona.background, persona.playPreferences].filter(x => typeof x === "string" && x.trim()).join("；").slice(0, 200);
     char = {
       ref: nextCastRef(out), name, role: "旅人", publicBio: bioParts || "由用户档案创建的旅人角色。",
-      personality: persona.pronouns || "", speechStyle: persona.address || "", tier: "lead", playable: true,
+      personality: [persona.personality, persona.pronouns].filter(x => typeof x === "string" && x.trim()).join("；"), speechStyle: [persona.address, persona.catchphrase].filter(x => typeof x === "string" && x.trim()).join("；"), tier: "lead", playable: true,
       initialLocationRef: out.locations[0]?.ref || "", mood: "平静", goals: [], inventory: [], onstage: true,
     };
   }

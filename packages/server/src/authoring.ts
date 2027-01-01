@@ -1,10 +1,11 @@
 // 外部 Agent Authoring Draft 导入：纯校验由 engine 负责；这里做幂等查重、一次性事务落库与增量更新 / 删除（无真实游玩回合 / 事件）。
-import { parseAuthoringDraft, materializeAuthoringDraft, AUTHORING_VERSION, type AuthoringDraft } from "../../engine/src/authoring.ts";
+import { parseAuthoringDraft, prepareAuthoringDraftUser, materializeAuthoringDraft, AUTHORING_VERSION, type AuthoringDraft, type AuthoringUserPrepInfo } from "../../engine/src/authoring.ts";
 import { buildContext, budgetForTotal, retrieveLore } from "../../engine/src/context.ts";
 import { validateStageBlocks } from "../../engine/src/validate.ts";
 import type { StageBlock, TurnRecord } from "../../engine/src/types.ts";
 import { inTransaction } from "./db.ts";
 import { getContextBudget } from "./settings.ts";
+import { getPersona } from "./persona.ts";
 import type { AuthoringRefMap } from "../../engine/src/types.ts";
 import type { Repo } from "./repo.ts";
 
@@ -17,6 +18,8 @@ export interface AuthoringImportResult {
   scriptId: string; branchId: string; firstChapterId: string; firstSceneId: string; title: string;
   chapterCount: number; sceneCount: number; characterCount: number; locationCount: number; loreCount: number; threadCount: number; factCount: number; openingBlocks: number;
   created: boolean; updated?: boolean; warnings: string[];
+  /** {{USER}} 占位符处理摘要（未使用时 used=false） */
+  userPlaceholder: AuthoringUserPrepInfo;
 }
 
 const shortId = (p: string) => p + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
@@ -59,6 +62,7 @@ function insertAuthoredOpeningTurn(repo: Repo, scriptId: string, branchId: strin
   const built = buildContext({
     script, chapter, scene, state, characters: state.characters, threads, recent: [], summaries: {},
     lore, retrievedLore: retrieveLore(lore, scene, names), budget: budgetForTotal(getContextBudget(repo)),
+    characterNames: names,
   });
   const turn: TurnRecord = {
     id: shortId("turn"), scriptId, branchId, sceneId: scene.id, index: 0, speaker: "director", input: "", blocks, swipes: [],
@@ -68,11 +72,25 @@ function insertAuthoredOpeningTurn(repo: Repo, scriptId: string, branchId: strin
   return blocks.length;
 }
 
+/** 服务端 Authoring Draft 预处理：按当前用户档案解析 {{USER}}，再严格校验。 */
+function prepareAndParseAuthoringDraft(repo: Repo, rawDraft: unknown): { draft: AuthoringDraft; warnings: string[]; userPlaceholder: AuthoringUserPrepInfo } {
+  const persona = getPersona(repo);
+  const prep = prepareAuthoringDraftUser(rawDraft, {
+    userName: typeof persona.name === "string" ? persona.name : "",
+    autoPlayerCharacter: persona.autoPlayerCharacter === true,
+    requireName: true,
+    persona,
+  });
+  if (!prep.ok) throw new AuthoringImportError(422, "草案校验未通过：" + prep.errors.slice(0, 6).join("；"));
+  const parsed = parseAuthoringDraft(prep.draft);
+  if (!parsed.ok || !parsed.draft) throw new AuthoringImportError(422, "草案校验未通过：" + parsed.errors.slice(0, 6).join("；"));
+  return { draft: parsed.draft, warnings: [...prep.warnings, ...parsed.warnings], userPlaceholder: prep.info };
+}
+
 /** 校验并导入 Authoring Draft；按 draft.authoring.draftId 幂等（已有则返回 200 + created:false）。 */
 export function importAuthoringDraft(repo: Repo, rawDraft: unknown): { status: number; result: AuthoringImportResult } {
-  const parsed = parseAuthoringDraft(rawDraft);
-  if (!parsed.ok || !parsed.draft) throw new AuthoringImportError(422, "草案校验未通过：" + parsed.errors.slice(0, 6).join("；"));
-  const draft: AuthoringDraft = parsed.draft;
+  const prepared = prepareAndParseAuthoringDraft(repo, rawDraft);
+  const draft: AuthoringDraft = prepared.draft;
   const existing = repo.listScripts().find(s => s.authoring && s.authoring.draftId === draft.draftId);
   if (existing) {
     const branch = repo.getMainBranch(existing.id);
@@ -83,7 +101,7 @@ export function importAuthoringDraft(repo: Repo, rawDraft: unknown): { status: n
         scriptId: existing.id, branchId: branch.id, firstChapterId: c.chapters[0]?.id || "", firstSceneId: c.scenes[0]?.id || "", title: existing.title,
         chapterCount: c.chapterCount, sceneCount: c.sceneCount, characterCount: c.characterCount, locationCount: c.locationCount,
         loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount, openingBlocks: existingOpeningBlocks(repo, existing.id),
-        created: false, warnings: parsed.warnings,
+        created: false, warnings: prepared.warnings, userPlaceholder: prepared.userPlaceholder,
       },
     };
   }
@@ -101,7 +119,7 @@ export function importAuthoringDraft(repo: Repo, rawDraft: unknown): { status: n
       scriptId: created.scriptId, branchId: created.branchId, firstChapterId: plan.chapters[0]?.id || "", firstSceneId: plan.scenes[0]?.id || "",
       title: plan.meta.title, chapterCount: plan.chapters.length, sceneCount: plan.scenes.length, characterCount: plan.characters.length,
       locationCount: plan.locations.length, loreCount: plan.lore.length, threadCount: plan.threads.length, factCount: plan.facts.length, openingBlocks,
-      created: true, warnings: parsed.warnings,
+      created: true, warnings: prepared.warnings, userPlaceholder: prepared.userPlaceholder,
     },
   };
 }
@@ -113,9 +131,8 @@ export function updateAuthoringDraft(repo: Repo, scriptIdRaw: unknown, rawDraft:
   const existingScript = repo.getScript(scriptId);
   if (!existingScript) throw new AuthoringImportError(404, "剧本不存在：" + scriptId);
   if (!existingScript.authoring) throw new AuthoringImportError(400, "只能更新由 Authoring Draft 导入的剧本");
-  const parsed = parseAuthoringDraft(rawDraft);
-  if (!parsed.ok || !parsed.draft) throw new AuthoringImportError(422, "草案校验未通过：" + parsed.errors.slice(0, 6).join("；"));
-  const draft: AuthoringDraft = parsed.draft;
+  const prepared = prepareAndParseAuthoringDraft(repo, rawDraft);
+  const draft: AuthoringDraft = prepared.draft;
   const conflict = repo.listScripts().find(s => s.id !== scriptId && s.authoring && s.authoring.draftId === draft.draftId);
   if (conflict) throw new AuthoringImportError(409, "另一个剧本已使用 draftId：" + draft.draftId);
   const branch = repo.getMainBranch(scriptId);
@@ -155,7 +172,8 @@ export function updateAuthoringDraft(repo: Repo, scriptIdRaw: unknown, rawDraft:
     result: {
       scriptId, branchId: branch.id, firstChapterId: c.chapters[0]?.id || "", firstSceneId: c.scenes[0]?.id || "", title: plan.meta.title,
       chapterCount: c.chapterCount, sceneCount: c.sceneCount, characterCount: c.characterCount, locationCount: c.locationCount,
-      loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount, openingBlocks, created: false, updated: true, warnings: parsed.warnings,
+      loreCount: c.loreCount, threadCount: c.threadCount, factCount: c.factCount, openingBlocks, created: false, updated: true,
+      warnings: prepared.warnings, userPlaceholder: prepared.userPlaceholder,
     },
   };
 }

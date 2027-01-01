@@ -38,8 +38,12 @@ export interface SummaryMeta {
   createdAt: string;
 }
 
-/** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。 */
-export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
+/** M3 建议 4：用户档案（跨剧本的「你」）；全部字段可选，空 = 未设置。
+ * autoPlayerCharacter：剧本里出现名字恰为 {{USER}} 的人物时，导入是否默认把 ta 设为「我的角色」（默认关）。 */
+export interface UserPersona {
+  name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string;
+  personality?: string; background?: string; autoPlayerCharacter?: boolean;
+}
 export interface WorkshopMeta { draftVersion: number; draftId: string; seed: unknown; templateId?: string; model?: string; generatedAt?: string; edited: boolean; ending?: { text: string; goal?: string }; revealPlan?: { stage: string; text: string; chapterId?: string; sceneId?: string }[] }
 /** Authoring Draft ref → 内部 id 映射（增量更新时保留同 ref 实体 id；随 .lspkg 往返） */
 export interface AuthoringRefMap {

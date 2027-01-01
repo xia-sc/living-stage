@@ -152,11 +152,11 @@ export async function downloadAdventure(id: string, title: string, format: "md" 
 }
 
 /** 导入私有剧本包（.lspkg）：服务端校验 manifest / 文件 sha256 并整本建为新剧本。 */
-export async function importScriptPackage(file: File, opts?: ApiOptions): Promise<{ scriptId: string; title: string }> {
+export async function importScriptPackage(file: File, opts?: ApiOptions): Promise<{ scriptId: string; title: string; personaImported?: boolean; userPlaceholder?: { used: boolean; name: string; replacedFields: number; boundPlayerCharacter: boolean } }> {
   const res = await fetch("/api/scripts/import/package", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file, signal: opts?.signal });
   const text = await res.text(); let data: any = null; try { data = text ? JSON.parse(text) : null; } catch { /* 非 JSON */ }
   if (!res.ok) throw new ApiError((data && data.error) || ("HTTP " + res.status), res.status);
-  return data as { scriptId: string; title: string };
+  return data as { scriptId: string; title: string; personaImported?: boolean; userPlaceholder?: { used: boolean; name: string; replacedFields: number; boundPlayerCharacter: boolean } };
 }
 
 /** 创建绑定当前舞台上下文的 API 客户端：调用瞬间读取 branchId / signal，并可在单次调用用 opts 覆盖。 */

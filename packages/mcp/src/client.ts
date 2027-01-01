@@ -1,5 +1,6 @@
 // Authoring Draft 的共享客户端：本地校验 / 预览（engine 纯函数）与幕间本地 HTTP API 调用（MCP server 与 CLI 共用）。
-import { parseAuthoringDraft, buildAuthoringPreview, type AuthoringParseResult } from "../../engine/src/authoring.ts";
+import { parseAuthoringDraft, prepareAuthoringDraftUser, buildAuthoringPreview, type AuthoringParseResult } from "../../engine/src/authoring.ts";
+import { containsUserPlaceholderDeep } from "../../engine/src/user-placeholder.ts";
 
 export const DEFAULT_BASE_URL = "http://127.0.0.1:4173";
 export interface ClientOptions { baseUrl?: string; fetchImpl?: typeof fetch }
@@ -9,14 +10,23 @@ export function resolveBaseUrl(opts: ClientOptions = {}): string {
   return raw.replace(/\/+$/, "") || DEFAULT_BASE_URL;
 }
 
-export interface LocalValidationResult { ok: boolean; errors: string[]; warnings: string[]; summary: AuthoringParseResult["summary"]; preview: string }
+export interface LocalValidationResult { ok: boolean; errors: string[]; warnings: string[]; summary: AuthoringParseResult["summary"]; preview: string; userPlaceholder?: unknown }
+export interface LocalValidateOptions { userName?: string; autoPlayerCharacter?: boolean }
 
-/** 完全离线：校验草案并在通过时生成 Markdown 预览。 */
-export function validateDraftLocal(draft: unknown): LocalValidationResult {
-  const parsed = parseAuthoringDraft(draft);
+/** 完全离线：校验草案并在通过时生成 Markdown 预览。传 userName 时按 {{USER}} 替换后的结果校验 / 预览。 */
+export function validateDraftLocal(draft: unknown, opts: LocalValidateOptions = {}): LocalValidationResult {
+  const prep = prepareAuthoringDraftUser(draft, {
+    userName: opts.userName || "",
+    autoPlayerCharacter: opts.autoPlayerCharacter === true,
+    requireName: false,
+  });
+  if (!prep.ok) {
+    return { ok: false, errors: prep.errors, warnings: prep.warnings, summary: parseAuthoringDraft(draft).summary, preview: "", userPlaceholder: prep.info };
+  }
+  const parsed = parseAuthoringDraft(prep.draft);
   return {
-    ok: parsed.ok, errors: parsed.errors, warnings: parsed.warnings, summary: parsed.summary,
-    preview: parsed.draft ? buildAuthoringPreview(parsed.draft) : "",
+    ok: parsed.ok, errors: parsed.errors, warnings: [...prep.warnings, ...parsed.warnings], summary: parsed.summary,
+    preview: parsed.draft ? buildAuthoringPreview(parsed.draft) : "", userPlaceholder: prep.info,
   };
 }
 
@@ -47,14 +57,14 @@ export async function fetchJson(method: string, path: string, body?: unknown, op
 
 export async function importDraftHttp(draft: unknown, opts: ClientOptions = {}): Promise<{ status: number; data: unknown }> {
   const local = validateDraftLocal(draft);
-  if (!local.ok) throw new Error("Authoring Draft 校验未通过，未调用导入接口：" + local.errors.slice(0, 8).join("；"));
+  if (!local.ok && !containsUserPlaceholderDeep(draft)) throw new Error("Authoring Draft 校验未通过，未调用导入接口：" + local.errors.slice(0, 8).join("；"));
   return fetchJson("POST", "/api/authoring/import", { draft }, opts);
 }
 
 /** 用新草案整体更新已有 Authoring 导入剧本（调用前必须已获得用户确认）。 */
 export async function updateDraftHttp(scriptId: string, draft: unknown, opts: ClientOptions = {}): Promise<{ status: number; data: unknown }> {
   const local = validateDraftLocal(draft);
-  if (!local.ok) throw new Error("Authoring Draft 校验未通过，未调用更新接口：" + local.errors.slice(0, 8).join("；"));
+  if (!local.ok && !containsUserPlaceholderDeep(draft)) throw new Error("Authoring Draft 校验未通过，未调用更新接口：" + local.errors.slice(0, 8).join("；"));
   return fetchJson("POST", "/api/authoring/update", { scriptId, draft, confirmed: true }, opts);
 }
 
@@ -97,5 +107,10 @@ export async function getScriptHttp(scriptId: string, opts: ClientOptions & { br
 
 export async function healthHttp(opts: ClientOptions = {}): Promise<unknown> {
   const r = await fetchJson("GET", "/api/health", undefined, opts);
+  return r.data;
+}
+
+export async function getPersonaHttp(opts: ClientOptions = {}): Promise<unknown> {
+  const r = await fetchJson("GET", "/api/settings/persona", undefined, opts);
   return r.data;
 }

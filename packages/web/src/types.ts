@@ -56,7 +56,7 @@ export interface WrapHintResult { hint: WrapHint; cached: boolean; count: number
 export interface SceneDraftPayload { title: string; chapterId: string; locationId: string; time: string; mood: string; goal: string; entryCondition: string; exitCondition: string; cast: string[]; ensemble: string[] }
 export interface ChapterDraftPayload { title: string; goal: string; synopsis: string }
 export interface DirectorDraft { id: string; scriptId: string; kind: "scene" | "chapter"; status: string; payload: SceneDraftPayload | ChapterDraftPayload; source?: Record<string, unknown> | null; edited: boolean; createdAt: string; updatedAt: string }
-export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string }
+export interface UserPersona { name?: string; address?: string; pronouns?: string; catchphrase?: string; petPeeves?: string; playPreferences?: string; personality?: string; background?: string; autoPlayerCharacter?: boolean }
 export interface InnerMonologue { id: string; scriptId: string; branchId: string; sceneId: string; characterId: string; text: string; createdAt: string }
 export interface ConnectionTestResult { ok: boolean; latencyMs: number; models: string[]; message: string }
 export interface RunTurnResult { status: string; turn: TurnSnapshot; diff: StateDiff[]; context: any; errors?: { code: string; message: string }[] }

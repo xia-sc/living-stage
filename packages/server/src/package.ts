@@ -7,6 +7,7 @@ import { validateOperations } from "../../engine/src/validate.ts";
 import type { Repo } from "./repo.ts";
 import type { AuthoringRefMap, ScriptMeta, StageBlock } from "../../engine/src/types.ts";
 import { getPersona, hasPersonaFields, normalizePersona, PERSONA_FIELDS } from "./persona.ts";
+import { USER_NAME_MAX, containsUserPlaceholderDeep, fillPersonaProfileDefaults, isUserPlaceholderName, replaceUserPlaceholderDeep } from "../../engine/src/user-placeholder.ts";
 import { normalizeEditedBlocks } from "./turn-edit.ts";
 import { parseInputParts } from "./input-parts.ts";
 
@@ -226,7 +227,10 @@ export function exportScriptPackage(repo: Repo, scriptId: string, opts?: { inclu
 }
 
 /** 导入 .lspkg：先做解压前限量、清单/哈希、字段/引用/状态/事件校验；整本以新 id 写入（事务，失败回滚）。 */
-export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptId: string; title: string; personaImported: boolean } {
+export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): {
+  scriptId: string; title: string; personaImported: boolean;
+  userPlaceholder: { used: boolean; name: string; replacedFields: number; boundPlayerCharacter: boolean };
+} {
   if (!zipBytes || zipBytes.length > MAX_IMPORT_BYTES) throw new Error("剧本包过大或为空");
   let files: Record<string, Uint8Array>;
   const seenEntries = new Set<string>();
@@ -292,7 +296,65 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     coverDataUrl = "data:" + coverMimeForExt(ext) + ";base64," + Buffer.from(cb).toString("base64");
   }
 
-  const readJson = (name: string): unknown => { const b = files[name]; if (!b) throw new Error("缺少文件：" + name); try { return JSON.parse(strFromU8(b)); } catch { throw new Error(name + " 不是合法 JSON"); } };
+  const rawJsonCache = new Map<string, unknown>();
+  const readRawJson = (name: string): unknown => {
+    if (rawJsonCache.has(name)) return rawJsonCache.get(name);
+    const b = files[name]; if (!b) throw new Error("缺少文件：" + name);
+    let parsed: unknown;
+    try { parsed = JSON.parse(strFromU8(b)); } catch { throw new Error(name + " 不是合法 JSON"); }
+    rawJsonCache.set(name, parsed);
+    return parsed;
+  };
+
+  // ---- optional persona.json（必须在清单内且已校验哈希；未列入的 persona.json 在文件集检查时已被拒） ----
+  const localPersona = getPersona(repo);
+  let persona: ReturnType<typeof normalizePersona> | null = null;
+  if (Object.hasOwn(files, PERSONA_FILE)) {
+    const pObj = asObject(readRawJson(PERSONA_FILE), "persona.json");
+    assertKnownFields(pObj, PERSONA_FIELDS, "persona.json");
+    persona = normalizePersona(pObj);
+  }
+
+  // ---- {{USER}} 占位符：整包文本一致替换（方案 A：包内 persona 名字优先，否则本机 persona；名字缺失则阻断导入） ----
+  const userPlaceholderInfo = { used: false, name: "", replacedFields: 0, boundPlayerCharacter: false };
+  let userCharId = "";
+  const placeholderUsed = REQUIRED_JSON_FILES.some(name => containsUserPlaceholderDeep(readRawJson(name)));
+  if (placeholderUsed) {
+    const pkgName = persona && typeof persona.name === "string" ? persona.name.trim() : "";
+    const localName = typeof localPersona.name === "string" ? localPersona.name.trim() : "";
+    const userName = pkgName || localName;
+    if (!userName) throw new Error("剧本包包含 {{USER}}，请先在设置 → 用户档案填写名字（或在包内 persona.json 提供名字）");
+    if (userName.length > USER_NAME_MAX) throw new Error("用户档案中的名字过长（最多 " + USER_NAME_MAX + " 字符），无法作为角色名使用");
+    const rawChars = readRawJson("characters.json");
+    const charsArr = Array.isArray(rawChars) ? rawChars : [];
+    const phChars = charsArr.filter((c): c is Record<string, unknown> => isPlainObject(c) && isUserPlaceholderName(c.name));
+    if (phChars.length > 1) throw new Error("剧本包只能有一个名字为 {{USER}} 的人物，请只保留一位或明确改名");
+    userCharId = phChars[0] && typeof phChars[0].id === "string" ? phChars[0].id : "";
+    let replacedFields = 0;
+    for (const name of REQUIRED_JSON_FILES) {
+      const rep = replaceUserPlaceholderDeep(readRawJson(name), userName);
+      rawJsonCache.set(name, rep.value);
+      replacedFields += rep.count;
+    }
+    if (userCharId) {
+      const charsAfter = asArray(rawJsonCache.get("characters.json"), "characters.json");
+      const lower = userName.toLowerCase();
+      for (const c of charsAfter) {
+        if (!isPlainObject(c)) continue;
+        if (c.id === userCharId) {
+          const profile = isPlainObject(c.profile) ? c.profile : {};
+          if (!isPlainObject(c.profile)) c.profile = profile;
+          fillPersonaProfileDefaults(profile, persona || localPersona);
+          continue;
+        }
+        if (typeof c.name === "string" && c.name.trim().toLowerCase() === lower) {
+          throw new Error("人物名字冲突：用户档案名字「" + userName + "」已被另一位人物使用，请改名或调整用户档案名字");
+        }
+      }
+    }
+    userPlaceholderInfo.used = true; userPlaceholderInfo.name = userName; userPlaceholderInfo.replacedFields = replacedFields;
+  }
+  const readJson = (name: string): unknown => rawJsonCache.has(name) ? rawJsonCache.get(name) : readRawJson(name);
 
   // ---- script.json ----
   const scriptObj = asObject(readJson("script.json"), "script.json");
@@ -309,6 +371,10 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
   const rules = scriptObj.rules === undefined ? [] : asStringArray(scriptObj.rules, "script.json.rules");
   let playerCharacterId = "";
   if (scriptObj.playerCharacterId !== undefined) { playerCharacterId = asString(scriptObj.playerCharacterId, "script.json.playerCharacterId"); if (playerCharacterId && !isSafeId(playerCharacterId)) throw new Error("script.json.playerCharacterId 不合法"); }
+  if (!playerCharacterId && userPlaceholderInfo.used && userCharId) {
+    const switchOn = persona ? persona.autoPlayerCharacter === true : localPersona.autoPlayerCharacter === true;
+    if (switchOn) { playerCharacterId = userCharId; userPlaceholderInfo.boundPlayerCharacter = true; }
+  }
   let source: "manual" | "demo" | "workshop" | undefined;
   if (scriptObj.source !== undefined) {
     if (scriptObj.source !== "manual" && scriptObj.source !== "demo" && scriptObj.source !== "workshop") throw new Error("script.json.source 不合法");
@@ -621,14 +687,7 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     return { scope, refId, kind, text, fromTurnId, toTurnId, fromSeq, toSeq, model, createdAt };
   });
 
-  // ---- optional persona.json（必须在清单内且已校验哈希；未列入的 persona.json 在文件集检查时已被拒） ----
-  let persona: ReturnType<typeof normalizePersona> | null = null;
-  if (Object.hasOwn(files, PERSONA_FILE)) {
-    const pObj = asObject(readJson(PERSONA_FILE), "persona.json");
-    assertKnownFields(pObj, PERSONA_FIELDS, "persona.json");
-    persona = normalizePersona(pObj);
-  }
-
+  // ---- optional persona.json（已在解析开头读取并归一化） ----
   const scriptId = newId("script"); const now = new Date().toISOString();
   const meta: Record<string, unknown> = { id: scriptId, title: scriptTitle, premise, intro, mode, style, narratorTone, rules: [...rules] };
   if (playerCharacterId) meta.playerCharacterId = playerCharacterId;
@@ -705,5 +764,5 @@ export function importScriptPackage(repo: Repo, zipBytes: Uint8Array): { scriptI
     if (persona && hasPersonaFields(persona)) { repo.setSetting("persona", persona); personaImported = true; }
   });
   const outTitle = typeof manifest.title === "string" && manifest.title ? manifest.title : scriptTitle;
-  return { scriptId, title: outTitle, personaImported };
+  return { scriptId, title: outTitle, personaImported, userPlaceholder: userPlaceholderInfo };
 }

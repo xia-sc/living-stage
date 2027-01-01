@@ -2,8 +2,9 @@
 // 零 IO、零环境依赖；ref 之间只在各自命名空间内唯一，导入时由 server 映射为内部 id 并一次性事务写入。
 import type {
   AuthoringRefMap, ChapterMeta, CharacterAliveStatus, CharacterLifecycle, CharacterScope, CharacterTier, FactMeta, LocationMeta, LoreEntry,
-  SceneMeta, ScriptMeta, StageBlock, Stance, ThreadMeta,
+  SceneMeta, ScriptMeta, StageBlock, Stance, ThreadMeta, UserPersona,
 } from "./types.ts";
+import { USER_NAME_MAX, cloneJsonValue, containsUserPlaceholderDeep, containsUserPlaceholderInKeys, hasUserPlaceholder, isUserPlaceholderName, replaceUserPlaceholderDeep, fillPersonaProfileDefaults } from "./user-placeholder.ts";
 
 export const AUTHORING_VERSION = 1 as const;
 export type AuthoringMode = "director" | "immersive";
@@ -44,6 +45,8 @@ export interface AuthoringDraft {
   intro: string;
   mode: AuthoringMode;
   playerCharacterRef: string | null;
+  /** 本次导入是否把 {{USER}} 人物设为我的角色：true 是 / false 否 / null 跟随用户档案开关（缺省 null） */
+  userCharacterAsPlayer: boolean | null;
   /** 首页封面：png/jpeg/webp/gif base64 data URL（≤2MB）；空串 = 无 */
   cover: string;
   tags: string[];
@@ -106,7 +109,7 @@ export interface AuthoringCreatePlan {
   refs: Required<AuthoringRefMap>;
 }
 
-const TOP_KEYS = ["version", "draftId", "title", "premise", "intro", "cover", "mode", "playerCharacterRef", "tags", "style", "narratorTone", "rules", "notes", "locations", "characters", "chapters", "lore", "threads", "facts", "opening"] as const;
+const TOP_KEYS = ["version", "draftId", "title", "premise", "intro", "cover", "mode", "playerCharacterRef", "userCharacterAsPlayer", "tags", "style", "narratorTone", "rules", "notes", "locations", "characters", "chapters", "lore", "threads", "facts", "opening"] as const;
 const OPENING_TEXT_KEYS = ["kind", "text"] as const;
 const OPENING_DIALOGUE_KEYS = ["kind", "text", "characterRef"] as const;
 const LOC_KEYS = ["ref", "name", "description", "exits", "conditions"] as const;
@@ -218,6 +221,7 @@ function readProfile(v: unknown, path: string, errors: string[]): Record<string,
     if (!x || typeof x !== "object") return;
     for (const k of Object.keys(x as Record<string, unknown>)) {
       if (DANGEROUS_KEYS.has(k)) { pushErr(errors, p + "." + k, "包含不安全的键"); continue; }
+      if (hasUserPlaceholder(k)) { pushErr(errors, p + "." + k, "字段名不能包含 {{USER}} 占位符（不做替换）"); continue; }
       walk((x as Record<string, unknown>)[k], depth + 1, p + "." + k);
     }
   };
@@ -282,6 +286,8 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
   const fail = (): AuthoringParseResult => ({ ok: false, errors, warnings, draft: null, summary: emptySummary() });
   if (!isPlainObject(raw)) { pushErr(errors, "", "Authoring Draft 必须是 JSON 对象"); return fail(); }
   checkKeys(raw, TOP_KEYS, "", errors);
+  if (containsUserPlaceholderInKeys(raw)) pushErr(errors, "", "字段名不能包含 {{USER}} 占位符（不做替换）");
+  if (containsUserPlaceholderDeep(raw)) warnings.push("草案包含 {{USER}} 占位符，导入时将替换为用户档案名字");
   if (raw.version !== AUTHORING_VERSION) pushErr(errors, "version", "必须为 " + AUTHORING_VERSION);
   const draftIdRaw = typeof raw.draftId === "string" ? raw.draftId.trim() : "";
   if (!draftIdRaw) pushErr(errors, "draftId", "必填，需为稳定的草案 ID（建议 slug-日期时间）");
@@ -291,6 +297,11 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
   const intro = readStr(raw.intro, "intro", errors, AUTHORING_LIMITS.intro);
   const cover = readImageDataUrl(raw.cover, "cover", errors);
   const mode = readEnum(raw.mode, MODES, "mode", errors, "director");
+  let userCharacterAsPlayer: boolean | null = null;
+  if (raw.userCharacterAsPlayer !== undefined && raw.userCharacterAsPlayer !== null) {
+    if (typeof raw.userCharacterAsPlayer !== "boolean") pushErr(errors, "userCharacterAsPlayer", "需为布尔值");
+    else userCharacterAsPlayer = raw.userCharacterAsPlayer;
+  }
   const tags = readStrArr(raw.tags, "tags", errors, AUTHORING_LIMITS.tagsMax, AUTHORING_LIMITS.tag);
   const style = readStr(raw.style, "style", errors, AUTHORING_LIMITS.style);
   const narratorTone = readStr(raw.narratorTone, "narratorTone", errors, AUTHORING_LIMITS.narratorTone, { defaultValue: "第三人称" });
@@ -317,7 +328,6 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
       locations.push({ ref, name, description, exits, conditions });
     }
   }
-
   // ---- chapters / scenes ----
   const chapters: AuthoringChapter[] = [];
   const chapterRefs = new Set<string>(); const sceneRefs = new Set<string>();
@@ -369,6 +379,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
   // ---- characters ----
   const characters: AuthoringCharacter[] = [];
   const charRefs = new Set<string>();
+  let placeholderCharCount = 0;
   if (!Array.isArray(raw.characters)) pushErr(errors, "characters", "必填，需为人物数组");
   else {
     if (raw.characters.length < AUTHORING_LIMITS.charactersMin) pushErr(errors, "characters", "至少需要 " + AUTHORING_LIMITS.charactersMin + " 位人物");
@@ -380,6 +391,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
       const ref = readRef(item.ref, p + ".ref", errors, true);
       if (ref) { if (charRefs.has(ref)) pushErr(errors, p + ".ref", "重复的人物 ref：" + ref); else charRefs.add(ref); }
       const name = readStr(item.name, p + ".name", errors, AUTHORING_LIMITS.charName, { required: true });
+      if (isUserPlaceholderName(name)) placeholderCharCount++;
       const aliases = readStrArr(item.aliases, p + ".aliases", errors, AUTHORING_LIMITS.aliasesMax, AUTHORING_LIMITS.alias);
       const tier = readEnum(item.tier, TIERS, p + ".tier", errors, "recurring");
       const scope = readEnum(item.scope, SCOPES, p + ".scope", errors, defaultScope(tier));
@@ -488,6 +500,7 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
     }
   }
 
+  if (placeholderCharCount > 1) pushErr(errors, "characters", "只能有一个名字为 {{USER}} 的人物，请只保留一位或明确改名");
   // ---- opening（第一场开场舞台块，可选） ----
   const opening: AuthoringOpeningBlock[] = [];
   if (raw.opening !== undefined && raw.opening !== null) {
@@ -604,10 +617,120 @@ export function parseAuthoringDraft(raw: unknown): AuthoringParseResult {
 
   if (errors.length) return fail();
   const draft: AuthoringDraft = {
-    version: AUTHORING_VERSION, draftId: draftIdRaw, title, premise, intro, cover, mode, playerCharacterRef, tags, style, narratorTone, rules, notes,
+    version: AUTHORING_VERSION, draftId: draftIdRaw, title, premise, intro, cover, mode, playerCharacterRef, userCharacterAsPlayer, tags, style, narratorTone, rules, notes,
     locations, characters, chapters, lore, threads, facts, opening,
   };
   return { ok: true, errors, warnings, draft, summary: summarize(draft) };
+}
+
+/** 不允许被 {{USER}} 替换的键（引用 / id / 资源 / 枚举）：出现占位符时保留原样交给校验拒绝。 */
+const AUTHORING_USER_SKIP_KEYS: ReadonlySet<string> = new Set([
+  "ref", "draftId", "cover", "avatar", "background", "ambient", "exits", "cast", "characterRef", "locationRef",
+  "targetRef", "relatedCharacterRefs", "relatedThreadRefs", "scopeRef", "knownByRefs", "userCharacterAsPlayer",
+]);
+
+export interface AuthoringUserPrepInfo {
+  used: boolean; name: string; replacedFields: number;
+  userCharacterRef: string | null; boundPlayerCharacterRef: string | null; autoAddedToFirstScene: boolean;
+}
+export interface AuthoringUserPrepResult {
+  ok: boolean; errors: string[]; warnings: string[]; draft: unknown; info: AuthoringUserPrepInfo;
+}
+
+/**
+ * Authoring Draft 的 {{USER}} 预处理（纯函数）：
+ * - 把文本字段与 {{USER}} 人物名替换为 userName；字段名 / ref / draftId / 资源字段不替换。
+ * - 名字恰为 {{USER}} 的人物：至多一位；可被设为 playerCharacterRef（草案 userCharacterAsPlayer 优先，其次 persona 开关）。
+ * - 自动把该人物加入第一场 cast 并 warning；若其初始知道受限事实只给 warning（不静默改作者设计）。
+ * - requireName=false 用于离线校验：缺名字时不报错、保留占位符，只给提示。
+ */
+export function prepareAuthoringDraftUser(raw: unknown, opts: { userName?: string | null; autoPlayerCharacter?: boolean; requireName?: boolean; persona?: UserPersona | null } = {}): AuthoringUserPrepResult {
+  const errors: string[] = []; const warnings: string[] = [];
+  const info: AuthoringUserPrepInfo = { used: false, name: "", replacedFields: 0, userCharacterRef: null, boundPlayerCharacterRef: null, autoAddedToFirstScene: false };
+  if (!isPlainObject(raw)) return { ok: true, errors, warnings, draft: raw, info };
+  const userName = typeof opts.userName === "string" ? opts.userName.trim() : "";
+  if (userName.length > USER_NAME_MAX) {
+    errors.push("用户档案中的名字过长（最多 " + USER_NAME_MAX + " 字符），无法作为角色名使用");
+    return { ok: false, errors, warnings, draft: raw, info };
+  }
+  const rawChars = Array.isArray(raw.characters) ? raw.characters : [];
+  const placeholderChars = rawChars.filter((c): c is Record<string, unknown> => isPlainObject(c) && isUserPlaceholderName(c.name));
+  if (placeholderChars.length > 1) {
+    errors.push("只能有一个名字为 {{USER}} 的人物，请只保留一位或明确改名");
+    return { ok: false, errors, warnings, draft: raw, info };
+  }
+  const placeholderChar = placeholderChars[0];
+  const userCharRef = placeholderChar && typeof placeholderChar.ref === "string" ? placeholderChar.ref.trim() : "";
+  info.userCharacterRef = userCharRef || null;
+  const usedBefore = placeholderChars.length > 0 || containsUserPlaceholderDeep(raw, { skipKeys: AUTHORING_USER_SKIP_KEYS });
+  info.used = usedBefore;
+  if (!userName) {
+    if (usedBefore && opts.requireName === true) {
+      errors.push("草案包含 {{USER}}，请先在用户档案（persona）填写名字");
+      return { ok: false, errors, warnings, draft: raw, info };
+    }
+    if (usedBefore) warnings.push("草案包含 {{USER}} 占位符，导入时将替换为用户档案名字");
+    return { ok: true, errors, warnings, draft: cloneJsonValue(raw), info };
+  }
+  const replaced = replaceUserPlaceholderDeep(raw, userName, { skipKeys: AUTHORING_USER_SKIP_KEYS });
+  const cloned = replaced.value as Record<string, unknown>;
+  info.replacedFields = replaced.count;
+  info.name = userName;
+  // 替换后名字冲突（与另一位人物重名）
+  if (userCharRef) {
+    const lower = userName.toLowerCase();
+    const charsAfter = Array.isArray(cloned.characters) ? cloned.characters : [];
+    for (const c of charsAfter) {
+      if (!isPlainObject(c)) continue;
+      if (c === placeholderChar) continue;
+      if (typeof c.ref === "string" && c.ref.trim() === userCharRef) continue;
+      if (typeof c.name === "string" && c.name.trim().toLowerCase() === lower) {
+        errors.push("人物名字冲突：用户档案名字「" + userName + "」已被另一位人物使用，请改名或调整用户档案名字");
+        return { ok: false, errors, warnings, draft: raw, info };
+      }
+    }
+  }
+  // 是否设为我的角色：草案显式 playerCharacterRef > 草案 userCharacterAsPlayer > persona 开关
+  const rawPlayerRef = typeof cloned.playerCharacterRef === "string" ? cloned.playerCharacterRef.trim() : "";
+  const uflag = raw.userCharacterAsPlayer;
+  if (userCharRef && !rawPlayerRef) {
+    const auto = uflag === true || ((uflag === undefined || uflag === null) && opts.autoPlayerCharacter === true);
+    if (auto) { cloned.playerCharacterRef = userCharRef; info.boundPlayerCharacterRef = userCharRef; }
+  } else if (userCharRef && rawPlayerRef === userCharRef) {
+    info.boundPlayerCharacterRef = userCharRef;
+  }
+  // 角色名被替换后，第一场自动加入 {{USER}} 人物（warning）
+  if (userCharRef) {
+    const chapters = cloned.chapters;
+    const firstChapter = Array.isArray(chapters) ? chapters[0] : null;
+    const firstScene = isPlainObject(firstChapter) && Array.isArray(firstChapter.scenes) ? firstChapter.scenes[0] : null;
+    if (isPlainObject(firstScene) && Array.isArray(firstScene.cast) && !firstScene.cast.includes(userCharRef)) {
+      firstScene.cast.push(userCharRef);
+      info.autoAddedToFirstScene = true;
+      warnings.push(userName + " 不在第一场 cast，已自动加入");
+    }
+  }
+  // 隐藏事实 warning（不静默改作者设计）
+  if (userCharRef && Array.isArray(cloned.facts)) {
+    for (const f of cloned.facts) {
+      if (!isPlainObject(f) || !Array.isArray(f.knownByRefs)) continue;
+      if (!f.knownByRefs.includes(userCharRef)) continue;
+      const ref = typeof f.ref === "string" ? f.ref : "";
+      warnings.push(userName + " 人物初始知道受限事实" + (ref ? "（" + ref + "）" : "") + "：建议对由 {{USER}} 扮演的主要人物隐瞒隐藏真相");
+    }
+  }
+  // 只填充 {{USER}} 人物空的 profile 字段（personality / speechStyle / description）
+  if (userCharRef) {
+    const charsAfter = Array.isArray(cloned.characters) ? cloned.characters : [];
+    const target = charsAfter.find((c): c is Record<string, unknown> => isPlainObject(c) && typeof c.ref === "string" && c.ref.trim() === userCharRef);
+    if (target) {
+      const profile = isPlainObject(target.profile) ? target.profile : {};
+      if (!isPlainObject(target.profile)) target.profile = profile;
+      fillPersonaProfileDefaults(profile, opts.persona);
+    }
+  }
+  if (replaced.count > 0) warnings.push("已用用户档案名字「" + userName + "」替换 {{USER}}（" + replaced.count + " 处）");
+  return { ok: true, errors, warnings, draft: cloned, info };
 }
 
 export function validateAuthoringDraft(raw: unknown): AuthoringValidationResult {

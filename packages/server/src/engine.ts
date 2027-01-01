@@ -228,6 +228,7 @@ export class TurnRunner {
       script, chapter, scene, state, characters: state.characters, threads, recent,
       summaries: { chapter: chapter?.summary || undefined, previousScene: this.prevSceneSummary(scriptId, scene), sceneMemory: memory?.text || undefined },
       lore, retrievedLore, budget: effectiveBudget, persona,
+      characterNames,
     });
     logEvent("context_build", {
       scriptId, branchId, sceneId: scene.id, turnIndex: turnsAll.length,

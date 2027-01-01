@@ -10,6 +10,7 @@ export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent
 - draftId: 稳定唯一 ID（必填，字母数字开头，可含 . _ : -；重复导入同一 draftId 返回已有剧本，不会重复创建）
 - title, premise: 必填；intro: Markdown 公开介绍；mode: "director"（默认）| "immersive"
 - playerCharacterRef: 我的角色 ref（沉浸剧本必填；必须在第一场 cast 中）
+- userCharacterAsPlayer: 可选布尔值。剧本里有人物名字恰为 {{USER}} 时，本次是否把 ta 设为我的角色：true 是 / false 否 / 省略则跟随用户档案（persona）的默认开关（默认关）。显式 playerCharacterRef 优先。
 - tags[], style, narratorTone, rules[], notes（作者笔记）
 - opening[]（可选，推荐）：第一场开场舞台块，按顺序 1–12 块，每块 kind + text（≤2000 字）：
   - {"kind":"narration","text":"旁白"}
@@ -53,6 +54,14 @@ export const AUTHORING_GUIDE = `# 幕间 Authoring Draft v1（写给外部 Agent
   - characters[].avatar：人物头像 / 立绘
   - chapters[].background：章幕背景（preset:<id> 或 data URL）
   - scenes[].background：场头背景（preset:<id> 或 data URL）；scenes[].ambient："" | fog | rain | drone
+
+## {{USER}} 占位符与人物预设（推荐）
+用户在想法里写了 {{USER}}，或说「有一个 {{USER}} 的角色」时：
+1. 先调用 living_stage_get_persona 读取用户档案（人物预设：name / personality / background / address / pronouns / catchphrase / petPeeves / playPreferences / autoPlayerCharacter）。返回的 missingFields 标出缺失字段；信息不全时先和用户商量（缺 name 必须问名字或请用户到幕间「设置 → 用户档案」填写，不要编造替代名；缺 personality / background 时问用户性格、背景、说话方式，用户不补充再用合理默认并说明）。
+2. 草案里人物 name 直接写 "{{USER}}"（文本里也可写 {{USER}}）：导入 / 更新时会用用户档案中的名字替换（大小写不敏感、容忍空白），之后不再随档案改名自动更新。不要写在 ref / draftId / 字段名里（会被校验拒绝）。替换后名字最多 20 字符，且不能与其他人物重名。
+3. 这个 {{USER}} 人物是主要人物（建议 tier: "lead"），其 profile.personality / speechStyle / description 参考用户档案（personality / address / pronouns / catchphrase / background / playPreferences）；**对 ta 隐瞒隐藏真相**：不要把它写进任何受限事实的 knownByRefs，不要在 intro / 公开简介 / 开场泄底；程序会给 warning 提醒但不静默改动。
+4. 是否设为「我的角色」交给用户：先看用户档案 autoPlayerCharacter 开关（默认关）并/或直接问用户「要把 {{USER}} 设为你的角色吗？」。用户要 → 草案显式写 playerCharacterRef（指向该人物 ref）；用户不要 → 写 userCharacterAsPlayer: false（会覆盖全局开关）；没表态则省略，导入时按全局开关。mode 不自动改：用户要代入玩（沉浸剧本）时再设 mode: "immersive" 并确保 playerCharacterRef 在第一场 cast。名字为 {{USER}} 的人物不在第一场 cast 时导入会自动加入并 warning。
+5. 校验 / 预览时可用 living_stage_validate_draft / living_stage_preview_draft 的可选参数 personaName（与 autoPlayerCharacter）看到替换后的名字与我的角色效果；实际替换在 living_stage_import_draft / update 时按当时档案执行。缺 persona.name 时导入会直接报错、不写库。
 
 ## 校验规则（常见错误）
 - 未知字段会被拒绝（拼写错误直接报错）；引用必须存在且 ref 各自命名空间内唯一。

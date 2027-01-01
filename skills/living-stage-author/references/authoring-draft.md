@@ -19,6 +19,7 @@ Authoring Draft 是一个 JSON 对象，描述一本尚未导入的幕间剧本�
 | `cover` | string | 否 | `""` | 首页封面图：`data:image/(png\|jpeg\|webp\|gif);base64,…`，解码后 ≤2MB；不支持外链 / SVG / 本地路径 |
 | `mode` | `"director"` \| `"immersive"` | 否 | `"director"` | 导演剧本 / 沉浸剧本 |
 | `playerCharacterRef` | ref \| null | 否 | `null` | 我的角色（人物 ref）。沉浸剧本必填；设置后该角色**必须在第一场 `cast` 中** |
+| `userCharacterAsPlayer` | boolean \| null | 否 | `null` | 剧本里有人物名字恰为 `{{USER}}` 时，本次是否把 ta 设为我的角色：`true` 是 / `false` 否 / 省略（`null`）跟随用户档案的 `autoPlayerCharacter` 开关（默认关）；显式 `playerCharacterRef` 优先 |
 | `tags` | string[] | 否 | `[]` | ≤20 条，每条 ≤40 字符 |
 | `style` | string | 否 | `""` | 演出风格（主演出提示词），≤2000 字符 |
 | `narratorTone` | string | 否 | `"第三人称"` | 旁白基调，≤300 字符 |
@@ -31,6 +32,15 @@ Authoring Draft 是一个 JSON 对象，描述一本尚未导入的幕间剧本�
 | `threads` | Thread[] | 否 | `[]` | ≤40 条线索 |
 | `facts` | Fact[] | 否 | `[]` | ≤80 条事实 |
 | `opening` | OpeningBlock[] | 否 | `[]` | 第一场开场舞台块，≤12 块；导入后成为第一回合（无状态事件），玩家可编辑 |
+
+## `{{USER}}` 占位符与用户档案
+
+- 文本字段与人物 `name` 可以写 `{{USER}}`（大小写不敏感、容忍空白）；导入 / 更新时用用户档案（persona）的 `name` 替换并固定，之后改档案名不会自动更新。替换后名字最多 20 字符，不能与其他人物重名。
+- `ref` / `draftId` / 字段名（含 `profile` 对象键）里写 `{{USER}}` 不替换，校验直接拒绝。
+- 人物名恰为 `{{USER}}`：最多一位；默认是主要人物（建议 `tier: "lead"`），**对 ta 隐瞒隐藏真相**（不要写进受限事实的 `knownByRefs`；程序警告但不自动改）。导入时若不在第一场 `cast` 会自动加入并 warning。
+- 是否设为「我的角色」：显式 `playerCharacterRef` 优先；否则看 `userCharacterAsPlayer`；再否则跟随用户档案 `autoPlayerCharacter` 开关（默认关）。`mode` 不自动变（用户要代入玩才设 `immersive`）。
+- 写含 `{{USER}}` 的剧本前先调 `living_stage_get_persona` 读取 `name / personality / background / address / pronouns / catchphrase / petPeeves / playPreferences / autoPlayerCharacter`；信息不全（尤其缺 `name`）先和用户商量，不要编造名字。缺 `name` 时导入会报错且不写库。
+- 校验 / 预览工具可传可选 `personaName`、`autoPlayerCharacter` 预览替换后的结果。
 
 ## Opening（顶层 `opening[]`，第一场开场，可选、推荐）
 
