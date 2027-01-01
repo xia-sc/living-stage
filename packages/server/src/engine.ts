@@ -62,12 +62,14 @@ function sumUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUs
   const addOptional = (x?: number, y?: number): number | undefined => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
   const cached = addOptional(a.cachedTokens, b.cachedTokens);
   const cacheWrite = addOptional(a.cacheWriteTokens, b.cacheWriteTokens);
+  const reasoning = addOptional(a.reasoningTokens, b.reasoningTokens);
   return {
     promptTokens: a.promptTokens + b.promptTokens,
     completionTokens: a.completionTokens + b.completionTokens,
     totalTokens: a.totalTokens + b.totalTokens,
     ...(cached !== undefined ? { cachedTokens: cached } : {}),
     ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
+    ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
   };
 }
 

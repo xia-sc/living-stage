@@ -15,7 +15,7 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
     if (!d) {
       d = createProviderDriver({
         protocol: p.protocol, baseUrl: p.baseUrl, apiKey: p.apiKey,
-        maxTokens: config.maxTokens, reasoning: config.reasoning,
+        maxTokens: config.maxTokens, reasoning: p.reasoningMode === "off" ? "" : config.reasoning,
       });
       drivers.set(key, d);
     }
@@ -40,12 +40,15 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
     try {
       const { provider, model } = resolveTask(call.task, call.modelOverride);
       baseLog.providerId = provider.id; baseLog.protocol = provider.protocol; baseLog.model = model;
+      const sentReasoning = provider.reasoningMode === "off" ? "" : config.reasoning;
+      baseLog.reasoning = sentReasoning || null;
+      baseLog.reasoningMode = provider.reasoningMode === "off" ? "off" : "auto";
       const driver = driverFor(provider);
       const temperature = call.task === "stage" ? (Number.isFinite(config.temperature) ? config.temperature : call.temperature) : call.temperature;
       const req = {
         model, messages: call.messages, temperature,
         maxTokens: config.maxTokens > 0 ? config.maxTokens : undefined,
-        reasoning: config.reasoning || undefined,
+        reasoning: sentReasoning || undefined,
         signal: call.signal, timeoutMs: call.timeoutMs,
         jsonMode: call.expectJson === true && !!provider.jsonMode,
       };
@@ -56,7 +59,7 @@ export function multiProviderAdapter(config: ResolvedModelConfig): LLMAdapter {
       logEvent("llm_call", {
         ...baseLog, ok: true, durationMs: Date.now() - startedAt,
         promptTokens: u?.promptTokens, completionTokens: u?.completionTokens, totalTokens: u?.totalTokens,
-        cachedTokens: u?.cachedTokens, cacheWriteTokens: u?.cacheWriteTokens,
+        cachedTokens: u?.cachedTokens, cacheWriteTokens: u?.cacheWriteTokens, reasoningTokens: u?.reasoningTokens,
         cacheHitRatio: cacheHitRatio(u?.promptTokens, u?.cachedTokens),
         jsonMode: call.expectJson === true && !!provider.jsonMode,
       });

@@ -10,7 +10,7 @@ import type { ModelAssignment, ModelAssignments, ProviderProtocol, ProviderSetti
 import { DEFAULT_BUDGET, MAX_CONTEXT_BUDGET, MIN_CONTEXT_BUDGET, budgetForTotal, type Budget } from "../../engine/src/context.ts";
 
 export const DEFAULT_PROVIDER_ID = "openai-compatible";
-const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible", "anthropic", "gemini"];
+const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible", "openai-responses", "anthropic", "gemini"];
 const PROVIDER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 export interface ModelSettings extends ResolvedModelConfig {
@@ -18,7 +18,7 @@ export interface ModelSettings extends ResolvedModelConfig {
   contextBudget: number;
 }
 export interface PublicProviderSettings {
-  id: string; label: string; protocol: ProviderProtocol; baseUrl: string; defaultModels?: string[]; jsonMode?: boolean; hasApiKey: boolean;
+  id: string; label: string; protocol: ProviderProtocol; baseUrl: string; defaultModels?: string[]; jsonMode?: boolean; reasoningMode?: "auto" | "off"; hasApiKey: boolean;
 }
 export interface PublicModelSettings {
   baseUrl: string; stageModel: string; scribeModel: string; summaryModel: string;
@@ -66,11 +66,13 @@ function providerEnvKey(providerId: string, suffix: "BASE_URL" | "API_KEY"): str
   if (providerId === DEFAULT_PROVIDER_ID) return suffix;
   if (providerId === "anthropic") return "ANTHROPIC_" + suffix;
   if (providerId === "gemini") return "GEMINI_" + suffix;
+  if (providerId === "openai-responses") return "OPENAI_RESPONSES_" + suffix;
   return "LIVING_STAGE_PROVIDER_" + providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_" + suffix;
 }
 function defaultBaseUrlForProtocol(protocol: ProviderProtocol): string {
   if (protocol === "anthropic") return "https://api.anthropic.com";
   if (protocol === "gemini") return "https://generativelanguage.googleapis.com";
+  if (protocol === "openai-responses") return "https://api.openai.com/v1";
   return LEGACY_DEFAULTS.baseUrl;
 }
 function normalizeBaseUrl(raw: unknown, field = "baseUrl"): string {
@@ -121,6 +123,7 @@ function normalizeProviders(raw: unknown): ProviderSettings[] {
       baseUrl: normalizeBaseUrl(o.baseUrl, "provider " + id + " baseUrl"),
       ...(defaultModels ? { defaultModels } : {}),
       ...(o.jsonMode === true ? { jsonMode: true } : {}),
+      ...(o.reasoningMode === "off" ? { reasoningMode: "off" as const } : {}),
     });
   }
   return out;
@@ -171,7 +174,7 @@ function validateContextBudget(raw: unknown): number {
   return Math.round(n);
 }
 function providerStored(p: ProviderSettings): ProviderSettings {
-  return { id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), ...(p.jsonMode ? { jsonMode: true } : {}) };
+  return { id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), ...(p.jsonMode ? { jsonMode: true } : {}), ...(p.reasoningMode === "off" ? { reasoningMode: "off" as const } : {}) };
 }
 function stripKey(p: ResolvedProviderSettings): ProviderSettings { return providerStored(p); }
 function defaultProviderFromEnv(env: Record<string, string>): ProviderSettings {
@@ -201,7 +204,7 @@ function resolveFromStored(repo: Repo, env: Record<string, string>): ModelSettin
       let baseUrl: string;
       try { baseUrl = normalizeBaseUrl(rawBase || fallbackBase, "provider " + id + " baseUrl"); } catch { baseUrl = normalizeBaseUrl(fallbackBase, "provider " + id + " baseUrl"); }
       const defaultModels = normalizeDefaultModels(o.defaultModels);
-      return { id, label, protocol, baseUrl, ...(defaultModels ? { defaultModels } : {}), ...(o.jsonMode === true ? { jsonMode: true } : {}) };
+      return { id, label, protocol, baseUrl, ...(defaultModels ? { defaultModels } : {}), ...(o.jsonMode === true ? { jsonMode: true } : {}), ...(o.reasoningMode === "off" ? { reasoningMode: "off" as const } : {}) };
     }).filter(p => p.id);
     if (!providersStored.length) providersStored = [defaultProviderFromEnv(env)];
     const rawAssign = (raw.assignments && typeof raw.assignments === "object" && !Array.isArray(raw.assignments)) ? raw.assignments as Record<string, unknown> : {};
@@ -291,6 +294,7 @@ export function publicSettings(s: ModelSettings): PublicModelSettings {
     providers: s.providers.map(p => ({
       id: p.id, label: p.label, protocol: p.protocol, baseUrl: p.baseUrl, hasApiKey: !!p.apiKey,
       ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), jsonMode: !!p.jsonMode,
+      reasoningMode: p.reasoningMode === "off" ? "off" : "auto",
     })),
     assignments: JSON.parse(JSON.stringify(s.assignments)) as ModelAssignments,
   };

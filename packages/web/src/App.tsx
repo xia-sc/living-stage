@@ -280,7 +280,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
     api.getSettings().then((s: ModelSettingsPublic) => {
       const ps: PublicProviderSettings[] = s.providers && s.providers.length
         ? s.providers
-        : [{ id: "openai-compatible", label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl: s.baseUrl, hasApiKey: s.hasApiKey, jsonMode: false }];
+        : [{ id: "openai-compatible", label: "OpenAI 兼容", protocol: "openai-compatible", baseUrl: s.baseUrl, hasApiKey: s.hasApiKey, jsonMode: false, reasoningMode: "auto" }];
       const firstId = ps[0]!.id;
       setProviders(ps);
       setActiveProviderId(s.activeProviderId || firstId);
@@ -320,16 +320,16 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   function updateProvider(id: string, patch: Partial<PublicProviderSettings>) {
     setProviders(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p));
   }
-  function addProvider(protocol: "openai-compatible" | "anthropic" | "gemini" = "openai-compatible") {
-    const baseId = protocol === "anthropic" ? "anthropic" : protocol === "gemini" ? "gemini" : "custom";
-    const baseLabel = protocol === "anthropic" ? __t("Anthropic") : protocol === "gemini" ? __t("Google Gemini") : __t("自定义网关");
-    const baseUrl = protocol === "anthropic" ? "https://api.anthropic.com" : protocol === "gemini" ? "https://generativelanguage.googleapis.com" : "http://127.0.0.1:8000/v1";
+  function addProvider(protocol: "openai-compatible" | "openai-responses" | "anthropic" | "gemini" = "openai-compatible") {
+    const baseId = protocol === "anthropic" ? "anthropic" : protocol === "gemini" ? "gemini" : protocol === "openai-responses" ? "openai-responses" : "custom";
+    const baseLabel = protocol === "anthropic" ? __t("Anthropic") : protocol === "gemini" ? __t("Google Gemini") : protocol === "openai-responses" ? __t("OpenAI Responses") : __t("自定义网关");
+    const baseUrl = protocol === "anthropic" ? "https://api.anthropic.com" : protocol === "gemini" ? "https://generativelanguage.googleapis.com" : protocol === "openai-responses" ? "https://api.openai.com/v1" : "http://127.0.0.1:8000/v1";
     setProviders(prev => {
       let n = 1;
       let id = baseId === "custom" ? "custom-" + n : baseId;
       while (prev.some(p => p.id === id)) { n++; id = baseId === "custom" ? "custom-" + n : baseId + "-" + n; }
       const label = baseId === "custom" ? baseLabel + " " + n : (n > 1 ? baseLabel + " " + n : baseLabel);
-      return [...prev, { id, label, protocol, baseUrl, hasApiKey: false, jsonMode: false }];
+      return [...prev, { id, label, protocol, baseUrl, hasApiKey: false, jsonMode: false, reasoningMode: "auto" }];
     });
   }
   function removeProvider(id: string) {
@@ -384,7 +384,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       if (assignments.workshop) cleanAssignments.workshop = { providerId: assignments.workshop.providerId, model: assignments.workshop.model.trim() };
       const patch: Record<string, unknown> = {
         version: 2, activeProviderId,
-        providers: providers.map(p => ({ id: p.id, label: p.label.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), jsonMode: !!p.jsonMode })),
+        providers: providers.map(p => ({ id: p.id, label: p.label.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(p.defaultModels ? { defaultModels: p.defaultModels } : {}), jsonMode: !!p.jsonMode, reasoningMode: p.reasoningMode === "off" ? "off" : "auto" })),
         assignments: cleanAssignments, maxTokens, reasoning, contextBudget,
         ...(Object.keys(providerApiKeys).length ? { providerApiKeys } : {}),
       };
@@ -468,7 +468,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
           {error ? <div className="error-banner" role="alert">{error}</div> : null}
           <div className="field"><span className="flabel">{__t("供应商")}</span>
-            <div className="help">{__t("可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
+            <div className="help">{__t("可配置多个 OpenAI 兼容网关、OpenAI Responses、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
             {providers.map(p => (
               <div className="provider-card" key={p.id}>
                 <div className="provider-head">
@@ -478,7 +478,8 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                 <div className="tier-row"><span className="tier-name">{__t("名称")}</span><input className="input" aria-label={__t("供应商名称")} value={p.label} onChange={e => updateProvider(p.id, { label: e.target.value })} /></div>
                 <div className="tier-row"><span className="tier-name">{__t("网关地址")}</span><input className="input" type="url" aria-label={__t("供应商网关地址")} value={p.baseUrl} spellCheck={false} autoComplete="off" onChange={e => updateProvider(p.id, { baseUrl: e.target.value })} /></div>
                 <div className="tier-row"><span className="tier-name">{__t("API 密钥")}</span><input className="input" type="password" aria-label={__t("供应商 API 密钥")} value={providerKeys[p.id] || ""} autoComplete="off" placeholder={p.hasApiKey ? __t("已保存（留空则保持不变；不回显）") : __t("未设置（来自 .env.local 或在此输入）")} onChange={e => setProviderKeys(k => ({ ...k, [p.id]: e.target.value }))} /></div>
-                <label className="check-row"><input type="checkbox" checked={!!p.jsonMode} onChange={e => updateProvider(p.id, { jsonMode: e.target.checked })} aria-label={__t("JSON 模式")} /><span>{__t("JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持")}</span></label>
+                <label className="check-row"><input type="checkbox" checked={!!p.jsonMode} onChange={e => updateProvider(p.id, { jsonMode: e.target.checked })} aria-label={__t("JSON 模式")} /><span>{__t("JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / text.format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持")}</span></label>
+                <label className="check-row"><input type="checkbox" checked={p.reasoningMode !== "off"} onChange={e => updateProvider(p.id, { reasoningMode: e.target.checked ? "auto" : "off" })} aria-label={__t("发送推理参数")} /><span>{__t("发送推理参数（关闭 = 不发送 reasoning_effort / thinking 字段；网关不支持时可关）")}</span></label>
                 <div className="provider-actions">
                   <button className="btn sm" type="button" disabled={testingProvider === p.id} onClick={() => void test(p)}>{testingProvider === p.id ? __t("测试中…") : __t("测试连接")}</button>
                   {testResults[p.id] ? <span className={"test-inline" + (testResults[p.id]!.ok ? " ok" : " fail")}>{testResults[p.id]!.ok ? __t("已连接 · ") + testResults[p.id]!.models.length + __t(" 个模型 · ") + testResults[p.id]!.latencyMs + " ms" : __t("连接失败：") + testResults[p.id]!.message}</span> : null}
@@ -487,10 +488,11 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
             ))}
             <div style={{ marginTop: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
               <button className="btn sm" type="button" onClick={() => addProvider("openai-compatible")}>{__t("新增供应商")}</button>
+              <button className="btn sm" type="button" onClick={() => addProvider("openai-responses")}>{__t("新增 Responses 供应商")}</button>
               <button className="btn sm" type="button" onClick={() => addProvider("anthropic")}>{__t("新增 Anthropic 供应商")}</button>
               <button className="btn sm" type="button" onClick={() => addProvider("gemini")}>{__t("新增 Gemini 供应商")}</button>
             </div>
-            <div className="help">{__t("密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY）。")}</div>
+            <div className="help">{__t("密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY；OpenAI Responses 可用 OPENAI_RESPONSES_API_KEY）。")}</div>
             <div className="help">{__t("Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("模型档位")}</span>
@@ -516,8 +518,8 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           </div>
           <div className="field"><span className="flabel">{__t("成本与输出限制")}</span>
             <div className="tier-row"><span className="tier-name">max_tokens<small>{__t("0 = 不传（由模型决定）")}</small></span><input className="input" type="number" min={0} step={64} aria-label={__t("输出 token 上限")} value={maxTokens} onChange={(e) => setMaxTokens(Math.max(0, Number(e.target.value) || 0))} /></div>
-            <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（reasoning_effort）")}</small></span><SelectCombo ariaLabel={__t("推理强度")} value={reasoning} options={[{ value: "", label: __t("默认（不传）") }, { value: "low", label: "low" }, { value: "medium", label: "medium" }, { value: "high", label: "high" }]} onChange={(v) => setReasoning(v)} /></div>
-            <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。")}</div></div>
+            <div className="tier-row"><span className="tier-name">reasoning<small>{__t("推理强度（按协议映射）")}</small></span><SelectCombo ariaLabel={__t("推理强度")} value={reasoning} options={[{ value: "", label: __t("默认（不传）") }, { value: "low", label: "low" }, { value: "medium", label: "medium" }, { value: "high", label: "high" }]} onChange={(v) => setReasoning(v)} /></div>
+            <div className="help">{__t("主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。按供应商协议映射：OpenAI 兼容 reasoning_effort、Anthropic extended thinking、Gemini thinkingConfig；会提高延迟与费用，推理 token 占用输出预算；不支持时留默认或关闭该供应商的「发送推理参数」。")}</div></div>
           <div className="field"><span className="flabel">{__t("上下文预算")}</span>
             <div className="tier-row model-assign">
               <span className="tier-name">{__t("档位")}</span>

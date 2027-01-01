@@ -4,6 +4,9 @@ import { MAX_LLM_CONTENT_CHARS, createAbortContext, fetchAbortError, httpErrorFr
 
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MAX_TOKENS = 8192;
+/** reasoning 档位 → extended thinking budget_tokens；启用 thinking 时需要 max_tokens > budget_tokens，留出至少 1024 给正文。 */
+const THINKING_BUDGETS: Record<string, number> = { low: 1024, medium: 4096, high: 8192 };
+const MIN_OUTPUT_HEADROOM = 1024;
 
 function apiRoot(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
@@ -20,14 +23,19 @@ function buildBody(req: ProviderChatRequest, stream: boolean): Record<string, un
     else messages.push({ role, content: m.content });
   }
   if (!messages.length) messages.push({ role: "user", content: "Please continue according to the instructions." });
-  const maxTokens = typeof req.maxTokens === "number" && Number.isFinite(req.maxTokens) && req.maxTokens > 0 ? Math.floor(req.maxTokens) : DEFAULT_MAX_TOKENS;
+  const configuredMax = typeof req.maxTokens === "number" && Number.isFinite(req.maxTokens) && req.maxTokens > 0 ? Math.floor(req.maxTokens) : DEFAULT_MAX_TOKENS;
   const temperature = Number.isFinite(req.temperature) ? Math.max(0, Math.min(1, req.temperature)) : 0.8;
+  const reasoning = typeof req.reasoning === "string" ? req.reasoning.trim().toLowerCase() : "";
+  const budgetTokens = THINKING_BUDGETS[reasoning];
+  // 启用 extended thinking 时：temperature 必须省略（默认 1），max_tokens 必须大于 budget_tokens。
+  const maxTokens = budgetTokens ? Math.max(configuredMax, budgetTokens + MIN_OUTPUT_HEADROOM) : configuredMax;
   return {
     model: req.model,
     max_tokens: maxTokens,
-    temperature,
+    ...(budgetTokens ? {} : { temperature }),
     messages,
     ...(systemParts.length ? { system: systemParts.join("\n\n") } : {}),
+    ...(budgetTokens ? { thinking: { type: "enabled", budget_tokens: budgetTokens } } : {}),
     ...(stream ? { stream: true } : {}),
   };
 }

@@ -7,7 +7,7 @@
 - Purpose / 用途：UI language option (`中文` / `English`); every UI label, button, hint, aria-label, frontend quick direction / performance template and import parse error goes through `__t(msgid, vars?)`.
 - Scope / 范围与边界：UI copy only. User data (script / character / scene names and content), AI generated prose and backend API error messages are not translated. Brand `幕` / `幕间` stays as-is in English UI (subtitle Living Stage); language names `中文` / `English` are fixed.
 - Placeholders / 占位符：`{0}`, `{1}`, `{2}` are positional parameters (`__t(key, [a, b])`); English keeps the same numbered placeholders. Fragments (e.g. `'已导入 '`, `' · 设定条目 '`, `' 条'`) keep leading / trailing spaces and colon spacing for value concatenation.
-- Stats / 统计：1385 entries; tested by `tests/m3-i18n.test.mts` (placeholder equality, no untranslated Chinese, full literal key coverage, manual constant coverage, runtime language switch and interpolation).
+- Stats / 统计：1505 entries; tested by `tests/m3-i18n.test.mts` (placeholder equality, no untranslated Chinese, full literal key coverage, manual constant coverage, runtime language switch and interpolation).
 
 | # | 中文（msgid） | English |
 | --- | --- | --- |
@@ -699,7 +699,7 @@
 | 687 | 推进时间 | Advance time |
 | 688 | 推进时间：让场景自然过渡，写出环境的细微变化。 | Advance time: let the scene transition naturally and show subtle changes in the environment. |
 | 689 | 推理强度 | Reasoning effort |
-| 690 | 推理强度（reasoning_effort） | Reasoning effort (reasoning_effort) |
+| 690 | 推理强度（按协议映射） | Reasoning effort (mapped per protocol) |
 | 691 | 网关地址 | Gateway URL |
 | 692 | 未结线索 | Open threads |
 | 693 | 未开场 | Not started |
@@ -958,7 +958,7 @@
 | 946 | 主线 | Main |
 | 947 | 主演 | Lead |
 | 948 | 主演出 | Main performance |
-| 949 | 主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。部分供应商不支持 reasoning_effort 时请留默认；推理模型 max_tokens 过小可能被 reasoning 吃光。 | Shared limits for main performance / script supervisor / summary; if max_tokens ≤ 0 or reasoning is blank, that field isn't sent. If a provider doesn't support reasoning_effort, leave it at default; on reasoning models, too-small max_tokens may be consumed entirely by reasoning. |
+| 949 | 主演出 / 场记 / 摘要共用限制；max_tokens ≤ 0 或 reasoning 留空时不发送对应字段。按供应商协议映射：OpenAI 兼容 reasoning_effort、Anthropic extended thinking、Gemini thinkingConfig；会提高延迟与费用，推理 token 占用输出预算；不支持时留默认或关闭该供应商的「发送推理参数」。 | Shared limits for main performance / script supervisor / summary; if max_tokens ≤ 0 or reasoning is blank, that field isn't sent. Mapped per provider protocol: OpenAI-compatible reasoning_effort, Anthropic extended thinking, Gemini thinkingConfig; it increases latency and cost and reasoning tokens consume the output budget; if unsupported, leave it at default or turn off "Send reasoning params" for that provider. |
 | 950 | 主演出流式草稿 · 整段 JSON 校验通过前不入库 | Lead streaming draft · Not saved until the full JSON validates |
 | 951 | 主演出流式生成中… | Streaming main performance… |
 | 952 | 主演出模型 | Main performance model |
@@ -1411,7 +1411,7 @@
 | 1404 | 供应商网关地址 | Provider gateway URL |
 | 1405 | 供应商 API 密钥 | Provider API key |
 | 1406 | 新增供应商 | Add provider |
-| 1407 | 密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY）。 | Keys entered here live only in this session's memory; for persistence write them to .env.local or environment variables (custom providers use LIVING_STAGE_PROVIDER_<ID>_API_KEY). |
+| 1407 | 密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY；OpenAI Responses 可用 OPENAI_RESPONSES_API_KEY）。 | Keys are only written to this session's memory; for persistence write them to .env.local or environment variables (custom providers use LIVING_STAGE_PROVIDER_<ID>_API_KEY; OpenAI Responses can use OPENAI_RESPONSES_API_KEY). |
 | 1408 | 任务供应商 | Task provider |
 | 1409 | 任务模型 | Task model |
 | 1410 | 工坊（可选） | Workshop (optional) |
@@ -1425,7 +1425,7 @@
 | 1423 | 新增 Gemini 供应商 | Add Gemini provider |
 | 1425 | Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。 | Anthropic / Gemini providers can use ANTHROPIC_API_KEY / GEMINI_API_KEY; the protocol is determined by the provider type. |
 | 1430 | JSON 模式 | JSON mode |
-| 1431 | JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持 | JSON mode (experimental): adds response_format / responseMimeType to JSON-expecting calls; ignored for Anthropic; does not replace validation and some gateways may not support it |
+| 1431 | JSON 模式（实验性）：对需要 JSON 的调用附加 response_format / text.format / responseMimeType；Anthropic 忽略；不替代校验，部分网关可能不支持 | JSON mode (experimental): adds response_format / text.format / responseMimeType to JSON-expecting calls; ignored for Anthropic; does not replace validation and some gateways may not support it |
 | 1440 | GitHub 仓库 | GitHub repository |
 | 1441 | 上下文预算 | Context budget |
 | 1442 | 档位 | Preset |
@@ -1456,7 +1456,7 @@
 | 1467 | 建议与评审 | Suggestions & review |
 | 1468 | 场末 / 章末 / 前情压缩 | Scene / chapter / memory compression |
 | 1469 | 行动建议 / 收尾 / 评审 / 草案 | Suggestions / wrap / review / drafts |
-| 1470 | 可配置多个 OpenAI 兼容网关、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。 | Configure multiple OpenAI-compatible gateways, Anthropic and Gemini providers; stage / scribe / story summary / suggestions & review / workshop tasks can each pick a provider and model. API keys stay in local environment variables or session memory only and are never written to the database. |
+| 1470 | 可配置多个 OpenAI 兼容网关、OpenAI Responses、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。 | Configure multiple OpenAI-compatible gateways, OpenAI Responses, Anthropic and Gemini providers; assign provider and model separately for stage / script supervisor / story summary / suggestions & review / workshop tasks. Keys stay in local environment variables or this session's memory and are never written to the database. |
 | 1471 | 剧情摘要档位用于场末 / 章末摘要与前情压缩；建议与评审档位用于行动建议、收尾建议、导演草案与评审；工坊未单独指定时跟随剧情摘要。 | The story summary tier handles scene/chapter summaries and scene-memory compression; the suggestions & review tier handles action suggestions, wrap hints, director drafts and review; workshop falls back to story summary when not assigned separately. |
 | 1472 | 启用本剧行动建议 | Enable action suggestions for this script |
 | 1473 | 关闭后本剧本每轮结束不再请求或显示「轮到你了 · 行动建议」；设置里的全局行动建议开关仍然有效；不影响已有回合与历史数据。 | When off, this script will no longer request or show 'Your turn · action suggestions' after each turn; the global suggestions toggle in Settings still applies; existing turns and history are unaffected. |
@@ -1470,3 +1470,7 @@
 | 1481 | 已开启本剧本的行动建议 | Action suggestions enabled for this script |
 | 1482 | 已关闭本剧本的行动建议 | Action suggestions disabled for this script |
 | 1483 | 切换行动建议失败： | Failed to toggle action suggestions:  |
+| 1484 | 发送推理参数 | Send reasoning params |
+| 1485 | 发送推理参数（关闭 = 不发送 reasoning_effort / thinking 字段；网关不支持时可关） | Send reasoning params (off = never send reasoning_effort / thinking fields; turn off if the gateway doesn't support them) |
+| 1486 | OpenAI Responses | OpenAI Responses |
+| 1487 | 新增 Responses 供应商 | Add Responses provider |

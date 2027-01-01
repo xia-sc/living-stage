@@ -69,14 +69,20 @@ export function toOpenAITokenUsage(raw: unknown): TokenUsage | undefined {
   if (writeRaw !== undefined) {
     const w = Number(writeRaw); if (Number.isFinite(w) && w >= 0) out.cacheWriteTokens = w;
   }
+  const cdetails = u.completion_tokens_details as Record<string, unknown> | undefined;
+  const reasoningRaw = cdetails && typeof cdetails === "object" ? cdetails.reasoning_tokens : u.reasoning_tokens;
+  if (reasoningRaw !== undefined) {
+    const rt = Number(reasoningRaw); if (Number.isFinite(rt) && rt >= 0) out.reasoningTokens = rt;
+  }
   return out;
 }
-export function makeUsage(promptTokens: number, completionTokens: number, totalTokens?: number, cachedTokens?: number, cacheWriteTokens?: number): TokenUsage | undefined {
+export function makeUsage(promptTokens: number, completionTokens: number, totalTokens?: number, cachedTokens?: number, cacheWriteTokens?: number, reasoningTokens?: number): TokenUsage | undefined {
   const p = Number(promptTokens), c = Number(completionTokens), t = Number(totalTokens ?? p + c);
   if (![p, c, t].every(Number.isFinite)) return undefined;
   const out: TokenUsage = { promptTokens: p, completionTokens: c, totalTokens: t };
   if (cachedTokens !== undefined && Number.isFinite(cachedTokens) && cachedTokens >= 0) out.cachedTokens = cachedTokens;
   if (cacheWriteTokens !== undefined && Number.isFinite(cacheWriteTokens) && cacheWriteTokens >= 0) out.cacheWriteTokens = cacheWriteTokens;
+  if (reasoningTokens !== undefined && Number.isFinite(reasoningTokens) && reasoningTokens >= 0) out.reasoningTokens = reasoningTokens;
   return out;
 }
 

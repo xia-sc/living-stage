@@ -2,6 +2,18 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2027-01-01 · 新增 OpenAI Responses API 协议（openai-responses）
+
+- 新增 `providers/responses.ts` 驱动：`POST /responses`（JSON + SSE 流式）与 `GET /models`；system/developer 消息合并为 `instructions`，其余走 `input`；`max_tokens` → `max_output_tokens`；`reasoning` → `reasoning.effort`（启用时省略 temperature）；JSON 模式 → `text.format:{type:"json_object"}`；只取 message 的 `output_text`（reasoning 项不进正文）；usage 解析 `input_tokens_details.cached_tokens` / `output_tokens_details.reasoning_tokens`。
+- 协议与设置：`ProviderProtocol` 新增 `openai-responses`，环境变量 `OPENAI_RESPONSES_BASE_URL` / `OPENAI_RESPONSES_API_KEY`（默认 `https://api.openai.com/v1`）；registry / 多供应商路由 / 连接测试 / `reasoningMode` / `jsonMode` 通用支持；设置弹层新增「新增 Responses 供应商」按钮；i18n / glossary / README / README.en 同步。
+- 测试：新增 `tests/provider-responses.test.mts`；`typecheck` / `npm test`（209 项）/ `build:web` 通过。
+
+## 2027-01-01 · reasoning / thinking 参数按供应商协议映射
+
+- 共享 `reasoning`（low / medium / high）不再只对 OpenAI 兼容生效：Anthropic 映射 `thinking: { type: "enabled", budget_tokens }`（1024 / 4096 / 8192；启用时省略 temperature，`max_tokens` 至少为 `budget_tokens + 1024`）；Gemini 映射 `generationConfig.thinkingConfig`（`thinkingBudget` 1024 / 4096 / 16384；`gemini-3*` 用 `thinkingLevel`，`includeThoughts: false`）；OpenAI 兼容继续 `reasoning_effort`。
+- 供应商设置新增 `reasoningMode?: "auto" | "off"`（默认 auto 不写入存储；off 时不发送任何 reasoning / thinking 字段），设置弹层供应商卡片新增「发送推理参数」复选框；`TokenUsage.reasoningTokens` 解析 OpenAI `completion_tokens_details.reasoning_tokens` 与 Gemini `thoughtsTokenCount` 并进入用量合并与 `llm_call` 日志（日志只记档位与数值，不记推理文本）。
+- 文案与文档：设置里「推理强度（reasoning_effort）」改为「推理强度（按协议映射）」并更新 help，同步 `i18n-en.ts`、`docs/i18n-glossary.md`、README / README.en；新增 `tests/provider-reasoning.test.mts`；`typecheck` / `npm test`（207 项）/ `build:web` 通过。
+
 ## 2027-01-01 · 设置面板的主题 / 连接方式按钮不再被拉宽
 
 - 现象：设置 → 界面与舞台 → 主题里的「纸页」按钮被拉得很宽，「夜幕」却很窄；外部 Agent 的连接方式两按钮同样错位。

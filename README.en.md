@@ -19,7 +19,7 @@
 - **Trustworthy world state**: a character's life/death status, injuries, location, mood, goals, inventory, relationships and known facts are projected from an **append-only event stream**. The model writes prose, but only deterministic-validated "scribe operations" can change the world.
 - **Long-term memory without losing state**: context compression only compresses old prose; **state cards, the event stream and open threads are never compressed**. No matter how long the story runs, it will not "forget" who is hurt, where someone is, or who holds the key.
 - **Local-first**: the UI (React + Vite) talks to a local Node service; data lives in local SQLite; images/avatars/backgrounds are stored as local data URLs. API keys are never written to the database or logs.
-- **Bring your own model**: connect any OpenAI-compatible gateway or model service through one interface. Supports OpenAI-compatible, Anthropic and Google Gemini native protocols; configure multiple providers and assign provider + model independently to stage / scribe / story summary / suggestions & review / workshop tasks, with streaming preview. Even without a real model, built-in demo and scripted adapters provide a complete experience.
+- **Bring your own model**: connect any OpenAI-compatible gateway or model service through one interface. Supports OpenAI-compatible, OpenAI Responses, Anthropic and Google Gemini native protocols; configure multiple providers and assign provider + model independently to stage / scribe / story summary / suggestions & review / workshop tasks, with streaming preview. Even without a real model, built-in demo and scripted adapters provide a complete experience.
 
 A script is a self-contained creation and play unit. It can be exported as a private `.lspkg` package for sharing, backup or migration.
 
@@ -172,7 +172,7 @@ LIVING_STAGE_REASONING=
 LIVING_STAGE_CONTEXT_BUDGET=3500
 ```
 
-You can also configure multiple OpenAI-compatible / Anthropic / Gemini providers, provider + model assignments for the stage / scribe / story summary / suggestions & review / workshop tasks, `max_tokens`, reasoning effort and per-provider connection tests under **Settings → Model & Gateway**. API keys entered in the UI apply only to the current process and are not written to the database; for persistence write them to `.env.local` or environment variables.
+You can also configure multiple OpenAI-compatible / OpenAI Responses / Anthropic / Gemini providers, provider + model assignments for the stage / scribe / story summary / suggestions & review / workshop tasks, `max_tokens`, protocol-mapped reasoning effort (can be turned off per provider) and per-provider connection tests under **Settings → Model & Gateway**. API keys entered in the UI apply only to the current process and are not written to the database; for persistence write them to `.env.local` or environment variables.
 
 > `BASE_URL` can point to any OpenAI-compatible endpoint, and `API_KEY` is its access key. Never commit real keys. `.env.local` and `data/` are ignored by `.gitignore`.
 
@@ -236,9 +236,10 @@ Benchmarks refuse network access by default and use in-memory SQLite, never writ
 | `BASE_URL` / `API_KEY` | Default OpenAI-compatible gateway URL and key |
 | `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY` | Anthropic provider URL (default `https://api.anthropic.com`) and key |
 | `GEMINI_BASE_URL` / `GEMINI_API_KEY` | Google Gemini provider URL (default `https://generativelanguage.googleapis.com`) and key |
+| `OPENAI_RESPONSES_BASE_URL` / `OPENAI_RESPONSES_API_KEY` | OpenAI Responses provider URL (default `https://api.openai.com/v1`) and key |
 | `LIVING_STAGE_PROVIDER_<ID>_API_KEY` | API key for other custom providers added in the UI (ID uppercased, non-alphanumerics → `_`); UI also supports session-only overrides |
 | `LIVING_STAGE_STAGE_MODEL` / `SCRIBE_MODEL` / `SUMMARY_MODEL` | Stage / scribe / summary model tiers |
-| `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | Output limit (≤0 omitted) and `reasoning_effort` (low / medium / high) |
+| `LIVING_STAGE_MAX_TOKENS` / `LIVING_STAGE_REASONING` | Output limit (≤0 omitted) and reasoning effort (low / medium / high; mapped per provider protocol to `reasoning_effort` / Responses `reasoning.effort` / Anthropic extended thinking / Gemini `thinkingConfig`, and can be turned off per provider) |
 | `LIVING_STAGE_CONTEXT_BUDGET` | Per-turn dynamic story context budget (default 3500; UI presets Compact 3500 / Standard 8000 / Long context 16000 / custom 1500–64000) |
 | `LIVING_STAGE_LOG` | Write structured JSONL runtime logs when starting the server (on by default; `0` / `off` disables; files under gitignored `data/logs/`, metadata and timings only, never prompts or keys) |
 | `LIVING_STAGE_LOG_DIR` | Runtime log directory (default `data/logs`) |

@@ -8,6 +8,7 @@ function apiRoot(baseUrl: string): string {
 function modelId(model: string): string {
   return String(model || "").trim().replace(/^models\//, "");
 }
+const GEMINI_THINKING_BUDGETS: Record<string, number> = { low: 1024, medium: 4096, high: 16384 };
 function buildBody(req: ProviderChatRequest): Record<string, unknown> {
   const systemParts: string[] = [];
   const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
@@ -24,6 +25,15 @@ function buildBody(req: ProviderChatRequest): Record<string, unknown> {
   };
   if (typeof req.maxTokens === "number" && Number.isFinite(req.maxTokens) && req.maxTokens > 0) generationConfig.maxOutputTokens = Math.floor(req.maxTokens);
   if (req.jsonMode) generationConfig.responseMimeType = "application/json";
+  const reasoning = typeof req.reasoning === "string" ? req.reasoning.trim().toLowerCase() : "";
+  const budget = GEMINI_THINKING_BUDGETS[reasoning];
+  if (budget) {
+    // Gemini 3 系列用 thinkingLevel（low/medium/high）；其余（2.5 等）用 thinkingBudget。
+    // 不返回 thought 正文，只把思考 token 计入 usage。
+    generationConfig.thinkingConfig = /^gemini-3(?:[.-]|$)/i.test(modelId(req.model))
+      ? { thinkingLevel: reasoning, includeThoughts: false }
+      : { thinkingBudget: budget, includeThoughts: false };
+  }
   return {
     contents,
     ...(systemParts.length ? { systemInstruction: { parts: [{ text: systemParts.join("\n\n") }] } } : {}),
@@ -37,7 +47,8 @@ function usageFrom(data: any): TokenUsage | undefined {
   const p = Number(u.promptTokenCount ?? 0); const c = Number(u.candidatesTokenCount ?? 0);
   const t = Number(u.totalTokenCount ?? p + c);
   const cached = u.cachedContentTokenCount !== undefined ? Number(u.cachedContentTokenCount) : undefined;
-  return makeUsage(p, c, t, Number.isFinite(cached) ? cached : undefined);
+  const reasoningRaw = u.thoughtsTokenCount !== undefined ? Number(u.thoughtsTokenCount) : undefined;
+  return makeUsage(p, c, t, Number.isFinite(cached) ? cached : undefined, undefined, reasoningRaw !== undefined && Number.isFinite(reasoningRaw) ? reasoningRaw : undefined);
 }
 
 /** 从候选内容提取正文：忽略 thought（思考）部分；遇到安全策略拦截抛出错误。 */

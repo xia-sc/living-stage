@@ -7,9 +7,13 @@ export interface TokenUsage {
   cachedTokens?: number;
   /** 写入缓存的输入 token（Anthropic cache_creation_input_tokens 等） */
   cacheWriteTokens?: number;
+  /** 推理 / 思考 token（OpenAI completion_tokens_details.reasoning_tokens / Responses output_tokens_details.reasoning_tokens / Gemini thoughtsTokenCount；Anthropic output_tokens 已含 thinking，不拆分） */
+  reasoningTokens?: number;
 }
 
-export type ProviderProtocol = "openai-compatible" | "anthropic" | "gemini";
+export type ProviderProtocol = "openai-compatible" | "openai-responses" | "anthropic" | "gemini";
+/** 推理参数发送策略：auto = 按协议映射共享 reasoning；off = 永不发送 reasoning / thinking 字段 */
+export type ProviderReasoningMode = "auto" | "off";
 
 export interface ProviderHttpConfig { baseUrl: string; apiKey: string; timeoutMs?: number; }
 
@@ -23,7 +27,7 @@ export interface ProviderChatRequest {
   reasoning?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
-  /** 可选：要求供应商返回 JSON（OpenAI response_format / Gemini responseMimeType）；不替代校验 */
+  /** 可选：要求供应商返回 JSON（OpenAI response_format 或 Responses text.format / Gemini responseMimeType）；不替代校验 */
   jsonMode?: boolean;
 }
 
@@ -44,6 +48,8 @@ export interface ProviderSettings {
   baseUrl: string;
   defaultModels?: string[];
   jsonMode?: boolean;
+  /** 省略 = auto；off = 该供应商不发送 reasoning / thinking 字段 */
+  reasoningMode?: ProviderReasoningMode;
 }
 export interface ResolvedProviderSettings extends ProviderSettings { apiKey: string }
 
