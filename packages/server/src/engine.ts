@@ -189,8 +189,8 @@ export class TurnRunner {
     // ---- M2 自动压缩：本场未覆盖回合超过窗口时，把较早回合增量压成前情摘要；失败回退旧的最近原文裁剪，不影响本轮 ----
     // 压缩窗口随 recent 预算放大（默认 recent=1200 → keep 8 / limit 12），并设上限避免超大预算触发过长压缩调用
     const recentScale = Math.max(1, effectiveBudget.recent / DEFAULT_BUDGET.recent);
-    const RECENT_KEEP = Math.min(48, Math.max(8, Math.round(8 * recentScale)));
-    const UNCOVERED_LIMIT = Math.min(72, Math.max(12, Math.round(12 * recentScale)));
+    const RECENT_KEEP = Math.min(200, Math.max(8, Math.round(8 * recentScale)));
+    const UNCOVERED_LIMIT = Math.min(300, Math.max(12, Math.round(12 * recentScale)));
     let memory = this.repo.getSceneMemory(scriptId, scene.id);
     const memTo0 = memory && memory.meta.toTurnId ? memory.meta.toTurnId : null;
     if (memory && memTo0 && !usableSceneTurns.some(t => t.id === memTo0)) memory = null;

@@ -1,6 +1,8 @@
 // 多段输入：一段 = 角色 / 动作环境 / 旁白 / 导演指令；合并为一个回合，提示词按身份标注；失败校验与往返保留。
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import type { Server } from "node:http";
 import { openDatabase, Repo, seedDemo, createApp, runtimeScriptedAdapter } from "../packages/server/src/index.ts";
 import type { LLMAdapter } from "../packages/server/src/llm.ts";
@@ -92,6 +94,17 @@ function captureAdapter(seen: StageRequest[], text = "雨幕里，米拉低头�
     async performScribe() { return { operations: [] }; },
   };
 }
+
+test("多段输入 ④ 重新生成弹窗：单段输入可「＋ 加一段」转多段，支持增删 / 上下移动 / 切回单段", () => {
+  const manage = fs.readFileSync(path.resolve(process.cwd(), "packages/web/src/manage.tsx"), "utf8");
+  const css = fs.readFileSync(path.resolve(process.cwd(), "packages/web/src/styles.css"), "utf8");
+  assert.ok(manage.includes("function openMulti()") && manage.includes("function addRegenPart()"), "重新生成弹窗可进入多段并加段");
+  assert.ok(manage.includes("function removeRegenPart") && manage.includes("function moveRegenPart"), "多段段可删除 / 上下移动");
+  assert.ok(manage.includes("function switchToSingle()"), "可切回单段");
+  assert.ok(manage.includes("onClick={openMulti}") && manage.includes("＋ 加一段"), "单段输入框提供＋加一段入口");
+  assert.ok(manage.includes("api.retryTurn(scriptId, turn.id, patch)") && manage.includes("parts: cleanParts!"), "提交时把多段 parts 传给重生成接口");
+  assert.ok(/\.regen-head\s*\{/.test(css) && /\.regen-parts \.seg-row\s*\{/.test(css), "弹窗多段布局样式");
+});
 
 test("多段输入 ③ HTTP：parts 合并为一个回合并落库 / 快照回读 / 重生成保留 / 包往返；非法输入 400", async () => {
   const { db, server, call, queue, scriptId } = await bootHttp();

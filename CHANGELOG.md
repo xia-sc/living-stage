@@ -2,6 +2,49 @@
 
 > 每个 bug / 审计修复在顶部记一条（现象 → 根因 → 修法）。1.0 之前允许破坏性变更。
 
+## 2027-01-01 · 上下文预算扩档：预设到 128k，自定义上限 100 万，压缩窗口同步放大
+
+- `MAX_CONTEXT_BUDGET` 64,000 → 1,000,000；`CONTEXT_BUDGET_PRESETS` 更新为 3500 / 8000 / 16000 / 32000 / 64000 / 128000（默认仍 3500）。
+- 设置 → 模型与网关 → 上下文预算：档位新增「加长上下文（32000）」「超长上下文（64000）」「128k 上下文（128000）」；自定义输入范围 1500–1000000；选择超过 64,000 token 时显示费用 / 首字延迟 / 模型窗口警告。i18n-en 同步。
+- 自动压缩窗口随预算放大上限从 keep 48 / limit 72 提升到 keep 200 / limit 300（默认 3500 与 8000 / 16000 档位阈值不变），避免大预算被旧上限截断。
+- `tests/context-budget.test.mts` 覆盖新档位分项缩放、100 万上限保存与校验；`typecheck` / `npm test`（213 通过）/ `build:web` 通过。
+
+## 2027-01-01 · 被模型档位使用的供应商不可删除
+
+- `SettingsModal.removeProvider` 新增占用检查：主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任一档位选中该供应商且模型非空时拒绝删除并 toast；对应供应商卡片「删除」按钮禁用并显示「使用中」及提示（需先把模型档位切换到其他供应商）。默认供应商仍不显示删除按钮。
+- `tests/provider-card.test.mts` 增补断言；`build:web` 已更新。
+
+## 2027-01-01 · 设置保存成功不再关闭弹层，只弹出成功提示
+
+- 设置弹层「模型与网关」的保存成功后移除 `onClose()`，弹层保持打开，底部弹出「模型配置已保存到本机」toast（popover 显示在原生 dialog 之上）；用户可继续编辑或手动关闭。用户档案页的「保存用户档案」同样保存后不关闭弹层，弹出「用户档案已保存…」提示。
+- `tests/provider-card.test.mts` 增补保存行为断言；`build:web` 已更新。
+
+## 2027-01-01 · 新增供应商改为统一入口：选择协议 + 选择启用模型
+
+- 不再用「新增供应商 / 新增 Responses / 新增 Anthropic / 新增 Gemini」四个按协议预定的按钮直接创建。
+- 设置 → 模型与网关只有一个「新增供应商」入口，展开创建表单：名称（可留空自动命名）、协议（OpenAI 兼容 / OpenAI Responses / Anthropic / Gemini，切换时联动默认网关地址）、网关地址、API 密钥、启用模型。
+- 启用模型：可「测试连接并获取模型」（使用临时 providerId 避免误用其他供应商密钥），模型以可勾选标签展示（首次获取默认全选），也可手动添加模型名；供应商卡片同样提供“启用模型”勾选区、手动添加与已选计数，测试新模型后不再覆盖已有勾选。
+- 模型档位下拉优先使用所选供应商的启用模型（defaultModels）；未启用任何模型时回退到测试连接结果 / 当前任务模型 / 手动输入。
+- 修正 `/api/settings/model/test` 协议白名单遗漏 `openai-responses`，创建表单与供应商卡片测试连接都可选择该协议。
+- i18n-en 同步；新增 `tests/provider-card.test.mts` 供应商创建断言；`typecheck` / `npm test`（213 通过）/ `build:web` 通过。
+
+## 2027-01-01 · 供应商卡片不再重复显示相同的 id / protocol
+
+- 现象：设置弹层默认供应商卡片头部出现两个相同的 `openai-compatible`。
+- 根因：卡片同时渲染 `<code>{p.id}</code>` 与 `<code>{p.protocol}</code>`；默认供应商 id 恰好等于 protocol（`openai-compatible`），自定义供应商两者不同则分别有意义。
+- 修法：仅在 `p.protocol !== p.id` 时渲染协议 badge，相同则只显示一个；新增 `tests/provider-card.test.mts`；`build:web` 已更新。
+
+## 2027-01-01 · 点击遮罩不再关闭对话框 / 抽屉，避免误触
+
+- 现象：所有对话框（设置、重新生成、分支回放、重新开始确认、工坊弹层等）与右侧抽屉（状态变化 / 上下文检查器 / 事件日志）在点击背后遮罩时会直接关闭，容易误触丢输入。
+- 修法：移除 App `Modal`、manage `Dlg` 与自定义 `.ws-overlay`（重新开始确认）的点击遮罩关闭逻辑；`onScrimClick` 在抽屉打开时不再关闭抽屉；原生 `<dialog>` 的 Esc（`onCancel`）与各弹层关闭按钮保持可用，手机导航/窄屏右栏遮罩行为不变。工坊弹层原本就无遮罩点击关闭，保持不动。新增 `tests/dialog-backdrop.test.mts`；`build:web` 已更新。
+
+## 2027-01-01 · 「重新生成上回合」弹窗支持多段输入
+
+- 重新生成弹窗的单段输入框右侧新增 **＋ 加一段**：点击后把当前输入 / 说者转为第一段，并自动补一个「动作 / 环境」段；之后与导演台一致支持段类型选择（在场角色 / 我、动作 / 环境、旁白、导演指令）、增删段、上下移动与「切回单段」。
+- 原回合已是多段输入时，弹窗直接以多段模式打开并保留分段；提交时把清理后的 `parts` 传给 `POST /turns/:id/retry`，一次重新生成仍只产生一个回合。切回单段后按首段类型恢复说者并将各段文本按行合并。
+- 复用导演台 `.seg-row` / `.seg-kind` / `.seg-text` 样式（`.seg-text` 提升为通用样式）；弹窗增加 `.regen-head` / `.regen-modal-foot` 布局与窄屏适配；i18n-en 同步；`tests/multi-input.test.mts` 增补回归；`build:web` 已更新。
+
 ## 2027-01-01 · 新增 OpenAI Responses API 协议（openai-responses）
 
 - 新增 `providers/responses.ts` 驱动：`POST /responses`（JSON + SSE 流式）与 `GET /models`；system/developer 消息合并为 `instructions`，其余走 `input`；`max_tokens` → `max_output_tokens`；`reasoning` → `reasoning.effort`（启用时省略 temperature）；JSON 模式 → `text.format:{type:"json_object"}`；只取 message 的 `output_text`（reasoning 项不进正文）；usage 解析 `input_tokens_details.cached_tokens` / `output_tokens_details.reasoning_tokens`。

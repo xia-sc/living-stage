@@ -11,8 +11,8 @@ import { SelectCombo } from "./select-combo.tsx";
 import { PERFORMANCE_TEMPLATES } from "./polish.ts";
 import type { BranchInfo, RunTurnResult, SceneSnapshot, ScriptListItem, ScriptSnapshot, StageBlock, TurnInputPartKind, TurnSnapshot } from "./types.ts";
 
-function Ico({ name, sm }: { name: string; sm?: boolean }) {
-  return <svg className={"icon" + (sm ? " sm" : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
+function Ico({ name, sm, className }: { name: string; sm?: boolean; className?: string }) {
+  return <svg className={"icon" + (sm ? " sm" : "") + (className ? " " + className : "")} aria-hidden="true"><use href={"#i-" + name} /></svg>;
 }
 
 function Dlg({ title, sub, wide, onClose, footer, children }: { title: string; sub?: string; wide?: boolean; onClose: () => void; footer?: ReactNode; children: ReactNode }) {
@@ -21,7 +21,7 @@ function Dlg({ title, sub, wide, onClose, footer, children }: { title: string; s
   useEffect(() => { const d = ref.current; if (!d) return; if (typeof d.showModal === "function" && !d.open) d.showModal(); return () => { if (d.open) d.close(); }; }, []);
   return (
     <dialog ref={ref} className={"modal" + (wide ? " wide" : "")} aria-labelledby={titleId}
-      onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <div className="modal-head"><div><h2 className="modal-title" id={titleId}>{title}</h2>{sub ? <p className="modal-sub">{sub}</p> : null}</div>
         <button className="iconbtn" type="button" aria-label={__t("关闭")} onClick={onClose}><Ico name="x" /></button></div>
       <div className="modal-body">{children}</div>
@@ -101,17 +101,20 @@ export function EndSceneModal({ scriptId, sceneId, sceneTitle, onClose, onDone, 
 
 export function RegenerateModal({ scriptId, turn, scene, characters, playerId, isPlayerView, onClose, onDone, showToast }: { scriptId: string; turn: TurnSnapshot; scene: SceneSnapshot | null; characters: { id: string; name: string }[]; playerId: string; isPlayerView: boolean; onClose: () => void; onDone: (result: RunTurnResult) => Promise<void> | void; showToast: (m: string) => void }) {
   const api = useApi();
-  type RegenPart = { kind: TurnInputPartKind; characterId?: string; text: string };
+  type RegenPart = { id: number; kind: TurnInputPartKind; characterId?: string; text: string };
+  const partSeq = useRef(0);
+  const makePart = (kind: TurnInputPartKind, characterId?: string, text = ""): RegenPart => ({ id: ++partSeq.current, kind, ...(kind === "character" ? { characterId: characterId || "" } : {}), text });
   const [input, setInput] = useState(turn.input); const [speaker, setSpeaker] = useState(turn.speaker); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const [parts, setParts] = useState<RegenPart[] | null>(() => turn.inputParts && turn.inputParts.length ? turn.inputParts.map(p => ({ ...p })) : null);
+  const [parts, setParts] = useState<RegenPart[] | null>(() => turn.inputParts && turn.inputParts.length ? turn.inputParts.map(p => makePart(p.kind, p.characterId, p.text)) : null);
   const nameOf = new Map(characters.map(c => [c.id, c.name]));
   const speakerLabel = (id: string) => id === "director" ? __t("导演指令") : id === "narrator" ? __t("旁白") : id === playerId ? __t("我 · ") + (nameOf.get(id) || id) : __t("扮演 ") + (nameOf.get(id) || id);
   const opts: { id: string; label: string }[] = [{ id: "director", label: __t("导演指令") }, { id: "narrator", label: __t("旁白") }, ...(scene?.cast || []).map(id => ({ id, label: speakerLabel(id) }))];
   // 当前回合说者若已不在本场 cast（已归档/召回/旧回合），补齐 option，避免下拉显示首项而 state 仍为旧说者。
   if (!opts.some(o => o.id === speaker)) opts.push({ id: speaker, label: speakerLabel(speaker) });
   const partValue = (p: RegenPart) => p.kind === "character" ? "character:" + (p.characterId || "") : p.kind;
+  const partCharFallback = playerId && nameOf.has(playerId) ? playerId : ((scene?.cast || []).find(id => id !== playerId) || (scene?.cast || [])[0] || "");
   const basePartOpts = [
-    ...(playerId && (scene?.cast || []).includes(playerId) ? [{ value: "character:" + playerId, label: __t("角色 · {0}（我）", [nameOf.get(playerId) || playerId]) }] : []),
+    ...(playerId && nameOf.has(playerId) ? [{ value: "character:" + playerId, label: __t("角色 · {0}（我）", [nameOf.get(playerId) || playerId]) }] : []),
     ...(scene?.cast || []).filter(id => id !== playerId).map(id => ({ value: "character:" + id, label: __t("角色 · {0}", [nameOf.get(id) || id]) })),
     { value: "action", label: __t("动作 / 环境") },
     { value: "narration", label: __t("旁白") },
@@ -122,11 +125,78 @@ export function RegenerateModal({ scriptId, turn, scene, characters, playerId, i
     if (p.kind === "character" && !basePartOpts.some(o => o.value === v)) return [{ value: v, label: __t("角色 · {0}", [nameOf.get(p.characterId || "") || p.characterId || "?"]) }, ...basePartOpts];
     return basePartOpts;
   };
-  function changeRegenPartType(index: number, value: string) {
+  const partGroup = (kind: TurnInputPartKind) => kind === "character" ? "char" : kind;
+  const partPlaceholder = (p: RegenPart) => {
+    if (p.kind === "character") {
+      const nm = nameOf.get(p.characterId || "") || p.characterId || "";
+      if (p.characterId === playerId) return __t("以 {0} 的身份说话或行动……（用户输入，AI 不会替 ta 接台词）", [nm]);
+      return __t("以 {0} 的身份说话或行动……", [nm]);
+    }
+    if (p.kind === "action") return __t("描写场上动作、环境、光线与氛围……");
+    if (p.kind === "narration") return __t("写一段希望入戏的旁白……");
+    return __t("给 AI 的演出要求；只作为指导，不会原样念进正文……");
+  };
+  function kindFromSpeaker(spk: string): { kind: TurnInputPartKind; characterId?: string } {
+    if (spk === "director") return { kind: "director" };
+    if (spk === "narrator") return { kind: "narration" };
+    return { kind: "character", characterId: spk };
+  }
+  function nextRegenKind(list: RegenPart[]): { kind: TurnInputPartKind; characterId?: string } {
+    if (!list.some(p => p.kind === "action")) return { kind: "action" };
+    if (!list.some(p => p.kind === "narration")) return { kind: "narration" };
+    if (!list.some(p => p.kind === "director")) return { kind: "director" };
+    if (partCharFallback) return { kind: "character", characterId: partCharFallback };
+    return { kind: "director" };
+  }
+  function focusRegenPart(id: number) { window.setTimeout(() => { const el = document.getElementById("regen-part-" + id) as HTMLTextAreaElement | null; if (el) el.focus(); }, 0); }
+  function openMulti() {
+    if (parts) return;
+    const base = kindFromSpeaker(speaker);
+    const first = makePart(base.kind, base.characterId, input.trim());
+    const next = nextRegenKind([first]);
+    const second = makePart(next.kind, next.characterId, "");
+    setParts([first, second]);
+    if (input.trim()) setInput("");
+    focusRegenPart(second.id);
+  }
+  function switchToSingle() {
+    if (!parts) return;
+    const first = parts.find(p => p.text.trim()) || parts[0];
+    setInput(parts.map(p => p.text.trim()).filter(Boolean).join("\n"));
+    if (first) {
+      if (first.kind === "director") setSpeaker("director");
+      else if (first.kind === "narration") setSpeaker("narrator");
+      else if (first.kind === "action") setSpeaker("director");
+      else setSpeaker(first.characterId || speaker);
+    }
+    setParts(null);
+  }
+  function addRegenPart() {
+    const list = parts || [];
+    const next = nextRegenKind(list);
+    const part = makePart(next.kind, next.characterId, "");
+    setParts([...list, part]);
+    focusRegenPart(part.id);
+  }
+  function removeRegenPart(id: number) {
+    const list = parts || [];
+    if (list.length <= 1) return;
+    setParts(list.filter(p => p.id !== id));
+  }
+  function moveRegenPart(id: number, dir: -1 | 1) {
+    setParts(prev => {
+      if (!prev) return prev;
+      const i = prev.findIndex(p => p.id === id); const j = i + dir;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = prev.slice(); const tmp = next[i]!; next[i] = next[j]!; next[j] = tmp;
+      return next;
+    });
+  }
+  function changeRegenPartType(id: number, value: string) {
     const isChar = value.startsWith("character:");
     const kind: TurnInputPartKind = isChar ? "character" : value === "action" || value === "narration" || value === "director" ? value : "director";
     const characterId = isChar ? value.slice("character:".length) : undefined;
-    setParts(prev => prev ? prev.map((p, i) => i === index ? { kind, ...(kind === "character" ? { characterId } : {}), text: p.text } : p) : prev);
+    setParts(prev => prev ? prev.map(p => p.id === id ? { id: p.id, kind, ...(kind === "character" ? { characterId } : {}), text: p.text } : p) : prev);
   }
   async function confirm() {
     const cleanParts = parts ? parts.map(p => ({ kind: p.kind, ...(p.kind === "character" ? { characterId: p.characterId || "" } : {}), text: p.text.trim() })).filter(p => p.text.length > 0) : null;
@@ -151,17 +221,39 @@ export function RegenerateModal({ scriptId, turn, scene, characters, playerId, i
       footer={<><button className="btn ghost" type="button" onClick={onClose}>{__t("取消")}</button><button className="btn primary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? __t("主演出与场记生成中…（约几十秒）") : __t("重新生成")}</button></>}>
       {error ? <div className="error-banner" role="alert">{error}</div> : null}
       {parts ? (
-        <div className="field"><span className="flabel">{__t("本轮输入 · 多段（可修改）")}</span>
-          <div className="regen-parts">{parts.map((p, idx) => (
-            <div className="regen-part-row" key={idx}>
-              <SelectCombo ariaLabel={__t("段类型")} value={partValue(p)} options={partOpts(p)} onChange={(v) => changeRegenPartType(idx, v)} />
-              <textarea className="input" aria-label={__t("段内容")} value={p.text} onChange={(e) => { const val = e.target.value; setParts(prev => prev ? prev.map((x, i) => i === idx ? { ...x, text: val } : x) : prev); }}></textarea>
-            </div>
-          ))}</div>
+        <div className="field">
+          <div className="regen-head">
+            <span className="flabel">{__t("本轮输入 · 多段（可修改）")}</span>
+            <button className="mini" type="button" disabled={busy} onClick={switchToSingle}>{__t("切回单段")}</button>
+          </div>
+          <div className="regen-parts" aria-label={__t("多段输入列表")}>
+            {parts.map((p, idx) => (
+              <div className="seg-row" data-group={partGroup(p.kind)} data-kind={p.kind} key={p.id}>
+                <SelectCombo className="seg-kind" ariaLabel={__t("段类型")} value={partValue(p)} options={partOpts(p)} onChange={(v) => changeRegenPartType(p.id, v)} disabled={busy} />
+                <textarea id={"regen-part-" + p.id} className="seg-text" rows={2} disabled={busy} aria-label={__t("段内容")} value={p.text} placeholder={partPlaceholder(p)}
+                  onChange={(e) => { const val = e.target.value; setParts(prev => prev ? prev.map(x => x.id === p.id ? { ...x, text: val } : x) : prev); }} />
+                <div className="seg-tools">
+                  <button className="seg-tool" type="button" disabled={busy || idx === 0} aria-label={__t("上移这一段")} title={__t("上移这一段")} onClick={() => moveRegenPart(p.id, -1)}><Ico name="chev" sm className="flip" /></button>
+                  <button className="seg-tool" type="button" disabled={busy || idx === parts.length - 1} aria-label={__t("下移这一段")} title={__t("下移这一段")} onClick={() => moveRegenPart(p.id, 1)}><Ico name="chev" sm /></button>
+                  <button className="seg-tool" type="button" disabled={busy || parts.length <= 1} aria-label={__t("删除这一段")} title={__t("删除这一段")} onClick={() => removeRegenPart(p.id)}><Ico name="x" sm /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="regen-modal-foot">
+            <button className="add-seg" type="button" disabled={busy} onClick={addRegenPart}>{__t("＋ 加一段")}</button>
+            <span className="multi-hint">{__t("每段单独选身份 · 可上下调整顺序")}</span>
+          </div>
         </div>
       ) : (
         <>
-          <div className="field"><label htmlFor="regen-input">{__t("本轮输入（可修改）")}</label><textarea id="regen-input" className="input" style={{ height: "86px", padding: "8px 10px", lineHeight: 1.6 }} value={input} onChange={(e) => setInput(e.target.value)}></textarea></div>
+          <div className="field">
+            <div className="regen-head">
+              <label htmlFor="regen-input">{__t("本轮输入（可修改）")}</label>
+              <button className="multi-open" type="button" disabled={busy} onClick={openMulti}>{__t("＋ 加一段")}</button>
+            </div>
+            <textarea id="regen-input" className="input" style={{ height: "86px", padding: "8px 10px", lineHeight: 1.6 }} value={input} onChange={(e) => setInput(e.target.value)}></textarea>
+          </div>
           <div className="field"><label htmlFor="regen-speaker">{__t("说者")}</label><SelectCombo id="regen-speaker" ariaLabel={__t("说者")} value={speaker} options={opts.map(o => ({ value: o.id, label: o.label }))} onChange={(v) => setSpeaker(v)} /></div>
         </>
       )}

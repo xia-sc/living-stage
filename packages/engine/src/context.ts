@@ -22,8 +22,8 @@ export const DEFAULT_BUDGET: Budget = {
 
 /** 可配置上下文预算范围与推荐档位（总量；分项按 budgetForTotal 等比缩放）。 */
 export const MIN_CONTEXT_BUDGET = 1500;
-export const MAX_CONTEXT_BUDGET = 64000;
-export const CONTEXT_BUDGET_PRESETS = [3500, 8000, 16000] as const;
+export const MAX_CONTEXT_BUDGET = 1000000;
+export const CONTEXT_BUDGET_PRESETS = [3500, 8000, 16000, 32000, 64000, 128000] as const;
 
 /** 粗略 token 估算：CJK（含 emoji 等非 BMP 码点）一字≈1 token，其余 4 字符≈1 token。 */
 export function estimateTokens(text: string): number {

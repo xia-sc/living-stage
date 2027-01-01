@@ -405,7 +405,7 @@ export function createApp(repo: Repo, opts: AppOptions = {}): Server {
           if (typeof body[k] === "string" && body[k].length > 1000) throw new HttpError(400, k + " 过长");
           if (typeof body[k] === "string" && body[k].trim()) opts[k] = body[k].trim();
         }
-        if (opts.protocol !== undefined && !["openai-compatible", "anthropic", "gemini"].includes(opts.protocol)) throw new HttpError(400, "暂不支持的供应商协议");
+        if (opts.protocol !== undefined && !["openai-compatible", "openai-responses", "anthropic", "gemini"].includes(opts.protocol)) throw new HttpError(400, "暂不支持的供应商协议");
         sendJson(res, 200, await testModelConnection(repo, opts)); return;
       }
       throw new HttpError(405, "方法不允许");

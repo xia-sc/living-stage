@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase, Repo, TurnRunner, scriptedAdapter, saveModelSettings, getModelSettings, publicSettings, getContextBudget, ModelSettingsError } from "../packages/server/src/index.ts";
-import { DEFAULT_BUDGET, MIN_CONTEXT_BUDGET, MAX_CONTEXT_BUDGET, budgetForTotal, buildContext, type Budget } from "../packages/engine/src/index.ts";
+import { DEFAULT_BUDGET, MIN_CONTEXT_BUDGET, MAX_CONTEXT_BUDGET, CONTEXT_BUDGET_PRESETS, budgetForTotal, buildContext, type Budget } from "../packages/engine/src/index.ts";
 import type { ScriptMeta, StageBlock } from "../packages/engine/src/index.ts";
 
 function makeScript() {
@@ -36,6 +36,16 @@ test("上下文预算 ① budgetForTotal：默认档不变，8000/16000 分项�
   assert.equal(b16.total, 16000);
   assert.ok(b16.recent > b8.recent && b16.lore > b8.lore);
   assert.equal(b16.rules + b16.scene + b16.states + b16.threads + b16.recent + b16.summary + b16.lore, 16000);
+  // 新增的 32k / 64k / 128k 档位：分项之和等于总量，且默认档与上限已扩展
+  for (const total of [32000, 64000, 128000]) {
+    const b = budgetForTotal(total);
+    assert.equal(b.total, total);
+    assert.equal(b.maxCharacters, 6);
+    assert.equal(b.rules + b.scene + b.states + b.threads + b.recent + b.summary + b.lore, total, "分项上限之和应等于总预算：" + total);
+    assert.ok(b.recent > b16.recent);
+  }
+  assert.equal(MAX_CONTEXT_BUDGET, 1000000);
+  assert.deepEqual([...CONTEXT_BUDGET_PRESETS], [3500, 8000, 16000, 32000, 64000, 128000]);
   // 大预算实际可以注入更多最近原文（不过总上限）
   const script: ScriptMeta = { id: "w", title: "测试", premise: "前提", style: "克制", narratorTone: "第三人称", rules: [] };
   const scene = { id: "s1", scriptId: "w", chapterId: "c1", title: "码头", locationId: "dock", time: "夜", mood: "紧张", goal: "", entryCondition: "", exitCondition: "", cast: ["rai"], state: "open" as const, summary: "", order: 0 };
@@ -67,6 +77,8 @@ test("上下文预算 ② 设置持久化 / 校验 / 默认回退 / 环境变量
       assert.throws(() => saveModelSettings(repo, { contextBudget: bad as never }), (e: unknown) => e instanceof ModelSettingsError, "非法预算应拒绝：" + String(bad));
     }
     assert.equal(getContextBudget(repo), 8000, "校验失败不覆盖已保存值");
+    assert.equal(saveModelSettings(repo, { contextBudget: 128000 }).contextBudget, 128000, "128k 档位可保存");
+    assert.equal(saveModelSettings(repo, { contextBudget: MAX_CONTEXT_BUDGET }).contextBudget, MAX_CONTEXT_BUDGET, "100 万上限可保存");
     // 旧版扁平配置无 contextBudget：回退 env 或默认值
     repo.setSetting("model", { baseUrl: "http://127.0.0.1:3425/v1", stageModel: "m", scribeModel: "m", summaryModel: "m" });
     process.env.LIVING_STAGE_CONTEXT_BUDGET = "12000";

@@ -44,6 +44,15 @@ function autoGrowTextarea(el: HTMLTextAreaElement | null): void {
   el.style.height = Math.min(Math.max(el.scrollHeight, 32), 150) + "px";
 }
 const MODEL_OPTIONS = MODEL_SUGGESTIONS;
+type ProviderProtocol = "openai-compatible" | "openai-responses" | "anthropic" | "gemini";
+const PROVIDER_PROTOCOLS: ProviderProtocol[] = ["openai-compatible", "openai-responses", "anthropic", "gemini"];
+const PROVIDER_PROTOCOL_DEFAULTS: Record<ProviderProtocol, { label: string; baseUrl: string; defaultLabel: string }> = {
+  "openai-compatible": { label: "OpenAI 兼容", baseUrl: "http://127.0.0.1:8000/v1", defaultLabel: "自定义网关" },
+  "openai-responses": { label: "OpenAI Responses", baseUrl: "https://api.openai.com/v1", defaultLabel: "OpenAI Responses" },
+  "anthropic": { label: "Anthropic", baseUrl: "https://api.anthropic.com", defaultLabel: "Anthropic" },
+  "gemini": { label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com", defaultLabel: "Google Gemini" },
+};
+const NEW_PROVIDER_TEST_ID = "__new_provider__";
 const SPEAKER_LABEL = (speaker: string, names: Map<string, CharacterSnapshot>, playerId?: string): string => speaker === "director" ? __t("导演指令") : speaker === "narrator" ? __t("旁白") : speaker === playerId ? __t("我 · ") + (names.get(speaker)?.name || speaker) : __t("扮演 ") + (names.get(speaker)?.name || speaker);
 
 function formatValue(v: unknown): string {
@@ -147,6 +156,26 @@ function ModelCombo({ value, options, onChange, ariaLabel, disabled, placeholder
   );
 }
 
+function ProviderModelSelector({ models, selected, onChange, disabled, ariaLabel }: {
+  models: string[]; selected: string[]; onChange: (next: string[]) => void; disabled?: boolean; ariaLabel: string;
+}) {
+  const all = Array.from(new Set([...models, ...selected]));
+  return (
+    <div className="provider-model-list" role="group" aria-label={ariaLabel}>
+      {all.length === 0 ? <div className="help" style={{ margin: 0 }}>{__t("还没有可选模型：可测试连接获取，或手动添加模型名")}</div> : all.map(m => {
+        const on = selected.includes(m);
+        return (
+          <label className={"provider-model-opt" + (on ? " on" : "")} key={m}>
+            <input type="checkbox" checked={on} disabled={disabled} aria-label={__t("启用模型 {0}", [m])}
+              onChange={(e) => onChange(e.target.checked ? Array.from(new Set([...selected, m])) : selected.filter(x => x !== m))} />
+            <span>{m}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function BrandMark() {
   // 应用图标 D「双幕」：金色幕布 + 四角星 + 脚灯（与 public/favicon.svg 同步）
   return (
@@ -235,8 +264,7 @@ function Modal({ wide, title, sub, onClose, footer, children }: { wide?: boolean
   }, []);
   return (
     <dialog ref={ref} className={"modal" + (wide ? " wide" : "")} aria-labelledby={titleId}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <div className="modal-head"><div><h2 className="modal-title" id={titleId}>{title}</h2><p className="modal-sub">{sub}</p></div>
         <button className="iconbtn" type="button" aria-label={__t("关闭")} onClick={onClose}><Icon name="x" /></button></div>
       <div className="modal-body">{children}</div>
@@ -261,7 +289,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [maxTokens, setMaxTokens] = useState(0);
   const [reasoning, setReasoning] = useState("");
   const [contextBudget, setContextBudget] = useState(3500);
-  const [budgetPreset, setBudgetPreset] = useState<"3500" | "8000" | "16000" | "custom">("3500");
+  const [budgetPreset, setBudgetPreset] = useState<"3500" | "8000" | "16000" | "32000" | "64000" | "128000" | "custom">("3500");
   const [saving, setSaving] = useState(false);
   const [strict, setStrict] = useState(false);
   const [strictLoaded, setStrictLoaded] = useState(false);
@@ -276,6 +304,18 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentInstalling, setAgentInstalling] = useState(false);
   const [agentError, setAgentError] = useState("");
+  const [creatingProvider, setCreatingProvider] = useState(false);
+  const [draftProtocol, setDraftProtocol] = useState<ProviderProtocol>("openai-compatible");
+  const [draftLabel, setDraftLabel] = useState("");
+  const [draftBaseUrl, setDraftBaseUrl] = useState(PROVIDER_PROTOCOL_DEFAULTS["openai-compatible"].baseUrl);
+  const [draftKey, setDraftKey] = useState("");
+  const [draftAvailableModels, setDraftAvailableModels] = useState<string[]>([]);
+  const [draftModels, setDraftModels] = useState<string[]>([]);
+  const [draftModelInput, setDraftModelInput] = useState("");
+  const [draftTestResult, setDraftTestResult] = useState<ConnectionTestResult | null>(null);
+  const [draftTesting, setDraftTesting] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [providerModelInputs, setProviderModelInputs] = useState<Record<string, string>>({});
   useEffect(() => {
     api.getSettings().then((s: ModelSettingsPublic) => {
       const ps: PublicProviderSettings[] = s.providers && s.providers.length
@@ -295,7 +335,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       setMaxTokens(s.maxTokens ?? 0); setReasoning(s.reasoning ?? "");
       const cb = s.contextBudget ?? 3500;
       setContextBudget(cb);
-      setBudgetPreset(cb === 3500 ? "3500" : cb === 8000 ? "8000" : cb === 16000 ? "16000" : "custom");
+      setBudgetPreset(cb === 3500 ? "3500" : cb === 8000 ? "8000" : cb === 16000 ? "16000" : cb === 32000 ? "32000" : cb === 64000 ? "64000" : cb === 128000 ? "128000" : "custom");
       setLoaded(true);
     }).catch((e: Error) => setError(__t("读取设置失败：") + e.message));
     api.getStrict().then((r) => { setStrict(!!r.enabled); setStrictLoaded(true); }).catch(() => { setStrictLoaded(false); });
@@ -320,20 +360,87 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   function updateProvider(id: string, patch: Partial<PublicProviderSettings>) {
     setProviders(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p));
   }
-  function addProvider(protocol: "openai-compatible" | "openai-responses" | "anthropic" | "gemini" = "openai-compatible") {
-    const baseId = protocol === "anthropic" ? "anthropic" : protocol === "gemini" ? "gemini" : protocol === "openai-responses" ? "openai-responses" : "custom";
-    const baseLabel = protocol === "anthropic" ? __t("Anthropic") : protocol === "gemini" ? __t("Google Gemini") : protocol === "openai-responses" ? __t("OpenAI Responses") : __t("自定义网关");
-    const baseUrl = protocol === "anthropic" ? "https://api.anthropic.com" : protocol === "gemini" ? "https://generativelanguage.googleapis.com" : protocol === "openai-responses" ? "https://api.openai.com/v1" : "http://127.0.0.1:8000/v1";
-    setProviders(prev => {
-      let n = 1;
-      let id = baseId === "custom" ? "custom-" + n : baseId;
-      while (prev.some(p => p.id === id)) { n++; id = baseId === "custom" ? "custom-" + n : baseId + "-" + n; }
-      const label = baseId === "custom" ? baseLabel + " " + n : (n > 1 ? baseLabel + " " + n : baseLabel);
-      return [...prev, { id, label, protocol, baseUrl, hasApiKey: false, jsonMode: false, reasoningMode: "auto" }];
-    });
+  function openCreateProvider() {
+    setDraftProtocol("openai-compatible");
+    setDraftLabel("");
+    setDraftBaseUrl(PROVIDER_PROTOCOL_DEFAULTS["openai-compatible"].baseUrl);
+    setDraftKey("");
+    setDraftAvailableModels([]); setDraftModels([]); setDraftModelInput("");
+    setDraftTestResult(null); setDraftTesting(false); setDraftError("");
+    setCreatingProvider(true);
   }
+  function closeCreateProvider() {
+    setCreatingProvider(false); setDraftError(""); setDraftTestResult(null); setDraftAvailableModels([]); setDraftModels([]);
+  }
+  function changeDraftProtocol(next: ProviderProtocol) {
+    const prevDefault = PROVIDER_PROTOCOL_DEFAULTS[draftProtocol].baseUrl;
+    const nextDefault = PROVIDER_PROTOCOL_DEFAULTS[next].baseUrl;
+    setDraftProtocol(next);
+    setDraftBaseUrl(prev => (!prev.trim() || prev === prevDefault ? nextDefault : prev));
+    setDraftAvailableModels([]); setDraftModels([]); setDraftTestResult(null); setDraftError("");
+  }
+  function dedupeModels(list: string[]): string[] {
+    const out: string[] = [];
+    for (const raw of list) { const v = String(raw || "").trim(); if (!v || v.length > 200 || out.includes(v)) continue; out.push(v); if (out.length >= 50) break; }
+    return out;
+  }
+  function addProviderModel(id: string, raw: string): void {
+    const models = dedupeModels([...(providers.find(p => p.id === id)?.defaultModels || []), raw]);
+    updateProvider(id, { defaultModels: models.length ? models : undefined });
+  }
+  function setProviderModels(id: string, next: string[]): void {
+    const models = dedupeModels(next);
+    updateProvider(id, { defaultModels: models.length ? models : undefined });
+  }
+  async function testDraftProvider() {
+    if (draftTesting) return;
+    if (!draftBaseUrl.trim()) { setDraftError(__t("网关地址不能为空")); return; }
+    setDraftTesting(true); setDraftError("");
+    try {
+      const apiKey = draftKey.trim();
+      const r = await api.testModel({ providerId: NEW_PROVIDER_TEST_ID, protocol: draftProtocol, baseUrl: draftBaseUrl.trim(), ...(apiKey ? { apiKey } : {}) });
+      setDraftTestResult(r);
+      if (r.ok && r.models.length) {
+        const available = r.models.slice(0, 50);
+        setDraftAvailableModels(available);
+        setDraftModels(prev => prev.length ? prev : available);
+      }
+    } catch (e) {
+      setDraftTestResult({ ok: false, latencyMs: 0, models: [], message: (e as Error).message });
+    } finally { setDraftTesting(false); }
+  }
+  function addDraftModel() {
+    const v = draftModelInput.trim();
+    if (!v) return;
+    setDraftModels(prev => dedupeModels([...prev, v]));
+    setDraftModelInput("");
+  }
+  function createDraftProvider() {
+    setDraftError("");
+    const baseUrl = draftBaseUrl.trim();
+    if (!baseUrl) { setDraftError(__t("网关地址不能为空")); return; }
+    try {
+      const u = new URL(baseUrl);
+      if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("protocol");
+    } catch { setDraftError(__t("网关地址需为合法的 http(s) URL")); return; }
+    const meta = PROVIDER_PROTOCOL_DEFAULTS[draftProtocol];
+    const baseId = draftProtocol === "openai-compatible" ? "custom" : draftProtocol;
+    let n = 1; let id = baseId === "custom" ? "custom-" + n : baseId;
+    while (providers.some(p => p.id === id)) { n++; id = baseId === "custom" ? "custom-" + n : baseId + "-" + n; }
+    const typedLabel = draftLabel.trim();
+    const baseLabel = typedLabel || __t(meta.defaultLabel);
+    const label = baseId === "custom" && !typedLabel ? baseLabel + " " + n : (n > 1 ? baseLabel + " " + n : baseLabel);
+    const models = dedupeModels(draftModels);
+    const created: PublicProviderSettings = { id, label, protocol: draftProtocol, baseUrl, hasApiKey: false, jsonMode: false, reasoningMode: "auto", ...(models.length ? { defaultModels: models } : {}) };
+    setProviders(prev => [...prev, created]);
+    if (draftKey.trim()) setProviderKeys(k => ({ ...k, [id]: draftKey.trim() }));
+    setCreatingProvider(false); setDraftError(""); setDraftTestResult(null); setDraftAvailableModels([]); setDraftModels([]); setDraftLabel(""); setDraftKey(""); setDraftModelInput("");
+    showToast(__t("已添加供应商：") + label + __t("（保存设置后生效）"));
+  }
+  const providerInUse = (id: string) => [assignments.stage, assignments.scribe, assignments.summary, assignments.assist, ...(assignments.workshop ? [assignments.workshop] : [])].some(a => a.providerId === id && a.model.trim().length > 0);
   function removeProvider(id: string) {
     if (providers.length <= 1) return;
+    if (providerInUse(id)) { showToast(__t("该供应商仍有模型档位在使用，无法删除")); return; }
     const next = providers.filter(p => p.id !== id);
     const fallback = next[0]!.id;
     setProviders(next);
@@ -352,7 +459,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
   function setTier(task: "stage" | "scribe" | "summary" | "assist", patch: Partial<ModelAssignment>) {
     setAssignments(prev => ({ ...prev, [task]: { ...prev[task], ...patch } }));
   }
-  function chooseBudgetPreset(v: "3500" | "8000" | "16000" | "custom") {
+  function chooseBudgetPreset(v: "3500" | "8000" | "16000" | "32000" | "64000" | "128000" | "custom") {
     setBudgetPreset(v);
     if (v !== "custom") setContextBudget(Number(v));
   }
@@ -362,14 +469,17 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       return { ...prev, workshop: { providerId: id, model: prev.workshop?.model || prev.summary.model } };
     });
   }
-  const allModelsFor = (providerId: string, cur: string) => suggestedModels([
-    cur, assignments.stage.model, assignments.scribe.model, assignments.summary.model, assignments.assist.model,
-    ...(testResults[providerId]?.models || []).slice(0, 50),
-    ...(providers.find(p => p.id === providerId)?.defaultModels || []),
-  ]);
+  const allModelsFor = (providerId: string, cur: string) => {
+    const enabled = providers.find(p => p.id === providerId)?.defaultModels || [];
+    if (enabled.length) return suggestedModels([cur, ...enabled]);
+    return suggestedModels([
+      cur, assignments.stage.model, assignments.scribe.model, assignments.summary.model, assignments.assist.model,
+      ...(testResults[providerId]?.models || []).slice(0, 50),
+    ]);
+  };
   async function save() {
-    if (!Number.isFinite(contextBudget) || contextBudget < 1500 || contextBudget > 64000) {
-      setError(__t("上下文预算需在 1500–64000 之间")); return;
+    if (!Number.isFinite(contextBudget) || contextBudget < 1500 || contextBudget > 1000000) {
+      setError(__t("上下文预算需在 1500–1000000 之间")); return;
     }
     setSaving(true); setError("");
     try {
@@ -390,7 +500,7 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       };
       const saved = await api.saveSettings(patch);
       onBudgetSaved?.(saved.contextBudget ?? contextBudget, saved.contextBudgetPlan);
-      showToast(__t("模型配置已保存到本机")); onClose();
+      showToast(__t("模型配置已保存到本机"));
     } catch (e) { setError(__t("保存失败：") + (e as Error).message); } finally { setSaving(false); }
   }
   async function test(p: PublicProviderSettings) {
@@ -400,7 +510,10 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       const apiKey = providerKeys[p.id]?.trim();
       const r = await api.testModel({ providerId: p.id, protocol: p.protocol, baseUrl: p.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) });
       setTestResults(prev => ({ ...prev, [p.id]: r }));
-      if (r.ok && r.models.length) updateProvider(p.id, { defaultModels: r.models.slice(0, 50) });
+      if (r.ok && r.models.length) {
+        const discovered = r.models.slice(0, 50);
+        setProviders(prev => prev.map(x => x.id === p.id ? { ...x, defaultModels: x.defaultModels && x.defaultModels.length ? x.defaultModels : discovered } : x));
+      }
     } catch (e) {
       setTestResults(prev => ({ ...prev, [p.id]: { ok: false, latencyMs: 0, models: [], message: (e as Error).message } }));
     } finally { setTestingProvider(""); }
@@ -435,7 +548,6 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
       await api.savePersona(persona);
       await updatePreferences(api, { packagePersona: carryPersona });
       showToast(carryPersona ? __t("用户档案已保存（跨剧本共用；导出剧本包会携带）") : __t("用户档案已保存（跨剧本共用；导出剧本包默认不携带）"));
-      onClose();
     } catch (e) { setPersonaError(__t("保存失败：") + (e as Error).message); } finally { setPersonaSaving(false); }
   }
   const tabBtn = (id: typeof tab, label: string) => (
@@ -468,12 +580,14 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
           {!loaded && !error ? <div className="boot"><span className="spinner" aria-hidden="true"></span>{__t("读取模型设置…")}</div> : null}
           {error ? <div className="error-banner" role="alert">{error}</div> : null}
           <div className="field"><span className="flabel">{__t("供应商")}</span>
-            <div className="help">{__t("可配置多个 OpenAI 兼容网关、OpenAI Responses、Anthropic 与 Gemini 供应商；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
+            <div className="help">{__t("可配置多个供应商（OpenAI 兼容 / OpenAI Responses / Anthropic / Gemini）；新增供应商时选择协议并勾选启用的模型；主演出 / 场记 / 剧情摘要 / 建议与评审 / 工坊任务可分别选择供应商与模型。密钥只保存在本机环境变量或本次会话内存，不写入数据库。")}</div>
             {providers.map(p => (
               <div className="provider-card" key={p.id}>
                 <div className="provider-head">
-                  <strong>{p.label || p.id}</strong><code>{p.id}</code><code>{p.protocol}</code>
-                  {p.id !== "openai-compatible" ? <button className="btn sm ghost" type="button" onClick={() => removeProvider(p.id)}>{__t("删除")}</button> : null}
+                  <strong>{p.label || p.id}</strong><code>{p.id}</code>{p.protocol !== p.id ? <code>{p.protocol}</code> : null}
+                  {p.id !== "openai-compatible" ? (
+                    <button className="btn sm ghost" type="button" disabled={providerInUse(p.id)} title={providerInUse(p.id) ? __t("仍有模型档位在使用该供应商，请先切换为其他供应商后再删除") : undefined} aria-label={providerInUse(p.id) ? __t("仍有模型档位在使用该供应商，请先切换为其他供应商后再删除") : __t("删除")} onClick={() => removeProvider(p.id)}>{providerInUse(p.id) ? __t("使用中") : __t("删除")}</button>
+                  ) : null}
                 </div>
                 <div className="tier-row"><span className="tier-name">{__t("名称")}</span><input className="input" aria-label={__t("供应商名称")} value={p.label} onChange={e => updateProvider(p.id, { label: e.target.value })} /></div>
                 <div className="tier-row"><span className="tier-name">{__t("网关地址")}</span><input className="input" type="url" aria-label={__t("供应商网关地址")} value={p.baseUrl} spellCheck={false} autoComplete="off" onChange={e => updateProvider(p.id, { baseUrl: e.target.value })} /></div>
@@ -484,16 +598,56 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                   <button className="btn sm" type="button" disabled={testingProvider === p.id} onClick={() => void test(p)}>{testingProvider === p.id ? __t("测试中…") : __t("测试连接")}</button>
                   {testResults[p.id] ? <span className={"test-inline" + (testResults[p.id]!.ok ? " ok" : " fail")}>{testResults[p.id]!.ok ? __t("已连接 · ") + testResults[p.id]!.models.length + __t(" 个模型 · ") + testResults[p.id]!.latencyMs + " ms" : __t("连接失败：") + testResults[p.id]!.message}</span> : null}
                 </div>
+                <div className="provider-models">
+                  <div className="provider-models-head">
+                    <span className="tier-name">{__t("启用模型")}</span>
+                    <span className="help" style={{ margin: 0 }}>{__t("已选 {0} 个", [(p.defaultModels || []).length])}</span>
+                  </div>
+                  <ProviderModelSelector models={[...(testResults[p.id]?.models || []).slice(0, 50)]} selected={p.defaultModels || []} onChange={(next) => setProviderModels(p.id, next)} ariaLabel={__t("选择启用的模型")} />
+                  <div className="provider-model-add">
+                    <input className="input" aria-label={__t("手动添加模型名")} placeholder={__t("手动添加模型名")} value={providerModelInputs[p.id] || ""} onChange={e => setProviderModelInputs(prev => ({ ...prev, [p.id]: e.target.value }))}
+                      onKeyDown={e => {
+                        if (e.key === "Enter") { e.preventDefault(); const v = (providerModelInputs[p.id] || "").trim(); if (v) { addProviderModel(p.id, v); setProviderModelInputs(prev => ({ ...prev, [p.id]: "" })); } }
+                      }} />
+                    <button className="btn sm" type="button" onClick={() => { const v = (providerModelInputs[p.id] || "").trim(); if (!v) return; addProviderModel(p.id, v); setProviderModelInputs(prev => ({ ...prev, [p.id]: "" })); }}>{__t("添加")}</button>
+                  </div>
+                </div>
               </div>
             ))}
-            <div style={{ marginTop: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
-              <button className="btn sm" type="button" onClick={() => addProvider("openai-compatible")}>{__t("新增供应商")}</button>
-              <button className="btn sm" type="button" onClick={() => addProvider("openai-responses")}>{__t("新增 Responses 供应商")}</button>
-              <button className="btn sm" type="button" onClick={() => addProvider("anthropic")}>{__t("新增 Anthropic 供应商")}</button>
-              <button className="btn sm" type="button" onClick={() => addProvider("gemini")}>{__t("新增 Gemini 供应商")}</button>
-            </div>
+            {creatingProvider ? (
+              <div className="provider-card provider-create">
+                <div className="provider-head"><strong>{__t("新增供应商")}</strong></div>
+                <div className="tier-row"><span className="tier-name">{__t("名称")}</span><input className="input" aria-label={__t("供应商名称")} placeholder={__t("留空使用默认名称")} value={draftLabel} onChange={e => setDraftLabel(e.target.value)} /></div>
+                <div className="tier-row"><span className="tier-name">{__t("协议")}</span><SelectCombo ariaLabel={__t("供应商协议")} value={draftProtocol} options={PROVIDER_PROTOCOLS.map(pr => ({ value: pr, label: __t(PROVIDER_PROTOCOL_DEFAULTS[pr].label) }))} onChange={(v) => changeDraftProtocol(v as ProviderProtocol)} /></div>
+                <div className="tier-row"><span className="tier-name">{__t("网关地址")}</span><input className="input" type="url" aria-label={__t("供应商网关地址")} value={draftBaseUrl} spellCheck={false} autoComplete="off" onChange={e => setDraftBaseUrl(e.target.value)} /></div>
+                <div className="tier-row"><span className="tier-name">{__t("API 密钥")}</span><input className="input" type="password" aria-label={__t("供应商 API 密钥")} value={draftKey} autoComplete="off" placeholder={__t("未设置（来自 .env.local 或在此输入）")} onChange={e => setDraftKey(e.target.value)} /></div>
+                <div className="provider-models">
+                  <div className="provider-models-head">
+                    <span className="tier-name">{__t("启用模型")}</span>
+                    <button className="btn sm" type="button" disabled={draftTesting || !draftBaseUrl.trim()} onClick={() => void testDraftProvider()}>{draftTesting ? __t("正在获取模型…") : __t("测试连接并获取模型")}</button>
+                    {draftTestResult ? <span className={"test-inline" + (draftTestResult.ok ? " ok" : " fail")}>{draftTestResult.ok ? __t("已连接 · ") + draftTestResult.models.length + __t(" 个模型 · ") + draftTestResult.latencyMs + " ms" : __t("连接失败：") + draftTestResult.message}</span> : null}
+                  </div>
+                  <ProviderModelSelector models={draftAvailableModels} selected={draftModels} onChange={setDraftModels} disabled={draftTesting} ariaLabel={__t("选择启用的模型")} />
+                  <div className="provider-model-add">
+                    <input className="input" aria-label={__t("手动添加模型名")} placeholder={__t("手动添加模型名")} value={draftModelInput} onChange={e => setDraftModelInput(e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addDraftModel(); } }} />
+                    <button className="btn sm" type="button" onClick={addDraftModel}>{__t("添加")}</button>
+                  </div>
+                  <div className="help">{__t("可选择启用的模型；启用模型会出现在模型档位的下拉建议中；留空则模型档位沿用测试连接结果或手动输入。")}</div>
+                </div>
+                {draftError ? <div className="ws-alert error" role="alert">{draftError}</div> : null}
+                <div className="provider-actions">
+                  <button className="btn sm ghost" type="button" onClick={closeCreateProvider}>{__t("取消")}</button>
+                  <button className="btn sm primary" type="button" onClick={createDraftProvider}>{__t("创建供应商")}</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ marginTop: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                <button className="btn sm" type="button" onClick={openCreateProvider}>{__t("新增供应商")}</button>
+              </div>
+            )}
             <div className="help">{__t("密钥只写本次会话内存；持久配置请写入 .env.local 或环境变量（自定义供应商使用 LIVING_STAGE_PROVIDER_<ID>_API_KEY；OpenAI Responses 可用 OPENAI_RESPONSES_API_KEY）。")}</div>
-            <div className="help">{__t("Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议由供应商类型决定，无需手填。")}</div>
+            <div className="help">{__t("Anthropic / Gemini 供应商可使用 ANTHROPIC_API_KEY / GEMINI_API_KEY；协议在创建供应商时选择，创建后按所选协议调用。")}</div>
           </div>
           <div className="field"><span className="flabel">{__t("模型档位")}</span>
             {([
@@ -527,13 +681,17 @@ function SettingsModal({ onClose, showToast, postprocessOn, colorsOn, onPostproc
                 { value: "3500", label: __t("精简（3500 token）") },
                 { value: "8000", label: __t("标准（8000 token）") },
                 { value: "16000", label: __t("长上下文（16000 token）") },
+                { value: "32000", label: __t("加长上下文（32000 token）") },
+                { value: "64000", label: __t("超长上下文（64000 token）") },
+                { value: "128000", label: __t("128k 上下文（128000 token）") },
                 { value: "custom", label: __t("自定义") },
-              ]} onChange={(v) => chooseBudgetPreset(v as "3500" | "8000" | "16000" | "custom")} />
+              ]} onChange={(v) => chooseBudgetPreset(v as "3500" | "8000" | "16000" | "32000" | "64000" | "128000" | "custom")} />
             </div>
             {budgetPreset === "custom" ? (
-              <div className="tier-row"><span className="tier-name">{__t("自定义上限")}<small>1500–64000</small></span><input className="input" type="number" min={1500} max={64000} step={500} aria-label={__t("自定义上下文 token 上限")} value={contextBudget} onChange={(e) => setContextBudget(e.target.value === "" ? 0 : Math.floor(Number(e.target.value) || 0))} /></div>
+              <div className="tier-row"><span className="tier-name">{__t("自定义上限")}<small>1500–1000000</small></span><input className="input" type="number" min={1500} max={1000000} step={500} aria-label={__t("自定义上下文 token 上限")} value={contextBudget} onChange={(e) => setContextBudget(e.target.value === "" ? 0 : Math.floor(Number(e.target.value) || 0))} /></div>
             ) : null}
             <div className="help">{__t("每轮注入的动态故事上下文上限（规则、场次卡、在场状态卡、未结线索、最近原文、摘要、设定检索）；各分项按比例缩放，切换后从下一回合生效。预算越大越连贯，但输入费用与延迟也越高；超长场次仍会自动压缩前情摘要。")}</div>
+            {contextBudget > 64000 ? <div className="help" style={{ color: "var(--warn)" }}>{__t("超过 64,000 token 会显著增加费用、首字延迟，并可能超出当前模型上下文窗口；请确认所选模型支持后再使用。")}</div> : null}
           </div>
           <div className="field"><span className="flabel">{__t("严格知识模式（实验性）")}</span>
             <label className="check-row"><input type="checkbox" checked={strict} disabled={!strictLoaded} onChange={(e) => void toggleStrict(e.target.checked)} aria-label={__t("严格知识模式")} /><span>{__t("按角色分别调用主演出：只给每个角色注入 ta 自己 knows 的事实、自身状态、公开场景与最近正文；其他角色档案 / 未知事实 / 线索备注 / 设定库 / 摘要不进入该角色调用（成本更高）")}</span></label>
@@ -1772,7 +1930,8 @@ export function App() {
     return formatValue(v);
   }
   function onScrimClick() {
-    if (drawer) { setDrawer(null); return; }
+    // 点击遮罩不再关闭对话框 / 抽屉，避免误触；请用关闭按钮或 Esc。
+    if (drawer) return;
     if (mobileNav) { setMobileNav(false); return; }
     if (railOpen && narrow) setRailOpen(false);
   }
@@ -2443,7 +2602,7 @@ export function App() {
         <div className="drawer-body"><Suspense fallback={null}><EventsPanel scriptId={scriptId} branchId={branchId} open={drawer?.kind === "events"} refreshKey={(snap?.events?.length || 0) + ":" + (snap?.turns?.length || 0)} /></Suspense></div>
       </aside>
       {restartOpen ? (
-        <div className="ws-overlay" role="dialog" aria-modal="true" aria-label={__t("重新开始确认")} onClick={(e) => { if (e.target === e.currentTarget && !restarting) { setRestartOpen(false); setRestartError(""); } }}>
+        <div className="ws-overlay" role="dialog" aria-modal="true" aria-label={__t("重新开始确认")}>
           <div className="ws-modal">
             <h2>{__t("重新开始《{0}》？", [snap.script.title])}</h2>
             <p className="ws-hint">{__t("将清空本剧本的全部上下文与游玩进度：回合、事件、状态变化、摘要、心声、导演草案与额外分支，并把人物状态、事实、线索、章节与场次进度恢复到初始状态。此操作无法撤销。")}</p>
